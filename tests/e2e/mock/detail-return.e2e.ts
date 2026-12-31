@@ -72,15 +72,17 @@ for (const origin of cases) {
       if (live) {
         // The shell opener can be visible before the guide has landed at noon.
         await expect.poll(async () => (await guideScrollPosition(guide))?.[0] ?? 0).toBeGreaterThan(0);
-        // Its first page of channels can still be on the way, with nothing yet to scroll down to.
-        await expect.poll(() => guide.evaluate(section => [section.querySelector('.vela-guide-canvas-scroll'), ...section.querySelectorAll('div')]
-          .some(node => !!node && node.scrollHeight > node.clientHeight + 120 && /auto|scroll/.test(getComputedStyle(node).overflowY)))).toBe(true);
-        const before = (await guideScrollPosition(guide))!;
         const box = (await guide.boundingBox())!;
         await page.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.65);
-        await page.mouse.wheel(120, 120);
-        await expect.poll(async () => (await guideScrollPosition(guide))?.[0]).toBe(before[0] + 120);
-        await expect.poll(async () => (await guideScrollPosition(guide))?.[1] ?? 0).toBeGreaterThan(before[1]);
+        // Rows can still be on their way, and WebKit drops a wheel that comes right after the guide has set its
+        // opening position. Turn the wheel until one step counts in both directions.
+        await expect.poll(async () => {
+          const before = (await guideScrollPosition(guide))!;
+          await page.mouse.wheel(120, 120);
+          await page.waitForTimeout(400);
+          const after = (await guideScrollPosition(guide))!;
+          return after[0] === before[0] + 120 && after[1] > before[1];
+        }).toBe(true);
         // The canvas parks its programme buttons until it has committed the native wheel offset.
         const canvas = guide.locator('.vela-guide-canvas-scroll');
         if (await canvas.count()) {
