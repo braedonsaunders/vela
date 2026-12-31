@@ -1,3 +1,4 @@
+import { stationHeartNodes } from '../station';
 import type { Node, Style } from '../../../skin';
 
 const fill: Style = { position: 'absolute', inset: '0px' };
@@ -40,6 +41,7 @@ export const card: Node = {
         style: { position: 'absolute', top: '8px', left: '8px', 'background-color': '$ui.page', padding: '3px 8px', 'font-weight': '700' } },
       { type: 'text', text: '✓', when: [{ test: 'card.played' }], style: { position: 'absolute', right: '8px', top: '8px',
         padding: '2px 6px', 'border-radius': '12px', color: '$ui.onAccent', 'background-color': '$ui.accent' } },
+      ...stationHeartNodes(),
     ] },
   ],
 };

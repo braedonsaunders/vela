@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import type { Card, TitleActions } from '@vela/core';
 import { cardContextActions, playedActions } from '../src/card-context-actions';
+import { cancelLinkPress } from '../src/link-press';
+import { stationPlayTarget } from '../src/station-card';
 
 const card = (extra: Partial<Card> = {}): Card => ({
   id: 'episode-1', kind: 'episode', name: 'Pilot', summary: '', airDate: '', year: 2026,
@@ -24,6 +26,36 @@ test('non-resumable cards never offer play from beginning', () => {
   for (const value of [card({ progressSeconds: 0 }), card({ played: true }), card({ kind: 'channel' })]) {
     expect(cardContextActions(value, { action: 'play', arg: value.id }).some(action => action.id === 'restart')).toBe(false);
   }
+});
+
+test('a station card offers play first and keeps its details press on the title page', () => {
+  const station = card({ id: 'station-1', kind: 'movie', videoRole: 'station', progressSeconds: 0, contextParts: [] });
+  const management: TitleActions = {
+    watched: true, favorite: true, watchlist: false, removeFromContinue: false, versions: [],
+    watch: { positionSeconds: 0, played: false, favorite: false, watchlisted: false },
+  };
+  const pressed = cardContextActions(station, { action: 'select', arg: 'station-1|movie|receipt' }, management);
+  expect(pressed.map(action => action.id)).toEqual(['play', 'details', 'watched', 'favorite']);
+  expect(pressed[0]?.command).toEqual({ kind: 'dispatch', action: 'play', arg: 'station-1' });
+  expect(pressed[1]?.command).toEqual({ kind: 'dispatch', action: 'select', arg: 'station-1|movie|receipt' });
+  expect(pressed[3]?.command).toEqual({ kind: 'watch', change: { favorite: true } });
+  // Native plans report the station play action as their primary press; Details still selects the title.
+  const planned = cardContextActions(station, { action: 'play', arg: 'station-1' }, management);
+  expect(planned[1]?.command).toEqual({ kind: 'dispatch', action: 'select', arg: 'station-1|movie|receipt' });
+});
+
+test('a station card press plays directly, while ordinary and non-select presses keep their action', () => {
+  const station = { id: 'station-1', videoRole: 'station' };
+  expect(stationPlayTarget(station, 'select', 'station-1|movie|receipt')).toBe('station-1');
+  expect(stationPlayTarget(station, 'select', 'other|movie|receipt')).toBeUndefined();
+  expect(stationPlayTarget(station, 'play', 'station-1')).toBeUndefined();
+  expect(stationPlayTarget({ id: 'station-1', videoRole: 'concert' }, 'select', 'station-1|movie|receipt')).toBeUndefined();
+});
+
+test('the station heart cancels both the link default and the card propagation', () => {
+  const calls: string[] = [];
+  cancelLinkPress({ preventDefault: () => calls.push('default'), stopPropagation: () => calls.push('propagation') });
+  expect(calls).toEqual(['default', 'propagation']);
 });
 
 test('a playable card whose normal press opens details still offers play first', () => {

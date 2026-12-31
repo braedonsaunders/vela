@@ -93,7 +93,9 @@ export function compileCollectionCard(root: RNode): CardCompilation {
   const targets: { node: Extract<RNode, { kind: 'box' }>; when: RNode['when'] }[] = [];
   const compile = (node: RNode, ancestors: RNode['when'] = []): Bind => {
     const when = [...ancestors, ...node.when];
-    if (node.kind === 'widget' && (node.widget === 'observe' || node.widget === 'cardPreviewTitle' || node.widget === 'cardPreview')) return () => {};
+    // Card overlays without a native drawing command (preview, station favourite) keep the
+    // native collection card rather than falling its whole template back.
+    if (node.kind === 'widget' && (node.widget === 'observe' || node.widget === 'cardPreviewTitle' || node.widget === 'cardPreview' || node.widget === 'cardFavorite')) return () => {};
     if (node.kind === 'repeat' && node.over === 'card.contextParts') {
       const item = compile(node.item, when);
       return (out, parent, text, focused, group, c, env, options, reject) => {

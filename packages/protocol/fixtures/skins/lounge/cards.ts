@@ -1,3 +1,4 @@
+import { stationHeartNodes } from '../station';
 import type { Node, Style } from '../../../skin';
 import { ease, gutter, gutterSmall, lift, rest, ring, glint } from './look';
 
@@ -140,6 +141,7 @@ export const poster: Node = {
           groupHover: { opacity: '1', translate: '330% 0px' },
         },
         playedBadge,
+        ...stationHeartNodes(),
         // On the poster's edge: servers print ratings and labels just above its foot.
         {
           type: 'box',
@@ -304,6 +306,7 @@ export const wide: Node = {
           groupHover: { opacity: '1', translate: '420% 0px' },
         },
         playedBadge,
+        ...stationHeartNodes(),
         {
           type: 'text',
           when: [{ test: 'card.progressLabel' }, { test: 'card.played', not: true }],

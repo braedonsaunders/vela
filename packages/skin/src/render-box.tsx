@@ -27,6 +27,7 @@ import { HomeSecondaryContent } from './home-secondary-content';
 import { pagerEnds, pagerStep, reportPager } from './pager-book';
 import { scrollAudience } from './lazy-items';
 import { drawnAs, msg } from '@vela/core';
+import { stationPlayTarget } from './station-card';
 import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, restartPlaybackArg, secondaryPlayAction, titleActionWrap } from './restart-action';
 import { LibraryContextMenu } from './widgets/library-context-menu';
 import { CardContextMenu, type CardMenuAnchor, type CardMenuOpenMode } from './widgets/card-context-menu';
@@ -727,7 +728,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   const reveal = useMemo<Reveal | null>(() => pageTop && parentReveal
     ? (target, mode, animated = mode !== true, measuredTop) => parentReveal(target, 'page-top', animated, measuredTop)
     : parentReveal, [pageTop, parentReveal]);
-  const cardHref = node.press ? host.href?.(node.press.action, cardArg) : undefined;
+  // A plugin station card plays on its normal press; Details stays reachable from its card menu.
+  const stationPlay = stationPlayTarget(menuCard, node.press?.action, cardArg);
+  const cardHref = node.press ? host.href?.(stationPlay ? 'play' : node.press.action, stationPlay ?? cardArg) : undefined;
   const cardPrimary = menuCard && node.press && (node.press.action === 'play' || node.press.action === 'playExtra' || node.press.action === 'person' || node.press.action === 'openHit' || cardArg.split('|')[0] === menuCard.id)
     ? { action: node.press.action, arg: cardArg }
     : null;
@@ -1416,7 +1419,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
       // Pausing or playing the slideshow clears the hold its keyboard focus placed, so play takes
       // effect while focus stays on the control.
       if (heroControl && press.action === 'toggle') host.setFlag('hero-interacting', false);
-      if (ctx.screen && host.screenPress) {
+      if (stationPlay) host.dispatch('play', stationPlay);
+      else if (ctx.screen && host.screenPress) {
         if (anchorChoice) {
           const bounds = buttonRef.current as (Focusable & Partial<SectionChoiceBounds>) | null;
           if (bounds?.measureLayout) anchorChoice(bounds as SectionChoiceBounds);

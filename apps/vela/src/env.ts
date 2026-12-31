@@ -69,6 +69,7 @@ export function environment({ state, view, live, route, entry, library, width, h
     shortLandscape: !isTvFormFactor() && width < 1600 && height !== undefined && width > height && height < 500,
     tv: width >= 1600 || isTvFormFactor(),
     isTV: isTvFormFactor(),
+    native: Platform.OS !== 'web',
     still: view.still,
     lite: appRenderTier() === 'lite',
     canLive,

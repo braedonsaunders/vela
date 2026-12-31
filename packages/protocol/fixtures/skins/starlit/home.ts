@@ -1,4 +1,5 @@
 import { currentDestination, section } from '../navigation';
+import { stationHeartNodes } from '../station';
 import type { BoxNode, ImageNode, Condition, Node, Style } from '../../../skin';
 import { networkTile } from '../../../network-tile';
 
@@ -145,6 +146,7 @@ const collection: BoxNode = {
         style: { ...fill, 'object-fit': 'cover', opacity: '0.42' } },
       { type: 'icon', symbol: 'checkmark', when: [{ test: 'card.played' }],
         style: { position: 'absolute', top: '5px', right: '5px', width: '20px', height: '20px' } },
+      ...stationHeartNodes({ top: '5px', left: '5px', width: '28px', height: '28px' }),
       { type: 'image', src: '{card.logo}', alt: '', when: [{ test: 'card.logo' }], style: { width: '76%', height: '70%', 'object-fit': 'contain' } },
       { type: 'text', text: '{card.name}', when: [{ test: 'card.logo', not: true }],
         style: { 'text-align': 'center', 'font-weight': '800', 'font-size': '18px', 'line-clamp': '2', padding: '0px 8px' } },

@@ -267,3 +267,24 @@ test('the search plan keeps its React header and accesses a distant card by inde
   expect(plan?.lanes[0]?.bind(19_500)?.id).toBe('movie-19500:19500');
   expect(new Set(lookups)).toEqual(new Set([0, 19_500]));
 });
+
+test('native station cards plan their press as play', async () => {
+  const { cinematicDoc } = await import('@vela/protocol/fixtures/skins/cinematic');
+  const doc = resolveDocument(cinematicDoc, 1920);
+  const library = doc.routes.library;
+  if (library?.kind !== 'box') throw Error('expected a library route box');
+  const station = { id: 'station-1', kind: 'movie', videoRole: 'station', name: 'Radio One', summary: '', airDate: '', year: 0,
+    rating: '', durationSeconds: 0, progressSeconds: 0, played: false, showId: '', showName: '', episodeContext: '',
+    contextParts: [], seasonId: '', seasonNumber: 0, episodeNumber: 0, genres: [], durationLabel: '', yearLabel: '',
+    progressLabel: '', seasonNumberLabel: '', episodeNumberLabel: '', facts: '', poster: '/logo', backdrop: '', logo: '',
+    accent: '', receipt: '', favorite: true } satisfies Card;
+  const env = { route: 'library', load: 'ready', tv: true, native: true, flags: [], query: '', navigation: [], libraries: [], rowLoading: [],
+    favoritesAllowed: true, library: { layout: 'grid', view: 'library', viewLoad: 'ready', model: { id: 'radio', items: [station], more: false, total: 1 } } } as unknown as Env;
+  const host = { doc, env, viewport: { width: 1920, height: 1080, insets: { top: 0, bottom: 0, left: 0, right: 0 } },
+    nativeCollections: { NativeGrid: () => null, NativeRows: () => null }, image: (uri: string) => ({ uri }),
+    dispatch() {}, setQuery() {}, setFlag() {}, loadMore() {} } satisfies import('../../src/host').SkinHost;
+  const plan = planCollection(library, { index: 0 }, host, ROOT_TEXT, 1920, 1, true, false, true);
+  expect(plan?.lanes[0]?.select(0)).toMatchObject({ action: 'play', arg: 'station-1' });
+  // Native collection cards draw the saved favourite as a plain icon, not a focusable widget.
+  expect(plan?.lanes[0]?.bind(0)?.rest.some(op => op.kind === 'icon')).toBe(true);
+});

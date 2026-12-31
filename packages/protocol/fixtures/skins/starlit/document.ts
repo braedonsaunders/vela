@@ -5,9 +5,9 @@ import { shell } from './shell';
 const sans = 'system-ui, Roboto, sans-serif';
 
 export default {
-  schema: 1, renderer: 37, id: 'starlit', version: '1.0.2', name: 'Starlit',
+  schema: 1, renderer: 37, id: 'starlit', version: '1.0.3', name: 'Starlit',
   tagline: 'A midnight carousel with glowing doors into your favourite worlds.',
-  preview: '/vela/v0/appearance/skins/starlit/1.0.2/preview.jpg',
+  preview: '/vela/v0/appearance/skins/starlit/1.0.3/preview.jpg',
   swatches: ['#06111b', '#102b37', '#f9fafc', '#28354e', '#7ddff5'],
   ui: {
     page: '#06111b', raised: '#192235', ink: '#f9fafc', inkSecondary: '#c1c6d1', inkQuiet: '#989fac',

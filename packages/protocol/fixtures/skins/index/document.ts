@@ -9,10 +9,11 @@ import { episodePage } from '../../../episode-page';
 //
 // Deliberate difference from the compiled Index (agreed with the orchestrator): opening a title
 // from 900 px keeps the 360 px home pane where the reader was; compiled reset it to the top.
+import { stationHeartNodes } from '../station';
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
 const id = 'index';
-const version = '1.0.30';
+const version = '1.0.31';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 const serif = 'Georgia, serif';
 const railWidth = 'clamp(180px, calc(17vw - 24px), 248px)';
@@ -258,6 +259,7 @@ const card: Node = {
         { type: 'box', a11y: { hidden: true }, style: { width: '16px', 'flex-shrink': '0' }, children: [
           { type: 'text', when: [{ test: 'card.played' }], text: '✓', style: { 'font-size': '16px', 'font-weight': '700', color: '$accent' } },
         ] },
+        ...stationHeartNodes({ position: 'relative', top: '0px', left: '0px', width: '24px', height: '24px', 'z-index': '1', 'flex-shrink': '0' }),
         { type: 'text', text: '{card.name}', style: { 'font-size': '16px', 'font-weight': '600', flex: '1', 'min-width': '0px' } },
       ],
     },

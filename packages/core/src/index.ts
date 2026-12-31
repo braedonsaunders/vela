@@ -86,7 +86,7 @@ export { watchStateFacet, parseFacetCollectionId, facetCollectionQuery, libraryC
 
 export { canSeeAll } from './store/rows';
 export { authFlow, initialAuthFlow, selectedAuthFlow, type AuthFlow, type AuthFlowEvent, type AuthStep } from './store/auth-flow';
-export { cardMedia, durationLabel, isAudioRole, mediaClass, mediaRole, mediaCardKind, opensMediaPage, podcastOrder, shapeOf, videoParents, videoRole, MEDIA_PAGE_KINDS, MEDIA_PAGE_ROLES, type CardMedia, type CardShape, type MediaCredit, type MediaParent } from './media';
+export { cardMedia, durationLabel, isAudioRole, isStationCard, mediaClass, mediaRole, mediaCardKind, opensMediaPage, podcastOrder, shapeOf, videoParents, videoRole, MEDIA_PAGE_KINDS, MEDIA_PAGE_ROLES, type CardMedia, type CardShape, type MediaCredit, type MediaParent } from './media';
 export type { ChildrenModel, MediaFeatures } from './store/media';
 export { AUDIO_RATES, chapterEnd, preloadLead, type AudioEngine, type AudioEngineEvent, type AudioPreload, type AudioSound, type AudioPhase, type AudioRequest, type AudioState, type SleepMode } from './store/audio';
 export { AWAKE, holdsNext, sleepDue, sleepFrom, sleepLeftMs, type Sleep } from './sleep';

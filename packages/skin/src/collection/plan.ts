@@ -9,6 +9,7 @@ import { inheritText, type InheritedText } from '../text-inheritance';
 import type { SkinHost } from '../host';
 import type { Ctx, Env } from '../vocabulary';
 import { compileCollectionCard, drawingStyle } from './compile';
+import { stationPlayTarget } from '../station-card';
 import type { CollectionCard, CollectionLane, DrawingCommand } from './contract';
 
 type Repeat = Extract<RNode, { kind: 'repeat' }>;
@@ -262,7 +263,10 @@ function laneFor(box: Box, repeat: Repeat, ctx: Ctx, host: SkinHost, inherited: 
     select: index => {
       const context = values.context(index);
       const press = context && cardCompiler(context)?.press(context, env);
-      return context && press ? { context, action: press.action, arg: fill(press.arg, context, env) } : undefined;
+      if (!context || !press) return undefined;
+      const arg = fill(press.arg, context, env);
+      const station = stationPlayTarget(context.card, press.action, arg);
+      return station ? { context, action: 'play', arg: station } : { context, action: press.action, arg };
     },
     openEnd: open ? index => {
       if (index !== values.loaded) return false;

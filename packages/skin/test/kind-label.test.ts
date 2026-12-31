@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { card } from '@vela/core';
-import { kindLabel, kindLabelKey } from '../src/vocabulary';
+import { kindLabel, kindLabelKey, VOCABULARY } from '../src/vocabulary';
 
 const media = (cls: string, role: string) => ({ class: cls, role } as never);
 
@@ -38,4 +38,16 @@ test("a plugin's video child is named by its own role, not as a film", () => {
   expect(card({ id: 'm', kind: 'movie', name: 'M', summary: '', genres: [], artwork: [], media: { class: 'video', role: 'item' } }).videoRole).toBeUndefined();
   expect(kindLabel({ kind: 'movie' })).toBe('Film');
   expect(kindLabel({ kind: 'movie', media: media('music', 'album') })).toBe('Album');
+});
+
+test('only a plugin video station card reads as a station', () => {
+  const station = card({ id: 's', kind: 'movie', name: 'Radio', summary: '', genres: [], artwork: [],
+    media: { class: 'video', role: 'station' } });
+  const concert = card({ id: 'c', kind: 'movie', name: 'Live', summary: '', genres: [], artwork: [],
+    media: { class: 'video', role: 'concert' } });
+  expect(station.videoRole).toBe('station');
+  const ctx = (x: typeof station) => ({ card: x, index: 0 });
+  const env = {} as never;
+  expect(VOCABULARY['card.station']!(ctx(station), env)).toBe('true');
+  expect(VOCABULARY['card.station']!(ctx(concert), env)).toBe('false');
 });

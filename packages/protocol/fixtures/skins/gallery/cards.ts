@@ -1,5 +1,6 @@
 import type { Node, Style } from '../../../skin';
 import { center, focus } from './shell';
+import { stationHeartNodes } from '../station';
 
 const artwork: Style = { position: 'absolute', inset: '0px', width: '100%', height: '100%', 'object-fit': 'cover' };
 const observe: Node = { type: 'widget', widget: 'observe', params: { receipt: '{card.receipt}' } };
@@ -32,6 +33,7 @@ function card(width: string, compact: string, wide = false): Node {
             style: { ...center, position: 'absolute', top: '6px', right: '6px', width: '24px', height: '24px',
               'border-radius': '12px', 'background-color': '$ui.glass' },
             children: [{ type: 'icon', symbol: 'checkmark', style: { width: '16px', height: '16px' } }] },
+          ...stationHeartNodes({ top: '6px', left: '6px', width: '28px', height: '28px' }),
           { type: 'box', when: [{ test: 'card.hasProgress' }, { test: 'card.played', not: true }],
             // A poster's bar lies on its edge: servers print ratings and labels just above its foot.
             style: { position: 'absolute', ...(wide ? { bottom: '6px', left: '6px', right: '6px' } : { bottom: '0px', left: '0px', right: '0px' }), height: '4px', 'background-color': '#ffffff75' },
