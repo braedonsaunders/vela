@@ -258,7 +258,7 @@ export class Tile {
   private settleVisibility(): void {
     if (!this.open) {
       if (this.awaitingGuideFocus || this.cancelSelection) this.drop();
-      if (this.givenUp || this.chosen || this.manual) this.forget();
+      if (this.givenUp || this.chosen || this.manual) this.forget(this.inputs.resting);
       this.resetMute();
     }
     this.settle();
@@ -571,10 +571,11 @@ export class Tile {
     this.drop();
   }
 
-  private forget(): void {
+  /** A guide that only rests is still on its channel, so the monitor goes on offering that one. */
+  private forget(keepsChannel = false): void {
     this.givenUp = false;
     this.failure = null;
-    this.chosen = '';
+    if (!keepsChannel) this.chosen = '';
     this.manual = false;
   }
 

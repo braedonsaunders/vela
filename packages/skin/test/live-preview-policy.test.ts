@@ -46,6 +46,18 @@ test('live preview policy separates automatic, explicit and disabled tuning', as
   expect(disabled.tuned).toEqual([]);
 });
 
+test('a guide that rests keeps offering the channel under its highlight', async () => {
+  const { value } = await tile('on-click');
+  const lineup = { order: ['one', 'two'], remembered: 'one', quiet: false, canPreview: true };
+  value.update({ open: true, ...lineup });
+  value.followSelection('two');
+  expect(value.view().channelId).toBe('two');
+  value.update({ open: false, resting: true, ...lineup });
+  expect(value.view()).toMatchObject({ channelId: 'two', state: 'tune-in' });
+  value.update({ open: true, ...lineup });
+  expect(value.view()).toMatchObject({ channelId: 'two', state: 'tune-in' });
+});
+
 test('closing a preview surface reports off and releases the held session', async () => {
   const current = await tile('auto');
   current.value.update({ open: false, order: ['one'], remembered: '', quiet: false, canPreview: true });

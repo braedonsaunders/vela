@@ -76,6 +76,7 @@ import { stickyLimit, stickyOffset, type StickyLayout } from './sticky-layout';
 import { collectionHeaderStyle, GEOMETRY, guidedScrollStyles, partition, rowGuideStyles, scrollGuide, scrollStyles } from './scroll-styles';
 import { boxPointerPolicy, pressPointerEvents } from './pointer-policy';
 import { liteRender } from './device-tier';
+import { viewTag } from './view-tag';
 import { homeViewportClipping } from './viewport-clipping';
 import { moveWebRowFocus } from './web-row-navigation';
 import { fitKey, measureCopy, navFitMeasurements, navSelectionOffset, type NavFitCell } from './nav-fit';
@@ -1503,7 +1504,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     const nextFocusDown = sectionDownDestination(sectionBody, homeEntry, homeScrolled,
       sectionEntry && !web ? findNodeHandle(sectionEntry as HostInstance) ?? undefined : undefined);
     const homeHeader = heroButton && env.route === 'home' ? use(HomeHeaderDestination) : undefined;
-    const nextFocusUp = homeHeader ? findNodeHandle(homeHeader as HostInstance) : undefined;
+    const nextFocusUp = viewTag(homeHeader);
     const button = press ? (
       <FocusPressable paint={ownFocusPaint} ref={bindButton as never} style={[StyleSheet.absoluteFill, buttonHitBox, NO_RING]} disabled={disabled}
         {...(href ? { href } : {})}

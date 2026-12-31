@@ -1,7 +1,7 @@
 import { createContext, use, useContext, useLayoutEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
-import { findNodeHandle, type HostInstance } from 'react-native';
 import type { Focusable } from '../../escape';
 import { isTvFocus } from '../../tv-focus';
+import { viewTag } from '../../view-tag';
 import type { Ctx } from '../../vocabulary';
 import type { SearchView } from './model';
 import { searchResultPresses } from './vocabulary';
@@ -45,13 +45,13 @@ function resultNavigation() {
     },
     setOrder(actions: string[]) { order = actions; publish(); },
     setField(view: Focusable | null) {
-      field = view ? findNodeHandle(view as HostInstance) ?? undefined : undefined;
+      field = viewTag(view);
       publish();
     },
     firstTag: () => first?.tag,
     up: () => up,
     register(view: Focusable, action: string, lane: string) {
-      const tag = findNodeHandle(view as HostInstance);
+      const tag = viewTag(view);
       if (tag == null) return;
       const entry = { tag, lane };
       mounted.set(action, entry);

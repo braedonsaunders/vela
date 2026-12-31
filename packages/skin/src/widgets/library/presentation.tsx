@@ -9,6 +9,7 @@ import { focusOn } from '../../escape';
 import { HomeHeaderDestination, RouteLayout } from '../../render-shared';
 import { useHost, type WidgetProps } from '../../host';
 import { guidedTvFocus, isTvFocus } from '../../tv-focus';
+import { viewTag } from '../../view-tag';
 import { useLook } from '../common/look';
 import type { ComponentRef } from 'react';
 import { TextField } from '../common/text-field';
@@ -59,7 +60,7 @@ export function LibraryTabStrip({ tabs, activeId, select, atToolbar }: ViewChoic
   const selected = useSelectedTab(tabs.length > 1);
   const choice = useContext(LibraryTabChoiceContext);
   const section = useContext(HomeHeaderDestination);
-  const sectionTag = guidedTvFocus() && section ? findNodeHandle(section as HostInstance) ?? undefined : undefined;
+  const sectionTag = guidedTvFocus() ? viewTag(section) : undefined;
   const update = () => {
     const { x, width, content } = metrics.current;
     setOverflow(old => {

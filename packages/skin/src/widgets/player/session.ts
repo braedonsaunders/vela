@@ -34,6 +34,8 @@ const LOCAL_SEEK_COMMAND_MS = 5_000;
  * it was sent (a host that reports nothing, or a give-up report not yet nearer the target than where it left), unless
  * the player's latest report still carries it under way. */
 const SENT_SEEK_MS = 11_000;
+/** The viewer's own jump back is not a player that keeps falling behind. */
+const VIEWER_MOVE_MS = 2_500;
 
 /** A kept timeline seek's target while it still stands: not refused, and sent within the limit or still carried by the
  * player's latest report. */
@@ -387,6 +389,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   // foreground it goes to the live edge and plays (the chrome's Back to live, which knows the window),
   // unless the viewer had paused it: then it waits where it was for their Play.
   const viewerPaused = useRef(false);
+  const viewerMovedUntil = useRef(0);
   const [returnedLive, setReturnedLive] = useState(0);
   useEffect(() => {
     if (!id || !external || owner?.kind === 'disc' || Platform.OS === 'web') return;
@@ -466,7 +469,10 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         commandId: nextId.current, until: performance.now() + SENT_SEEK_MS, latestMatches: false,
       } : null;
     }
-    if (input.type === 'seek' || input.type === 'seekBy') presented.current = false;
+    if (input.type === 'seek' || input.type === 'seekBy') {
+      presented.current = false;
+      viewerMovedUntil.current = performance.now() + VIEWER_MOVE_MS;
+    }
     if (input.type === 'quality') {
       vela.playback.markQualityChoice(sessionIdRef.current);
       viewerQuality.current = sessionIdRef.current;
@@ -1024,7 +1030,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       }
       if (next.failure === null) setFailure(null);
       if (next.state !== 'failed') ownerRef.current?.snapshot(next);
-      if (vela.playback.snapshot(next, next.format?.videoOut ?? undefined, viewerPaused.current || !focused)) {
+      if (vela.playback.snapshot(next, next.format?.videoOut ?? undefined,
+        viewerPaused.current || !focused || performance.now() < viewerMovedUntil.current)) {
         setQualityNotice(msg('player.quality.smootherPlayback'));
       }
       if (next.failure?.kind === 'network' && !needsNewSession(next.failure, plan)) setFailure(next.failure);

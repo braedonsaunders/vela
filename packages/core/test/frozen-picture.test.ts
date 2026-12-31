@@ -223,3 +223,66 @@ test('a previously steady picture only becomes suspect after ten seconds with da
   for (let sec = 30; sec < 40; sec++) expect(sample({ frames: 300, position: sec })).toBeUndefined();
   expect(sample({ frames: 300, position: 40 })?.step).toBe('seek');
 });
+
+const WINDOW = 3600;
+const SEGMENT = 2.002;
+
+/** A player that keeps up for a minute, half a dozen seconds behind a one-hour window, then does what `stuck` says. */
+function replay(stuck: (seconds: number) => { media: number; frames?: number; buffering?: boolean }, wallClock: boolean, seconds: number) {
+  const picture = new FrozenLivePicture();
+  const steps: { at: number; step: string }[] = [];
+  for (let at = 0; at <= seconds; at += 0.5) {
+    const slid = Math.floor(at / SEGMENT) * SEGMENT;
+    const { media, frames, buffering } = at < 60 ? { media: at, frames: 0, buffering: false } : stuck(at - 60);
+    const played = at < 60 ? media : 60 + media;
+    const action = picture.sample({
+      timeline: 'session', state: buffering ? 'buffering' : 'playing', presented: true, bufferAhead: 9,
+      frames: 1000 + Math.min(at, 60) * 60 + (frames ?? 0), published: true, targetLatency: 6,
+      position: WINDOW - 10.5 + played - (wallClock ? 0 : slid), edge: WINDOW + (wallClock ? slid : 0),
+    }, at * 1000);
+    if (action) steps.push({ at: at - 60, step: action.step });
+  }
+  return steps;
+}
+
+for (const wallClock of [false, true]) {
+  const clockName = wallClock ? 'a broadcast clock' : 'a clock that counts from the start of the window';
+  const flips = (seconds: number) => Math.floor(seconds / 2.16);
+
+  test(`on ${clockName}, a player left behind by its window is repaired however often it says playing`, () => {
+    const steps = replay(seconds => ({ media: 0, buffering: flips(seconds) % 2 === 0 }), wallClock, 120);
+    expect(steps.map(({ step }) => step)).toEqual(['seek', 'reopen', 'replace', 'lost']);
+    expect(steps[0]!.at).toBeLessThanOrEqual(7);
+  });
+
+  test(`on ${clockName}, one new frame at every restart is no progress`, () => {
+    const steps = replay(seconds => ({ media: 0, frames: flips(seconds), buffering: flips(seconds) % 2 === 0 }), wallClock, 240);
+    expect(steps.map(({ step }) => step)).toEqual(['seek', 'reopen', 'replace', 'lost']);
+    expect(steps[0]!.at).toBeLessThanOrEqual(60);
+  });
+
+  test(`on ${clockName}, repeating the same two seconds is no progress and no recovery`, () => {
+    const steps = replay(seconds => ({ media: seconds % 2, frames: seconds * 60 }), wallClock, 240);
+    expect(steps.map(({ step }) => step)).toEqual(['seek', 'reopen', 'replace', 'lost']);
+    expect(steps[0]!.at).toBeLessThanOrEqual(60);
+  });
+
+  test(`on ${clockName}, a player that keeps up is left alone, and so is one that pauses for data half the time`, () => {
+    expect(replay(seconds => ({ media: seconds, frames: seconds * 60 }), wallClock, 900)).toEqual([]);
+    expect(replay(seconds => ({ media: seconds / 2, frames: seconds * 30, buffering: seconds % 4 >= 2 }), wallClock, 900)).toEqual([]);
+  });
+
+  test(`on ${clockName}, a repaired picture starts the next stall from the first step`, () => {
+    const media = (seconds: number) => seconds < 7 ? 0 : seconds < 60 ? seconds - 7 : 53;
+    expect(replay(seconds => ({ media: media(seconds), frames: media(seconds) * 60 }), wallClock, 127)
+      .map(({ step }) => step)).toEqual(['seek', 'seek']);
+  });
+}
+
+test('ten-second segments and a slow playlist do not look like falling behind', () => {
+  const picture = new FrozenLivePicture();
+  for (let at = 0; at < 900; at++) {
+    expect(picture.sample({ timeline: 'session', state: 'playing', position: 100 + at, presented: true,
+      bufferAhead: 9, published: true, edge: 130 + Math.floor(at / 10) * 10 + (at % 60 > 40 ? 10 : 0) }, at * 1000)).toBeUndefined();
+  }
+});

@@ -6,7 +6,7 @@ import { Pressable as PlainPressable } from 'react-native';
 import { msg } from '@vela/core';
 import { BlurView } from 'expo-blur';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { findNodeHandle, Keyboard, Platform, StyleSheet, Text, View, useWindowDimensions, type HostInstance, type TextInputChangeEvent, type TextInputKeyPressEvent, type TextStyle, type ViewStyle } from 'react-native';
+import { Keyboard, Platform, StyleSheet, Text, View, useWindowDimensions, type HostInstance, type TextInputChangeEvent, type TextInputKeyPressEvent, type TextStyle, type ViewStyle } from 'react-native';
 import { TextField } from '../common/text-field';
 import { SearchKeyboard } from './search-keyboard';
 import { guidedTvFocus, isTvFocus, isTvFormFactor, useOwnTvKeyboard } from '../../tv-focus';
@@ -21,6 +21,7 @@ import { focusElement, focusTarget, type Focusable } from '../../escape';
 import { useSearchFocus } from './use-search-focus';
 import { useSearchDoneFocus } from './done-focus';
 import { RevealContext } from '../../tv-reveal';
+import { viewTag } from '../../view-tag';
 import { useSheetLength, useSheetStyles } from '../../sheet-styles';
 import { measure, useHost } from '../../host';
 import { SYMBOLS } from '../../icons';
@@ -148,7 +149,7 @@ export function SearchField() {
   const doneFocus = useSearchDoneFocus(ownSearchKeyboard ? keyboardButton : frame, query.text, host.env.search);
   const bindKeyboard = useCallback((node: Focusable | null) => {
     keyboardButton.current = node;
-    setKeyboardTag(viewTag(node as HostInstance | null));
+    setKeyboardTag(viewTag(node));
   }, []);
   const history = useSearchHistory();
   const submit = (text = query.text) => {
@@ -370,10 +371,6 @@ const COMPACT = { height: 44, clear: 36, font: 16, glyph: 18 };
 function controlFrame(px: (n: number) => number, radius: number, size: { height: number }, fontSize: number, fontScale: number) {
   const height = Math.max(px(size.height), searchLineBox(fontSize, fontScale).height + px(16));
   return { height, borderRadius: Math.min(px(radius), height / 2) };
-}
-
-function viewTag(node: HostInstance | null) {
-  return node ? findNodeHandle(node) ?? undefined : undefined;
 }
 
 const searchStyles = StyleSheet.create({

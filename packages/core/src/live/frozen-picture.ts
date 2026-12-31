@@ -11,6 +11,11 @@ const VIDEO_STILL_MS = 10_000;
 const MIN_FRAMES_PER_SECOND = 5;
 const MIN_ADVANCE = 0.05;
 const MAX_REWIND_SKIP = 6;
+/** Long enough to look past a segment that arrives late and past the steps in which a playlist slides. */
+const PACE_MS = 30_000;
+const MIN_PACE = 0.3;
+const HEALTHY_PACE = 0.5;
+const MAX_SLIDE = 15;
 const LOCAL_RESTS = [0, 2, 4, 8, 15, 30] as const;
 
 type Step = 'seek' | 'reopen' | 'replace' | 'lost';
@@ -136,6 +141,8 @@ export class FrozenLivePicture {
   private deliveryAt = -Infinity;
   private edge?: number | null;
   private bytes?: number | null;
+  /** Where the present stretch of playback began, and what the viewer has seen of it. */
+  private pace?: { at: number; behind?: number; played: number };
   /** True while the ordinary watchdog should leave this stall to the ladder. */
   owned = false;
 
@@ -187,6 +194,7 @@ export class FrozenLivePicture {
     this.owned = false;
     this.deliveryAt = -Infinity;
     this.edge = this.bytes = undefined;
+    this.pace = undefined;
   }
 
   report(plan: PlaybackPlan, report: LivePictureReport, now: number,
@@ -237,6 +245,7 @@ export class FrozenLivePicture {
       this.advanced = 0;
       this.deliveryAt = -Infinity;
       this.edge = this.bytes = undefined;
+      this.pace = undefined;
       if (newSession && this.step === 'replace') {
         this.replacementFrameAt = undefined;
         this.movedAt = this.actedAt = undefined;
@@ -265,6 +274,10 @@ export class FrozenLivePicture {
     const beyond = validRanges(input.ranges).some(range => range.end > position + MIN_ADVANCE);
     if ((input.bytes != null && this.bytes != null && input.bytes > this.bytes) ||
         (input.edge != null && this.edge != null && input.edge > this.edge + MIN_ADVANCE)) this.deliveryAt = now;
+    // Without a broadcast clock the position counts from the start of the window, so
+    // it steps back whenever the playlist drops a segment. The edge stays where it is.
+    const slid = delta < -MIN_ADVANCE && delta >= -MAX_SLIDE && input.edge != null && this.edge != null &&
+      Math.abs(input.edge - this.edge) <= MIN_ADVANCE;
     this.bytes = input.bytes;
     this.edge = input.edge;
     const publishedAhead = input.published && input.edge != null && input.edge > position + MIN_ADVANCE;
@@ -282,6 +295,11 @@ export class FrozenLivePicture {
     const videoFrozen = positionAdvancing && this.videoProven &&
       frameStill >= VIDEO_STILL_MS;
     const advancing = framesAdvancing || (positionAdvancing && !videoFrozen);
+    const { share, crawling } = this.observePace(running && !input.seeking && supplied, now, {
+      behind: input.published && input.edge != null ? input.edge - position : undefined,
+      jumped: delta < -MAX_SLIDE || delta > 1 + 4 * elapsed,
+      played: Math.max(positionAdvancing ? Math.min(delta, elapsed) : 0, frameAdvanceMs / 1000),
+    });
     if (running && !input.seeking && (input.presented === true ||
         (input.presented !== false && (state === 'playing' || advancing)))) this.ready = true;
     if (!this.step && !this.ready) {
@@ -295,7 +313,7 @@ export class FrozenLivePicture {
       if (now - (this.movedAt ?? now) > CONTINUOUS_MS) this.advanced = 0;
       this.movedAt = now;
       this.advanced += positionAdvancing ? Math.min(delta, elapsed) : frameAdvanceMs / 1000;
-      if (this.advanced >= HEALTHY_SECONDS && (!this.frameRepair || this.steadyVideoMs >= STEADY_VIDEO_MS ||
+      if (this.advanced >= HEALTHY_SECONDS && share >= HEALTHY_PACE && (!this.frameRepair || this.steadyVideoMs >= STEADY_VIDEO_MS ||
           (frames === undefined && this.step !== 'replace'))) {
         this.step = undefined;
         this.localRecovery = false;
@@ -305,7 +323,7 @@ export class FrozenLivePicture {
         this.frameRepair = false;
         this.actedAt = undefined;
       }
-    } else if (input.seeking || !running || (previous && (delta < -MIN_ADVANCE || delta > 1 + 4 * elapsed))) {
+    } else if (input.seeking || !running || (previous && ((delta < -MIN_ADVANCE && !slid) || delta > 1 + 4 * elapsed))) {
       this.advanced = 0;
     }
     // Keep a clock baseline across small deltas so slow but genuine movement still counts.
@@ -348,9 +366,10 @@ export class FrozenLivePicture {
     }
     const wait = this.step === 'replace' ? LIVE_PICTURE_TRIAL_MS : STILL_MS;
     const replacementStalled = this.replacing && this.frameRepair && !recentReplacementFrame && waited >= LIVE_PICTURE_TRIAL_MS;
-    if ((!replacementStalled && !videoFrozen && still < STILL_MS) || (this.step && waited < wait)) return;
+    if ((!replacementStalled && !videoFrozen && !crawling && still < STILL_MS) || (this.step && waited < wait)) return;
     // The ordinary clock has stayed still for six seconds, or a proven video
-    // stream has produced no new frame for ten while its media clock runs.
+    // stream has produced no new frame for ten while its media clock runs. Or it
+    // flickers in place: single frames, or the same seconds over and over.
     if (!this.step) this.frameRepair = videoFrozen;
     const step = this.step === 'seek' ? 'reopen' : this.step === 'reopen' ? 'replace' : this.step === 'replace' ? 'lost' : 'seek';
     const action = this.takeStep(step, position, now, videoFrozen ? frameStill : still);
@@ -363,9 +382,28 @@ export class FrozenLivePicture {
     this.step = step;
     this.actedAt = now;
     this.previous = undefined;
+    this.pace = undefined;
     this.advanced = 0;
     return { step, position: this.resume?.position ?? position, stillSeconds: still / 1000,
       bufferedAhead: this.bufferedAhead, rewound: this.resume?.rewound };
+  }
+
+  /** How much of the time playback really covered, however often it seemed to start again. */
+  private observePace(counting: boolean, now: number, seen: { behind?: number; jumped: boolean; played: number }):
+    { share: number; crawling: boolean } {
+    const pace = this.pace;
+    const elapsed = now - (pace?.at ?? now);
+    if (!counting || !pace || !elapsed || seen.jumped || (seen.behind === undefined) !== (pace.behind === undefined)) {
+      this.pace = counting ? { at: now, behind: seen.behind, played: 0 } : undefined;
+      return { share: 1, crawling: false };
+    }
+    pace.played += seen.played;
+    // The distance to the live edge holds on either clock. Without an edge, count what was shown.
+    const covered = pace.behind === undefined ? pace.played : elapsed / 1000 - (seen.behind! - pace.behind);
+    const share = covered * 1000 / elapsed;
+    if (elapsed < PACE_MS) return { share, crawling: false };
+    this.pace = { at: now, behind: seen.behind, played: 0 };
+    return { share, crawling: share < MIN_PACE };
   }
 
   private observeFrames(count: number | undefined, now: number): number {
