@@ -72,14 +72,15 @@ enum TVFocusLoan {
             let standing = standing(places)
             guard let target = standing.first, !target.isFocused else { return }
             if standing.count == places.count { return request(target) }
-            // The control is gone (a hero has turned to its next title): the nearest one around its place.
-            guard let system = UIFocusSystem.focusSystem(for: target) else { return }
-            for around in standing.dropLast() {
-                if let focused = system.focusedItem as? UIView, focused.isDescendant(of: around) { return }
-                system.requestFocusUpdate(to: around)
-                system.updateFocusIfNeeded()
-            }
+            // The control is gone (a hero has turned to its next title): the first one left where it was.
+            if let next = standing.lazy.compactMap(firstControl).first, !next.isFocused { request(next) }
         }
+    }
+
+    /// The first view in reading order that takes focus. The focus engine does not look into React's views itself.
+    private static func firstControl(in view: UIView) -> UIView? {
+        guard !view.isHidden, view.alpha > 0.01 else { return nil }
+        return view.canBecomeFocused ? view : view.subviews.lazy.compactMap(firstControl).first
     }
 
     /// What is left of the places, innermost first. React uses its views again elsewhere, so each has to be where it was.
