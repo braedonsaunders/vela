@@ -154,7 +154,9 @@ export function compileCollectionCard(root: RNode): CardCompilation {
         const text = inheritText(inherited, inheritedRows, viewport);
         const measure = { viewport, fontSize: text.fontSize, axis: 'x' as const, scaleViewportUnits: true };
         const { style, fx } = boxStyle(rows, measure);
-        const lettering = node.kind === 'box' || node.kind === 'image' ? undefined : textStyle(text.rows, measure);
+        const lettering = node.kind === 'box' || node.kind === 'image' ? undefined : textStyle({ ...text.rows,
+          // Not inherited, so they are the node's own rows, as for a rendered text.
+          ...Object.fromEntries(Object.entries(rows).filter(([row]) => row === 'line-clamp' || row === 'text-overflow')) }, measure);
         const output = { ...style, ...lettering?.style, ...(defaultRing ? focusStyle(style.transform, env.still) : {}) };
         const fillMask = node.kind === 'box' && !node.children.length && fx.maskedFill;
         if (fillMask) {

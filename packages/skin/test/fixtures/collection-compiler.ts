@@ -260,6 +260,30 @@ test('the fixed track reserves focus-only captions and ignores absolute artwork'
   ], 100, 1.5)).toBe(194);
 });
 
+test('a card title keeps the line limit its skin gives it', async () => {
+  const { cinematicDoc } = await import('@vela/protocol/fixtures/skins/cinematic');
+  const card = { id: 'one', kind: 'movie', name: 'Coastal Anthology: Five Years of Driftwood', contextParts: [], genres: [] } as Partial<Card> as Card;
+  for (const [width, lines] of [[390, 2], [1024, 1]] as const) {
+    const cards: RNode[] = [];
+    visit(resolveDocument(cinematicDoc, width).routes.library, repeat => { if (repeat.over === 'library.items') cards.push(repeat.item); });
+    const compiler = compileCollectionCard(cards[0]!);
+    if ('unsupported' in compiler) throw Error(compiler.unsupported);
+    const drawn = compiler.bind('one', { index: 0, card }, { route: 'library', tv: false } as Env, {
+      viewport: { width, height: 800, insets: { top: 0, bottom: 0, left: 0, right: 0 } }, image: uri => ({ uri }) });
+    expect(drawn.rest.flatMap(command => command.kind === 'text' && command.text === card.name ? [command.lines] : [])).toContain(lines);
+  }
+});
+
+test('a shelf reserves the lines its titles need, and a grid the most they may take', async () => {
+  const { collectionCardHeight } = await import('../../src/collection/plan');
+  const card = (text: string) => [{ kind: 'text' as const, parent: -1, style: { fontSize: 10, lineHeight: 12 }, text, lines: 2 }];
+  expect(collectionCardHeight(card('Short'), 100, 1, true)).toBe(12);
+  expect(collectionCardHeight(card('A much longer title'), 100, 1, true)).toBe(24);
+  expect(collectionCardHeight(card('A title that would take three lines or more'), 100, 1, true)).toBe(24);
+  expect(collectionCardHeight(card('海岸選集漂流木の五年間'), 100, 1, true)).toBe(24);
+  expect(collectionCardHeight(card('Short'), 100, 1)).toBe(24);
+});
+
 test('the fixed track reserves every line of a caption that wraps', async () => {
   const { collectionCardHeight } = await import('../../src/collection/plan');
   const context = (width: number) => collectionCardHeight([
