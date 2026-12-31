@@ -77,7 +77,11 @@ async function createProxy(grant) {
         }
         res.end();
       }
-    } catch { if (!res.headersSent) res.writeHead(502); res.end(); }
+    } catch {
+      // A body that broke off must look broken: mpv then asks for the rest at once, where a quiet
+      // open connection would hold it until its network timeout.
+      if (res.headersSent) res.destroy(); else res.writeHead(502).end();
+    }
     finally { requests.delete(controller); }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

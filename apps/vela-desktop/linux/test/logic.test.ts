@@ -45,6 +45,29 @@ test('proxy rewrites HLS and refuses redirects outside grant before attaching cr
     expect(leaked).toBe(false);
   } finally { proxy.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
+test('proxy closes a film body that breaks off, so the player asks for the rest at once', async () => {
+  const http = await import('node:http');
+  const server = http.createServer((_req, res) => {
+    res.writeHead(206, { 'Content-Type': 'video/mp4', 'Content-Length': '1000', 'Content-Range': 'bytes 0-999/1000' });
+    res.write('x'.repeat(400));
+    setTimeout(() => res.destroy(), 50);
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const proxy = await createProxy({ origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, pathPrefix: '/media', headers: {} });
+  try {
+    const closed = await new Promise<{ bytes: number; milliseconds: number }>((resolve, reject) => {
+      const started = performance.now();
+      http.get(proxy.register('/media/film.mp4'), res => {
+        let bytes = 0;
+        res.on('data', chunk => { bytes += chunk.length; });
+        res.on('error', () => {});
+        res.on('close', () => resolve({ bytes, milliseconds: performance.now() - started }));
+      }).on('error', reject);
+    });
+    expect(closed.bytes).toBe(400);
+    expect(closed.milliseconds).toBeLessThan(2000);
+  } finally { proxy.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+});
 test('proxy opens a title-time subtitle window and records complete documents', async () => {
   const http = await import('node:http');
   const server = http.createServer((req, res) => {
