@@ -162,7 +162,8 @@ test('the header names the focused programme when its listings arrive after the 
   await page.route('**/live/guide?**', async route => { waiting++; await delivered; await route.continue(); });
   try {
     await page.keyboard.down('ArrowRight');
-    try { await new Promise(resolve => setTimeout(resolve, 4000)); }
+    // A busy machine moves more slowly, so the key stays down until the guide has asked for more.
+    try { await expect.poll(async () => waiting, { timeout: 20_000 }).toBeGreaterThan(0); await new Promise(resolve => setTimeout(resolve, 1000)); }
     finally { await page.keyboard.up('ArrowRight'); }
     // The viewer is past the loaded listings. Let the resting guide report its place without them.
     expect(waiting).toBeGreaterThan(0);
