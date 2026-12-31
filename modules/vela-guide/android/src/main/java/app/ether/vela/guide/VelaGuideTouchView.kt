@@ -79,6 +79,8 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private var command: Command? = null
   private var serial = Long.MIN_VALUE
   private var pendingOpeningLeft: Double? = null
+  /** The channel to open at, until the lineup reaches far enough to stand there. A viewer who moves is left alone. */
+  private var awaitedChannel: String? = null
   private var lastWindow: GuideWindow? = null
   private var lastLanding: GuideTouchLanding? = null
   private var lastDrive: String? = null
@@ -326,6 +328,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       move(left * g.scale, g.rowTop(target) + inset)
       selectedMinute += delta
     } else move(x, y)
+    if (replacement != null) reachAwaitedChannel()
     applyCommand()
     requestFrame()
   }
@@ -449,7 +452,17 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     scroller.forceFinished(true)
     flingTarget = null
     requestedMinute = null
-    move(left, if (row == null) y else g.rowTop(maxOf(0, row - if (g.list) 0 else 1)))
+    move(left, if (row == null) y else landingTop(row))
+    awaitedChannel = next.channel.takeIf { it.isNotEmpty() && (row == null || y < landingTop(row)) }
+  }
+
+  private fun landingTop(row: Int): Double = g.rowTop(maxOf(0, row - if (g.list) 0 else 1))
+
+  /** The rest of a large lineup arrives after the guide opened. */
+  private fun reachAwaitedChannel() {
+    val row = awaitedChannel?.let(lineup.value.index::get) ?: return
+    move(x, landingTop(row))
+    if (y >= landingTop(row)) awaitedChannel = null
   }
 
   private fun move(nextX: Double, nextY: Double) {
@@ -673,6 +686,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
         horizontalDrive = null
         requestedMinute = null
         pendingOpeningLeft = null
+        awaitedChannel = null
         held = false
         interruptedFling = !scroller.isFinished || flingTarget != null
         scroller.forceFinished(true)
@@ -806,6 +820,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private fun goToTop() {
     val current = data ?: return
     command = null
+    awaitedChannel = null
     scroller.forceFinished(true)
     flingTarget = null
     if (g.list && !current.reduceMotion) {
@@ -817,6 +832,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
 
   private fun activate(hit: Hit) {
     command = null
+    awaitedChannel = null
     if (selectedChannel != hit.channel) nameMotion.stop()
     selectedChannel = hit.channel
     selectedProgramme = hit.cell?.id.orEmpty()
@@ -896,6 +912,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
 
   private fun accessibilityScroll(action: Int): Boolean {
     if (!ready) return false
+    awaitedChannel = null
     if (!g.list && (action == GuideTouchAccessibility.EARLIER || action == GuideTouchAccessibility.LATER)) {
       this.action(if (action == GuideTouchAccessibility.EARLIER) "earlier" else "later")
       return true

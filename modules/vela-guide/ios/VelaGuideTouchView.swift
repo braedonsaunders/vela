@@ -60,6 +60,8 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private var rulerHeight: CGFloat { max(style.ruler, clockSize.height + 14) }
     private var groupPan: UIPanGestureRecognizer!
     private var pendingCommand: [String: Any]?, serial = -1, placeId: String?
+    /// The channel to open at, until the lineup reaches far enough to stand there. A viewer who moves is left alone.
+    private var awaited: (channel: String, minute: CGFloat)?
     private var enabled = true, ready = false, applying = false, folded = false, timesRested = true
     private var keyboardFocus = false
     private var nameKeys = Set<UIKeyboardHIDUsage>()
@@ -307,6 +309,8 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             if flingX == nil, nextOffset != scroll.contentOffset { scroll.setContentOffset(nextOffset, animated: false) }
             if dragPosition != nil, nextOffset != oldOffset { dragPosition = nextOffset }
         }
+        awaited?.minute += delta
+        if lineupChanged { reachAwaitedChannel() }
         lineupChanged = false; lineupAnchor = nil
         applying = false
         render()
@@ -473,12 +477,24 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let focus = command["focus"] as? Bool == true
         let left = guideNumber(command["left"], minute - timeline.bounds.width / scale / 3)
         let x = style.nowList ? 0 : left * scale
-        let y = index.map { rowTop(max(0, $0 - (style.nowList ? 0 : 1))) } ?? scroll.contentOffset.y
-        scroll.setContentOffset(clamped(CGPoint(x: x, y: y)), animated: false)
+        let top = index.map(landingTop)
+        scroll.setContentOffset(clamped(CGPoint(x: x, y: top ?? scroll.contentOffset.y)), animated: false)
+        awaited = id.isEmpty || top.map { scroll.contentOffset.y >= $0 - 0.5 } == true ? nil : (id, minute)
         if let index, !style.nowList {
             selected = programme(at: index, minute: minute)
             if focus { emitFocus(rest: true) }
         }
+    }
+
+    private func landingTop(_ index: Int) -> CGFloat { rowTop(max(0, index - (style.nowList ? 0 : 1))) }
+
+    /// The rest of a large lineup arrives after the guide opened.
+    private func reachAwaitedChannel() {
+        guard let awaited, let index = indices[awaited.channel] else { return }
+        let top = landingTop(index)
+        scroll.setContentOffset(clamped(CGPoint(x: scroll.contentOffset.x, y: top)), animated: false)
+        if !style.nowList { selected = programme(at: index, minute: awaited.minute) }
+        if scroll.contentOffset.y >= top - 0.5 { self.awaited = nil }
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -521,6 +537,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         dragPosition = scrollView.contentOffset
         dragDirection = nil
         hovered = nil
+        awaited = nil
     }
 
     private func trackDrag() {
@@ -892,6 +909,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             return
         }
         guard let hit = hit(at: point) else { return }
+        awaited = nil
         becomeFirstResponder()
         activate(hit)
     }
@@ -968,6 +986,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
 
     @objc private func goToTop() {
         stopFling()
+        awaited = nil
         if style.nowList {
             selected = nil
             scroll.setContentOffset(.zero, animated: !style.reduceMotion && !UIAccessibility.isReduceMotionEnabled)
@@ -1061,6 +1080,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
 
     private func move(_ key: UIKeyboardHIDUsage) -> Bool {
         guard !channels.isEmpty else { return false }
+        awaited = nil
         let current = navigationHit()
         let vertical = key == .keyboardUpArrow || key == .keyboardDownArrow
         let direction = vertical ? (key == .keyboardUpArrow ? -1 : 1) : ((key == .keyboardLeftArrow) != rtl ? -1 : 1)
@@ -1144,6 +1164,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     }
 
     override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        awaited = nil
         stopFling()
         var next = scroll.contentOffset
         switch direction {

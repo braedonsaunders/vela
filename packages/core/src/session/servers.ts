@@ -15,8 +15,20 @@ function validMachineIdentifier(value: unknown, kind: ServerKind): string | unde
   return value;
 }
 
-/** Addresses are explicit viewer choices; user-info, query and fragment never belong in a server record. */
+const checkedAddresses = new Map<string, { origin: string; basePath: string }>();
+/** Addresses are explicit viewer choices; user-info, query and fragment never belong in a server record.
+ * The registry checks every saved address on each read, so an accepted one is remembered. */
 export function serverAddress(value: string, kind: ServerKind): { origin: string; basePath: string } {
+  const key = `${kind}|${value}`;
+  let checked = checkedAddresses.get(key);
+  if (!checked) {
+    checked = checkAddress(value, kind);
+    if (checkedAddresses.size >= 256) checkedAddresses.clear();
+    checkedAddresses.set(key, checked);
+  }
+  return { ...checked };
+}
+function checkAddress(value: string, kind: ServerKind): { origin: string; basePath: string } {
   const url = new URL(value);
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || /%(?:2e|2f|5c|25)/i.test(url.pathname) || url.pathname.includes('\\')) throw new Error('Invalid server address');
   const basePath = url.pathname.replace(/\/+$/, '') || '/';

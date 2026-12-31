@@ -1,7 +1,7 @@
 import { rootBackLeavesApp, sectionBackNeedsHomeFallback } from '../../src/data/platform';
 import { Navigator, useIsFocused, usePathname } from 'expo-router';
 import { router } from '../../src/router';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Dimensions, findNodeHandle, Platform, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
 import { ScreenActive, SkinRoot, SkipToContent, useLiveContext, type SkinHost } from '@vela/skin';
@@ -17,6 +17,7 @@ import { FocusBoundary, RegisterSectionEntry, SectionBodyEntry, SectionBodyFocus
 import { DismissScope, SectionPressScope, type Focusable } from '@vela/skin/src/escape';
 import { sectionBodyGuide, sectionGuideAcceptsFocus } from '@vela/skin/src/section-focus-guides';
 import { SectionCurrentContext, SectionFocusContext, SectionShellHostContext } from '../../src/section-focus';
+import { SectionEntries } from '../../src/section-entries';
 import { sectionNavigation, type SectionAxis } from '@vela/skin/src/section-navigation';
 import { liteRender } from '@vela/skin/src/device-tier';
 import { SectionScene } from '../../src/section-scene';
@@ -128,9 +129,7 @@ function SectionsContent() {
   sceneFacts.current = { focused, key, retainFocusTarget };
   const sectionPressScope = useCallback(() => sceneFacts.current.focused, []);
   const [bodyFocus, setBodyFocus] = useState<number>();
-  const [entries, setEntries] = useState<Readonly<Record<string, Focusable | null>>>({});
-  const bindSceneEntry = useCallback((sceneKey: string, target: Focusable | null) =>
-    setEntries(kept => (kept[sceneKey] ?? null) === target ? kept : { ...kept, [sceneKey]: target }), []);
+  const [entries] = useState(() => new SectionEntries<Focusable>());
   const publishBodyFocus = useCallback(() => {
     const guide = sectionBodyGuide(guides.current, {
       focused: sceneFacts.current.focused || sceneFacts.current.retainFocusTarget,
@@ -146,12 +145,12 @@ function SectionsContent() {
   useEffect(publishBodyFocus, [focused, key, session, retainFocusTarget, publishBodyFocus]);
   // Keep alerts with page content so the shell's popovers and the navigator's dialogs draw above them.
   const content = useMemo(() => {
-    const scenes = <SectionScenes key={session} focused={focused} sectionKey={key} fullWidth={!!shell} reducedMotion={reducedMotion} transition={transition.current} guideBinder={bindSceneGuide} entryBinder={bindSceneEntry} />;
+    const scenes = <SectionScenes key={session} focused={focused} sectionKey={key} fullWidth={!!shell} reducedMotion={reducedMotion} transition={transition.current} guideBinder={bindSceneGuide} entryBinder={entries.set} />;
     const style = { flex: 1, overflow: 'hidden' as const };
     return <SurfaceToastLayer active={focused}>
       <View style={style}>{scenes}</View>
     </SurfaceToastLayer>;
-  }, [session, focused, key, reducedMotion, transition.current, bindSceneGuide, bindSceneEntry, shell]);
+  }, [session, focused, key, reducedMotion, transition.current, bindSceneGuide, entries, shell]);
   const framedHost = useMemo(() => shellHost ? { ...shellHost, children: content } : null, [shellHost, content]);
   // Skip to content comes before the shell's navigation, so it is the first tab stop.
   const drawn = framedHost && shell
@@ -159,7 +158,7 @@ function SectionsContent() {
         <ScreenActive.Provider value={focused}>
           {!guideMenu.pageOnly && <SkipToContent />}
           <SectionBodyFocus.Provider value={retainFocusTarget && !focused ? undefined : bodyFocus}>
-            <SectionBodyEntry.Provider value={focused ? entries[key] ?? null : null}>
+            <SectionEntry entries={entries} sceneKey={focused ? key : null}>
               <SectionPressScope.Provider value={retainGuide ? sectionPressScope : undefined}>
                 <SidewaysGuideMenu.Provider value={guideMenu}>
                   <DismissScope open={guideMenu.open} dismiss={guideMenu.dismiss}>
@@ -167,7 +166,7 @@ function SectionsContent() {
                   </DismissScope>
                 </SidewaysGuideMenu.Provider>
               </SectionPressScope.Provider>
-            </SectionBodyEntry.Provider>
+            </SectionEntry>
           </SectionBodyFocus.Provider>
         </ScreenActive.Provider>
       </SectionShellHostContext.Provider>
@@ -180,6 +179,12 @@ function SectionsContent() {
       : Platform.OS === 'web' ? drawn : <View style={{ flex: 1 }} accessibilityElementsHidden={!focused}
           importantForAccessibility={focused ? 'auto' : 'no-hide-descendants'} aria-hidden={!focused}>{drawn}</View>}
   </PlaybackActivity>;
+}
+
+/** Only the header reads a scene's entry control, so a scene that registers one does not redraw the section. */
+function SectionEntry({ entries, sceneKey, children }: { entries: SectionEntries<Focusable>; sceneKey: string | null; children: ReactNode }) {
+  const read = () => sceneKey === null ? null : entries.get(sceneKey);
+  return <SectionBodyEntry.Provider value={useSyncExternalStore(entries.subscribe, read, read)}>{children}</SectionBodyEntry.Provider>;
 }
 
 /** Retain a bounded set of scenes. Only the active and briefly outgoing scenes are visible. */

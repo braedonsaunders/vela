@@ -399,7 +399,7 @@ test('TV advances through each confirmed slice without waiting for a farther sli
     },
   });
   try {
-    await Bun.sleep(5);
+    for (let turn = 0; turn < 200 && visible.at(-1)?.[1] !== from + 6 * hour; turn++) await Bun.sleep(5);
     expect(visible.at(-1)).toEqual([from, from + 6 * hour]);
   } finally {
     release();
