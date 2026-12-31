@@ -36,12 +36,20 @@ test('TV remote opens one live channel row and traverses both picture panels', a
   await expect.poll(focus).toBe('player-toggle');
   await expect.poll(() => page.getByTestId('player-toggle').getAttribute('aria-label')).toBe('Pause');
   expect(path()).toBe('/vela/watch/channel-1');
+  // The timeline lies between the buttons and the channel row, and is met on the way both up and down.
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(focus).toBe('player-scrub');
   await page.keyboard.press('ArrowUp');
   await expect.poll(focus).toBe('player-live-channel-0');
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(focus).toBe('player-scrub');
   await page.keyboard.press('ArrowDown');
   await expect.poll(focus).toBe('player-toggle');
 
   await page.keyboard.press('ArrowUp');
+  await expect.poll(focus).toBe('player-scrub');
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(focus).toBe('player-live-channel-0');
   await page.keyboard.press('ArrowLeft');
   await expect.poll(() => panel.count()).toBe(1);
   await page.keyboard.press('ArrowLeft');

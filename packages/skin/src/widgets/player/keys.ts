@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { Platform } from 'react-native';
 import { isTvFormFactor, reportsPressFocus, type FocusMove } from '../../tv-focus';
-import { backStepReadiness, playerActiveChanged, windowStepEvent } from './back-steps';
+import { UNKNOWN_ORIGINS, backStepReadiness, playerActiveChanged, windowStepEvent } from './back-steps';
 import type { PlayerRemote } from './player-focus';
 import { holdBack, scopedOwnedFact, useScopedBackParent, useScopedHostOpen } from '../../menu-key';
 import { directionTargetEligible, isDirection } from '../../web-direction';
@@ -103,6 +103,9 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
   latest.current = shortcuts;
   const handoff = useRef<StepHandoff | null>(null);
   const heldArrows = useRef(new Map<string, TimelinePress>());
+  // A TV host moves its focus as an arrow goes down and reports the press as it comes up: where the
+  // press began is noted at the start, or one press would count from the place it had just moved to.
+  const pressedFrom = useRef(new Map<string, string>());
   const { active, visible, menuOpen, infoOpen, stepBlocked } = shortcuts;
   useLayoutEffect(() => {
     if (active === false) timeline.current?.finishHold?.();
@@ -465,6 +468,7 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
         takeBackSteps();
         return;
       }
+      if (fact.phase === 'began') pressedFrom.current.set(fact.type, fact.origin);
       if (!owns()) return;
       // The window opens at the scope's Menu end; the claim's fact for that press may come before or after
       // it (back-steps.ts takes a hand-off begun first as early).
@@ -512,12 +516,18 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       return;
     }
     // Play/Pause has no meaning in a panel or a notice, so it stays the player's.
-    if (actions.livePanelOpen && event.eventType !== 'playPause') return;
+    if (actions.livePanelOpen && event.eventType !== 'playPause') { pressedFrom.current.clear(); return; }
     const press = playerRemotePress(event);
     const key = event.eventType;
-    if (press && !actions.menuOpen && !actions.infoOpen &&
-        (key === 'left' || key === 'right' || key === 'up' || key === 'down' || key === 'select') &&
-        actions.tvLiveKey?.(key, event.focus)) return;
+    if (key === 'left' || key === 'right' || key === 'up' || key === 'down' || key === 'select') {
+      if (!press) { if (!event.repeatCount && event.focus) pressedFrom.current.set(key, event.focus); }
+      else {
+        const began = pressedFrom.current.get(key);
+        pressedFrom.current.delete(key);
+        const from = !began || UNKNOWN_ORIGINS.has(began) && began !== PICTURE_TEST_ID ? event.focus : began;
+        if (!actions.menuOpen && !actions.infoOpen && actions.tvLiveKey?.(key, from)) return;
+      }
+    }
     if (press && fromViewer(event)) actions.activity?.();
     // A side press that reaches a focused timeline is already in the bar: it ends
     // the flip and keeps its usual timeline step (routeTimelineArrow below).

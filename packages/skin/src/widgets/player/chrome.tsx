@@ -881,7 +881,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
         idle.wake();
       }
       return tuned;
-    }),
+    }, timelineOnReveal(timelineFacts)),
     liveCanZap: live.live && !live.archive && live.canZap && !failed,
     liveDialled: () => live.dialled,
     liveCommit: () => live.commitDial(),

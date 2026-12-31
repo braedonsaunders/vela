@@ -6,17 +6,21 @@ export function tvLivePanelKey(panel: TvLivePanelKind | null, key: 'left' | 'rig
   return panel === 'groups' ? 'channels' : null;
 }
 
-export function tvLivePlayerAction(key: Direction | 'select', where: 'picture' | 'timeline' | 'controls' | 'row' | 'row-start' | 'other') {
+/** Bottom to top: the buttons, the timeline (on a channel that can rewind) and the channel row. Between the
+ * row or the buttons and the timeline the host moves its own focus (undefined). */
+export function tvLivePlayerAction(key: Direction | 'select', where: 'picture' | 'timeline' | 'controls' | 'row' | 'row-start' | 'other', timeline = false) {
   if (where === 'picture') {
     if (key === 'select') return 'show';
     if (key === 'left') return 'channels';
     if (key === 'up' || key === 'down') return key === 'up' ? 'previous' : 'next';
   }
   if (where === 'row' || where === 'row-start') {
-    if (key === 'down') return 'controls';
+    if (key === 'down') return timeline ? undefined : 'controls';
     if (key === 'left' && where === 'row-start') return 'channels';
   }
-  if ((where === 'timeline' || where === 'controls') && key === 'up') return 'row';
+  if (where === 'timeline' && key === 'up') return 'row';
+  if (where === 'timeline' && key === 'down') return 'controls';
+  if (where === 'controls' && key === 'up') return timeline ? undefined : 'row';
   return undefined;
 }
 
