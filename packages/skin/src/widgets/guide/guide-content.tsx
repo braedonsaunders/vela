@@ -502,9 +502,14 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const followWatched = () => {
     const place = returnFromPlayback.current;
     const watched = controller.watchedChannel;
-    if (!place || place.replay || !watched || watched === place.channel) return;
+    if (!place || place.replay || !watched) return;
     const channel = guideRowById(rows, watched);
     if (!channel) return;
+    if (watched === place.channel) {
+      // A touch that opens full screen at once leaves the header on the channel chosen before it.
+      if (selected.channel !== watched) select(channel, channel.programmes.find(item => item.id === (place.programme || channel.nowId)) ?? null);
+      return;
+    }
     returnFromPlayback.current = { channel: watched, programme: channel.nowId, flicked: true };
     select(channel, programmeAt(channel, Math.max(0, model.nowMinute)) ?? null);
   };
