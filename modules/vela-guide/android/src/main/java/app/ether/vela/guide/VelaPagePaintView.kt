@@ -91,7 +91,7 @@ class VelaPagePaintView(context: Context, private val contextScope: AppContext) 
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
     val image = bitmap
-    if (image == null) {
+    if (image == null || !canvas.isHardwareAccelerated && Build.VERSION.SDK_INT >= 26 && image.config == Bitmap.Config.HARDWARE) {
       fillPaint.color = spec?.fill ?: Color.BLACK
       canvas.drawRect(destination, fillPaint)
     } else {
@@ -121,7 +121,12 @@ private class ArtworkPaint(val key: String, private val configuration: JSONObjec
       }
     }
     result.setHasAlpha(false)
-    return result
+    // Uploaded to the GPU here, off the UI and render threads: drawing the software copy uploads it
+    // in the middle of a frame, once for every programme a held key passes.
+    val uploaded = if (Build.VERSION.SDK_INT >= 28) runCatching { result.copy(Bitmap.Config.HARDWARE, false) }.getOrNull() else null
+    if (uploaded == null) return result
+    result.recycle()
+    return uploaded
   }
 
   private fun drawArtwork(canvas: Canvas, paint: Paint, layer: JSONObject, bounds: RectF, source: Drawable) {
