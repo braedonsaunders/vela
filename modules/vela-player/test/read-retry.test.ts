@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { MediaHttpError, ReadRetryBudget, mediaHttpError, mediaRetryAfter, transientReadFailure } from '../web/engine/read-retry';
+import { MediaHttpError, ReadOutage, ReadRetryBudget, mediaHttpError, mediaRetryAfter, transientReadFailure } from '../web/engine/read-retry';
 test('read failures retry without admitting fatal media or authorization errors', () => {
   for (const message of ['MEDIA_ERR_NETWORK', 'PIPELINE_ERROR_READ: FFmpegDemuxer: data source error', 'Playback stalled for 30 seconds', 'HTTP 503']) expect(transientReadFailure(message)).toBe(true);
   for (const message of ['HTTP 401', 'HTTP 403', 'HTTP 404', 'Video decode failed', 'unsupported codec']) expect(transientReadFailure(message, 'network')).toBe(false);
@@ -59,4 +59,27 @@ test('live 429 and 503 responses can lengthen backoff within the budget', () => 
     expect(budget.next(5000)).toBe(2000);
     expect(budget.next(56000, refusal.retryAfterMs)).toBeNull();
   }
+});
+
+test('a file read is asked for again at once and goes on while playback has something to show', () => {
+  let starved = false;
+  const outage = new ReadOutage(() => starved);
+  expect([0, 10, 300, 900, 2000].map(at => outage.next(at))).toEqual([0, 250, 500, 1000, 1000]);
+  expect(outage.next(20000)).toBe(1000);
+  starved = true;
+  expect(outage.next(21000)).toBe(1000);
+  expect(outage.next(26999)).toBe(1000);
+  expect(outage.next(27000)).toBeNull();
+});
+
+test('new bytes end an outage, and no outage outlasts the media read limit', () => {
+  const outage = new ReadOutage(() => false);
+  outage.next(0);
+  outage.cut = true;
+  outage.progress();
+  expect(outage.active).toBe(false);
+  expect(outage.cut).toBe(false);
+  expect(outage.next(50000)).toBe(0);
+  expect(outage.next(109999)).toBe(250);
+  expect(outage.next(110000)).toBeNull();
 });

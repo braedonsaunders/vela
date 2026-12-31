@@ -1,4 +1,4 @@
-import { MediaReadError } from '../../read-retry';
+import { MediaReadError, ReadOutage } from '../../read-retry';
 import { DeliveryMeter, mediaCapWait } from './delivery';
 import { BandwidthEstimator } from '../../abr';
 import { abortable, delay } from '../async';
@@ -14,6 +14,11 @@ const MIB = 1024 * 1024,
 const METADATA = 24 * MIB;
 class RangeFailure extends Error {}
 class RangePreempt extends Error {}
+/** The answer began and then broke off, whether the connection failed or simply ended. */
+class CutBody extends MediaReadError {}
+/** Silence in the middle of a body. The first one asks again early, since that costs little. */
+const FIRST_SILENCE_MS = 5000,
+  SILENCE_MS = 10000;
 interface ReadEpoch {
   id: number;
   seen: Uint8Array | null | undefined;
@@ -545,6 +550,8 @@ export class RangeReader implements ByteReader {
     private readonly fetcher: (url: string, init: RequestInit) => Promise<Response> = (url, init) =>
       fetch(url, init),
     allowed?: (url: URL) => boolean,
+    /** Playback wants to run and has nothing left to show. */
+    private readonly starved: () => boolean = () => true,
   ) {
     const parsed = new URL(url, document.baseURI);
     const local = !!allowed && !!localMediaURL(url) && allowed(parsed);
@@ -688,6 +695,7 @@ export class RangeReader implements ByteReader {
     while (this.active >= 3) await this.changed(signal, this.slotWaiters);
     signal.throwIfAborted();
     this.active++;
+    const outage = new ReadOutage(this.starved);
     try {
       for (let attempt = 0; ; attempt++) {
         signal.throwIfAborted();
@@ -700,8 +708,7 @@ export class RangeReader implements ByteReader {
           );
         } catch (error) {
           signal.throwIfAborted();
-          if (error instanceof RangeFailure || isOriginalLostError(error) || attempt >= 2) throw error;
-          await delay(200 * 2 ** attempt, signal);
+          await delay(this.retryWait(error, outage, attempt), signal);
         }
       }
     } finally {
@@ -710,8 +717,22 @@ export class RangeReader implements ByteReader {
     }
   }
 
+  /** The pause before the missing bytes are asked for again; throws when they are given up. */
+  private retryWait(error: unknown, outage: ReadOutage, attempt: number): number {
+    if (error instanceof RangeFailure || isOriginalLostError(error)) throw error;
+    // Nothing of this file was ever read: the host's own policy handles a server that is away.
+    if (this.total === null) {
+      if (attempt >= 2) throw error instanceof CutBody ? originalLostError('truncated') : error;
+      return 200 * 2 ** attempt;
+    }
+    if (error instanceof CutBody) outage.cut = true;
+    const wait = outage.next(performance.now());
+    if (wait === null) throw outage.cut ? originalLostError('truncated') : error;
+    return wait;
+  }
+
   private async loadForward(run: ForwardRun) {
-    let attempts = 0;
+    const outage = new ReadOutage(this.starved);
     while (run.next < run.end) {
       while (run.next >= this.edge(run)) await this.changed(run.signal);
       while (this.active >= 3) await this.changed(run.signal, this.slotWaiters);
@@ -719,7 +740,7 @@ export class RangeReader implements ByteReader {
       this.active++;
       let failure: unknown;
       try {
-        await this.streamForward(run);
+        await this.streamForward(run, outage);
         return;
       } catch (error) {
         failure = error;
@@ -729,18 +750,17 @@ export class RangeReader implements ByteReader {
       }
       run.signal.throwIfAborted();
       if (failure instanceof RangePreempt) continue;
-      if (failure instanceof RangeFailure || isOriginalLostError(failure) || attempts >= 2) throw failure;
-      await delay(200 * 2 ** attempts++, run.signal);
+      await delay(this.retryWait(failure, outage, 0), run.signal);
     }
   }
 
-  private async streamForward(run: ForwardRun) {
+  private async streamForward(run: ForwardRun, outage: ReadOutage) {
     const requestAbort = new AbortController(),
       signal = AbortSignal.any([run.signal, requestAbort.signal]);
     run.request = requestAbort;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const arm = () => {
-      timer = setTimeout(() => requestAbort.abort(new MediaReadError('Original forward range stalled')), 10000);
+    const arm = (error: MediaReadError, milliseconds = SILENCE_MS) => {
+      timer = setTimeout(() => requestAbort.abort(error), milliseconds);
     };
     const disarm = () => {
       if (timer) clearTimeout(timer);
@@ -749,14 +769,15 @@ export class RangeReader implements ByteReader {
     let body: ReadableStreamDefaultReader<Uint8Array> | undefined,
       complete = false;
     try {
-      arm();
+      arm(new MediaReadError('Original forward range stalled'));
       const { response, at, firstByte, total } = await this.rangeResponse(run.next, run.end - 1, signal);
       disarm();
       body = response.body?.getReader();
       if (!body) throw new RangeFailure('Original forward range has no body');
       let page = new Uint8Array(Math.min(PAGE, run.end - run.next)),
         filled = 0,
-        lastPublication = at;
+        lastPublication = at,
+        delivered = false;
       const cacheHit =
         Number(response.headers.get('Age') ?? 0) > 0 || /hit/i.test(response.headers.get('X-Cache') ?? '');
       for (;;) {
@@ -764,18 +785,23 @@ export class RangeReader implements ByteReader {
         // Explicit backpressure: intentionally paused network reads have no
         // inactivity timer. A seek/epoch still cancels the fetch immediately.
         while (run.next < run.end && run.next >= this.edge(run)) await this.changed(signal);
-        arm();
+        arm(new CutBody('Original forward body stalled'),
+          delivered && !outage.active ? FIRST_SILENCE_MS : SILENCE_MS);
         let chunk;
         try {
           chunk = await body.read();
+        } catch {
+          signal.throwIfAborted();
+          throw new CutBody('Original forward body broke off');
         } finally {
           disarm();
         }
         if (chunk.done) {
-          if (run.next !== run.end || filled) throw originalLostError('truncated');
+          if (run.next !== run.end || filled) throw new CutBody('Original forward body ended early');
           complete = true;
           break;
         }
+        delivered = true;
         this.metrics.receivedBytes += chunk.value.length;
         let cursor = 0;
         while (cursor < chunk.value.length) {
@@ -806,6 +832,7 @@ export class RangeReader implements ByteReader {
             run.slots.delete(index);
             slot.resolve(page);
             run.next += page.length;
+            outage.progress();
             filled = 0;
             page = new Uint8Array(Math.min(PAGE, run.end - run.next));
           }
@@ -864,7 +891,9 @@ export class RangeReader implements ByteReader {
         throw new RangeFailure('Original range response changed or does not match request');
       const etag = response.headers.get('ETag'),
         modified = response.headers.get('Last-Modified');
-      if (this.hasRevision && (this.etag !== etag || this.modified !== modified))
+      // Servers that share one file agree on a strong tag, not always on its date.
+      const sameTag = !!etag && !etag.startsWith('W/') && this.etag === etag;
+      if (this.hasRevision && !sameTag && (this.etag !== etag || this.modified !== modified))
         throw new RangeFailure('Original revision changed');
       this.total = total;
       this.etag = etag;
@@ -895,7 +924,14 @@ export class RangeReader implements ByteReader {
       let written = 0;
       try {
         for (;;) {
-          const { done, value } = await body.read();
+          let part;
+          try {
+            part = await body.read();
+          } catch {
+            signal.throwIfAborted();
+            throw new CutBody('Original range body broke off');
+          }
+          const { done, value } = part;
           if (done) break;
           this.metrics.receivedBytes += value.length;
           if (written + value.length > expected)
@@ -907,7 +943,7 @@ export class RangeReader implements ByteReader {
         if (written !== expected) await body.cancel().catch(() => {});
         body.releaseLock();
       }
-      if (written !== expected) throw originalLostError('truncated');
+      if (written !== expected) throw new CutBody('Original range body ended early');
       this.notePage(scope, index, total);
       this.bandwidth.sample(
         written,
