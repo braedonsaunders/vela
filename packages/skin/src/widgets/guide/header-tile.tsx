@@ -1,6 +1,6 @@
 // The guide header's preview tile: the ambient picture with its channel and an honest state.
 // Pressing it opens full watch with the owned session; the speaker unmutes in place.
-import { useEffect, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
+import { useContext, useEffect, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -11,6 +11,9 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { msg } from '@vela/core';
+import { HomeHeaderDestination } from '../../render-shared';
+import { guidedTvFocus } from '../../tv-focus';
+import { viewTag } from '../../view-tag';
 import type { LiveController } from './controller';
 import { useGuideCovered, useLiveContext } from './live';
 import type { GuideLook } from './look';
@@ -96,11 +99,13 @@ export function GuideTileTargets({ tile, channelName, small, controller, onWatch
   Pick<TileProps, 'tile' | 'channelName' | 'small' | 'controller' | 'onWatch'> & { focus: TileFocus }) {
   const speaker = speakerBox(small);
   const hasSpeaker = tile.state === 'playing';
+  const section = useContext(HomeHeaderDestination);
+  const up = guidedTvFocus() ? viewTag(section) : undefined;
   return <>
-    <Press {...tileAction(tile, channelName, controller, onWatch)}
+    <Press {...tileAction(tile, channelName, controller, onWatch)} nextFocusUp={up}
       onFocus={() => focus.set('action', true)} onBlur={() => focus.set('action', false)}
       style={() => [StyleSheet.absoluteFill, { right: hasSpeaker ? speaker.size + speaker.inset : 0 }]}>{null}</Press>
-    {hasSpeaker ? <Press {...speakerAction(tile.muted)} onPress={() => controller.toggleMute()}
+    {hasSpeaker ? <Press {...speakerAction(tile.muted)} nextFocusUp={up} onPress={() => controller.toggleMute()}
       onFocus={() => focus.set('speaker', true)} onBlur={() => focus.set('speaker', false)}
       style={() => ({ position: 'absolute', right: speaker.inset, bottom: speaker.inset, width: speaker.size, height: speaker.size })}>
       {null}

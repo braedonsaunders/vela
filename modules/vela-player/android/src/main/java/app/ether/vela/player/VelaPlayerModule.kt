@@ -58,10 +58,10 @@ class VelaPlayerModule : Module() {
     }
     Constant("liveScrubSeek") { true }
 
-    Function("recoverRouteFocus") { scopeTag: Int, preferredTag: Int? ->
+    Function("recoverRouteFocus") { scopeTag: Int, preferredTag: Int?, settled: Boolean ->
       main.post {
         val scope = resolveView(scopeTag) ?: return@post
-        WindowFocus.recover(scope, preferredTag?.let(::resolveView))
+        WindowFocus.recover(scope, preferredTag?.let(::resolveView), settled)
       }
       Unit
     }

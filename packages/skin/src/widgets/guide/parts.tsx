@@ -129,6 +129,8 @@ interface PressProps {
   sectionEntry?: boolean;
   /** The surrounding TV focus guide already contains directional focus. */
   containedFocus?: boolean;
+  /** The control Up leads to, where the page names one. */
+  nextFocusUp?: number;
   /** Touch reach past the drawn edge (a phone's 36pt control in its 44pt target). */
   hitSlop?: number | { top?: number; bottom?: number; left?: number; right?: number };
 }
@@ -215,7 +217,7 @@ export function Press(props: PressProps) {
     <AnimatedPressable
       ref={attachTarget}
       nextFocusDown={!props.containedFocus && navigation && directsDown ? nextDown : undefined}
-      nextFocusUp={!props.containedFocus && navigation && onKey ? node : undefined}
+      nextFocusUp={!props.containedFocus && navigation && onKey ? node : props.nextFocusUp}
       nextFocusLeft={!props.containedFocus && navigation && onKey ? node : undefined}
       nextFocusRight={!props.containedFocus && navigation && onKey ? node : undefined}
       tvParallaxProperties={onKey ? { enabled: false } : undefined}

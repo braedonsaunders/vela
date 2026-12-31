@@ -13,7 +13,7 @@ import { guideHeroPaint } from './hero-paint';
 import { GUIDE_COPY_GAP, guideCopyTop, guideDescriptionLines } from './geometry';
 import { alpha, type GuideLook } from './look';
 import { ChannelFailureBadge } from './channel-failure-badge';
-import { GUIDE_COMPACT_PILL_SIZE } from './channel-failure';
+import { GUIDE_COMPACT_PILL_SIZE, guidePillMetrics } from './channel-failure';
 import { Glyph, Line, LiveBadge, Press, Progress } from './parts';
 import { useGuideLightweight } from './focus';
 import { IconButton, PHONE_CONTROL } from './controls-bar';
@@ -353,7 +353,9 @@ function ChannelLine({ look, channel, live, compact, children }: {
   return <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0,
     gap: compact ? 5 : 10, paddingEnd: compact ? COPY_END : undefined }}>
     {live ? <LiveBadge look={look} size={size} /> : null}
-    {children}
+    {/* As tall as the badge, so the guide below stays put when a programme that isn't live is chosen. */}
+    {compact || live === undefined ? children
+      : <View style={{ flexShrink: 1, minWidth: 0, paddingVertical: guidePillMetrics(size).paddingY }}>{children}</View>}
     <ChannelFailureBadge look={look} failing={channel.failing} size={size} />
   </View>;
 }

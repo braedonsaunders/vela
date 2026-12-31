@@ -65,9 +65,9 @@ export function FocusBoundary({ active, enterWhenReady = false, entered: guided 
         clearTimeout(timer);
         if (frame !== undefined) cancelAnimationFrame(frame);
       };
-    }, () => {
+    }, settled => {
       const scope = findNodeHandle(guide.current ?? view.current);
-      if (scope != null) recover(scope, preferred.current ?? null);
+      if (scope != null) recover(scope, preferred.current ?? null, settled);
     });
   }, [active, recover, routeKey, routeTransitionMs]);
   const common = {

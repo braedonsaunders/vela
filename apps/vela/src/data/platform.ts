@@ -21,7 +21,7 @@ import { preferences } from './preferences';
 import { androidFocusOutline } from './native-focus-outline';
 
 const nativeRouteFocus = requireOptionalNativeModule<{
-  recoverRouteFocus?(scope: number, preferred: number | null): void;
+  recoverRouteFocus?(scope: number, preferred: number | null, settled: boolean): void;
 }>('VelaPlayer');
 
 const TV_KEYBOARD = 'tv-keyboard';
