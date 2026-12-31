@@ -1472,6 +1472,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
         if (host.allowScreenActivation?.() === false) return;
         routeFocus?.claim();
       }
+      // The pressed button goes with the failure it stood on.
+      if (press.action === 'retry') routeFocus?.reopen();
       const arg = pressArg;
       const focus = press.focus ? fill(press.focus, ctx, env) : '';
       noteOpener(press.action, arg, buttonRef.current);

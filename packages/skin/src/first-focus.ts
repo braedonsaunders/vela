@@ -10,6 +10,8 @@ export interface RouteFocus {
   focused(target?: Focusable): void;
   /** A detail action took ownership of focus. */
   claim(): void;
+  /** The viewer asked for the content again: what arrives now takes focus as in a route that opens. */
+  reopen(): void;
 }
 
 type Cancel = () => void;
@@ -40,8 +42,8 @@ const SETTLED_MS = 700;
 export function firstFocus({
   move, viewerMovedSince, pressedSince, activeElement, whenLaidOut, autonomousFocus = true, now = Date.now, schedule = after,
 }: FocusEnvironment): RouteFocus {
-  const opened = now();
-  const deadline = opened + OPENING_MS;
+  let opened = now();
+  let deadline = opened + OPENING_MS;
   let settled = false;
   let priority = 0;
   let requested: Focusable | undefined;
@@ -106,5 +108,15 @@ export function firstFocus({
       }
     },
     claim: settle,
+    reopen() {
+      settle();
+      opened = now();
+      deadline = opened + OPENING_MS;
+      settled = false;
+      priority = 0;
+      requested = focused = layoutTarget = undefined;
+      titleRequest = false;
+      retry = fallback = undefined;
+    },
   };
 }
