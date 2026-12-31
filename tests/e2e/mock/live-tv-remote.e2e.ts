@@ -52,4 +52,16 @@ test('TV remote opens one live channel row and traverses both picture panels', a
   await expect.poll(() => panel.count()).toBe(0);
   await expect.poll(focus).toBe('player-live-channel-0');
   expect(path()).toBe('/vela/watch/channel-1');
+
+  // A place left behind in the list belongs to that visit: the next one starts at the channel on air.
+  const focusedRow = () => page.evaluate(() => document.activeElement?.id);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(focusedRow).toBe('guide-rail-channel-1');
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(focusedRow).toBe('guide-rail-channel-2');
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => panel.count()).toBe(0);
+  await expect.poll(focus).toBe('player-live-channel-0');
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(focusedRow).toBe('guide-rail-channel-1');
 });

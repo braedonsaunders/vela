@@ -142,15 +142,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         menuPress.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
         menuPress.delegate = self
         menuPress.require(toFail: longPress)
-        let sidePressTypes: [UIPress.PressType] = [.leftArrow, .rightArrow]
-        for side in sidePressTypes {
-            let tap = UITapGestureRecognizer(target: self, action: #selector(handleSidePress(_:)))
-            tap.allowedPressTypes = [NSNumber(value: side.rawValue)]
-            tap.allowedTouchTypes = []
-            tap.delegate = self
-            collection.addGestureRecognizer(tap)
-        }
-        NotificationCenter.default.addObserver(self, selector: #selector(remoteGlide(_:)),
+        NotificationCenter.default.addObserver(self, selector: #selector(remoteEvent(_:)),
             name: Notification.Name("RCTTVNavigationEventNotification"), object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(focusMovementFailed(_:)),
             name: UIFocusSystem.movementDidFailNotification, object: nil)
@@ -467,13 +459,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
         guard focusedMenuRow != nil else { return false }
-        if gestureRecognizer === menuPress { return press.type == .select }
-        return sideKeys && (press.type == .leftArrow || press.type == .rightArrow)
-    }
-
-    @objc private func handleSidePress(_ recognizer: UITapGestureRecognizer) {
-        guard sideKeys, focusedMenuRow != nil else { return }
-        onSide(["side": recognizer.allowedPressTypes.first?.intValue == UIPress.PressType.leftArrow.rawValue ? "left" : "right"])
+        return press.type == .select
     }
 
     @objc private func handleMenuPress(_ recognizer: UITapGestureRecognizer) {
@@ -546,9 +532,18 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
-    @objc private func remoteGlide(_ note: Notification) {
-        guard let event = note.object as? [String: Any], event["eventType"] as? String == "longDown",
-              let action = event["eventKeyAction"] as? Int else { return }
+    /// React Native's recognizers on the root take the arrows, so a list's own recognizers for them never
+    /// fire: the side keys and the held Down follow React Native's events instead.
+    @objc private func remoteEvent(_ note: Notification) {
+        guard let event = note.object as? [String: Any], let type = event["eventType"] as? String else { return }
+        if type == "left" || type == "right" {
+            if sideKeys, focusedMenuRow != nil { onSide(["side": type]) }
+            return
+        }
+        if type == "longDown", let action = event["eventKeyAction"] as? Int { remoteGlide(action) }
+    }
+
+    private func remoteGlide(_ action: Int) {
         guard action == 0 else { finishGlide(); return }
         guard glideLink == nil, active, !still, !UIAccessibility.isReduceMotionEnabled,
               let focus = UIFocusSystem.focusSystem(for: self)?.focusedItem as? DrawnCell,

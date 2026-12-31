@@ -10,7 +10,8 @@ function over(foreground: Rgba, background: Rgba): Rgba {
   return { r: channel('r'), g: channel('g'), b: channel('b'), a };
 }
 
-function composite(foreground: string, background: string): string {
+/** The colour seen where a translucent surface lies on another. */
+export function composite(foreground: string, background: string): string {
   const ink = parseColour(foreground);
   const paper = parseColour(background);
   return ink && paper ? hexColour(over(ink, paper)) : foreground;

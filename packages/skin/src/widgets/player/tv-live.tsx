@@ -3,6 +3,7 @@ import { Text, View } from 'react-native';
 import { guideClockChannel, guideClockEpoch, guideClockRows, guideFavouriteRows, guideGroupRows, guideRowById, msg, projectedGuideGroup, type GuideChannel } from '@vela/core';
 import { useHost } from '../../host';
 import { isTvFormFactor } from '../../tv-focus';
+import { composite } from '../guide/contrast';
 import { useLiveContext, useLiveView } from '../guide/live';
 import { useGuideLook } from '../guide/look';
 import { LogoTile, Press } from '../guide/parts';
@@ -81,6 +82,8 @@ export function useTvLivePlayer(channel: string, enabled: boolean) {
       case 'channels':
         returnFocus.current = id && id !== 'none' ? id : visible ? 'player-toggle' : PICTURE_TEST_ID;
         nativeFocus.current = undefined;
+        // The kept place is for a visit to the groups and back; a new visit starts at the channel on air.
+        setListFocus(undefined);
         side('left');
         return true;
       case 'previous': return tune('ChannelUp');
@@ -123,6 +126,9 @@ export function TvLivePlayerRow({ channel, remote, bottom, look }: { channel: st
       const row = guideRowById(lineup, id);
       return row ? [channelDescription(row, epoch)] : [];
     });
+  // These cards lie on the picture: the guide's highlights are thin inks and need the card under them.
+  const focusFill = composite(guideLook.cellHover, look.popover);
+  const channelFill = composite(guideLook.railOn, look.popover);
   const focus = (id: string, name: string) => { setSelected(name); remote.noteRowFocus(id); };
   return <View ref={root} testID="player-live-channel-row" pointerEvents="box-none" style={{
     position: 'absolute', left: look.gutter, right: look.gutter, bottom, height: liveRowHeight(look),
@@ -135,7 +141,7 @@ export function TvLivePlayerRow({ channel, remote, bottom, look }: { channel: st
       style={({ focused }) => ({
         flex: 1, minWidth: 0, paddingHorizontal: look.size(10), paddingVertical: look.size(6), justifyContent: 'center', gap: look.size(3),
         borderWidth: 2, borderRadius: look.radiusControl, borderColor: focused ? look.accent : 'transparent',
-        backgroundColor: focused ? guideLook.cellHover : item.id === channel ? guideLook.railOn : look.popover,
+        backgroundColor: focused ? focusFill : item.id === channel ? channelFill : look.popover,
       })}>
       <TvChannelName name={item.title} id={item.id} font={look.text(14, 650)} focused={selected === item.id} still={env.still} />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: look.size(6), minWidth: 0 }}>
@@ -151,7 +157,7 @@ export function TvLivePlayerRow({ channel, remote, bottom, look }: { channel: st
       onPress={() => controller.openWatchGuide()} style={({ focused }) => ({
         flex: 1, minWidth: 0, paddingHorizontal: 12, justifyContent: 'center', alignItems: 'center',
         borderRadius: look.radiusControl, borderWidth: 2, borderColor: focused ? look.accent : 'transparent',
-        backgroundColor: focused ? guideLook.cellHover : look.popover,
+        backgroundColor: focused ? focusFill : look.popover,
       })}><Text numberOfLines={1} style={look.text(14, 650)}>{msg('live.guide')}</Text></Press>
   </View>;
 }
