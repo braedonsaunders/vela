@@ -75,5 +75,5 @@ test('no focus way or host decision is left in the timeline or on the picture', 
   expect(chrome.includes('const stageHidden = isTvFocus() && ')).toBe(true);
   expect(chrome.includes('playerHoldsPressFocus()')).toBe(true); // keepsStageOnReveal's fact only
   const picture = chrome.slice(chrome.indexOf('ref={pictureRef'), chrome.indexOf('/>', chrome.indexOf('ref={pictureRef')));
-  expect(picture.match(/hasTVPreferredFocus=\{.*\}/g)).toEqual(['hasTVPreferredFocus={picturePreferredFocus(!skip && !idle.visible)}']);
+  expect(picture.match(/hasTVPreferredFocus=\{.*\}/g)).toEqual(['hasTVPreferredFocus={picturePreferredFocus(!skip && !reminded && !idle.visible)}']);
 });
