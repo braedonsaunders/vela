@@ -28,6 +28,8 @@ function mockTarget(browser: Parameters<typeof mutedBrowser>[0], port: number) {
     name,
     engine: mutedBrowser(browser, {
       allowSoftwareVisualizer: true,
+      // These specs read the <video> element. A Mac's WebKit has WebGPU, where Vela draws to a canvas instead.
+      disableWebGpu: browser === 'webkit',
       // The mock proxy supplies the API headers. Let static-export WebKit requests
       // use the browser's network stack directly, including SSE during navigation.
       headersAtProxy: browser === 'webkit' && !!plainExport,
