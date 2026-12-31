@@ -8,7 +8,7 @@ import { episodePage } from '../../../episode-page';
 // Posters and text stay crisp. Under reduced motion every flicker, roll and burst is gone.
 import type { Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const id = 'latenight', version = '1.0.45';
+const id = 'latenight', version = '1.0.46';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 
 // Fonts (licences in ./licences): VT323 for the on-screen display, Michroma for the
@@ -44,10 +44,11 @@ const wordmark = (h: number): Node => ({ type: 'image', src: 'assets/brand/vela-
 // `tall`: a 44px target (More and its menu's rows).
 const channel = (num: string, name: string, on: Node['when'], press: { action: 'home' | 'library' | 'live'; arg?: string }, testId?: string, tall = false): Node => ({
   type: 'box', group: true, press, label: name, testId, a11y: { current: on },
-  style: { position: 'relative', display: 'flex', 'flex-direction': 'row', 'align-items': 'baseline', gap: '5px 5px', height: tall ? '44px' : '36px', 'box-sizing': 'border-box', padding: tall ? '13px 8px 0px 8px' : '9px 8px 0px 8px', 'border-radius': '3px', color: '$ink-dim', 'white-space': 'nowrap', 'flex-shrink': '0', transition: 'background-color 120ms linear, color 120ms linear' },
+  style: { position: 'relative', display: 'flex', 'flex-direction': 'row', 'align-items': num ? 'baseline' : 'flex-start', gap: '5px 5px', height: tall ? '44px' : '36px', 'box-sizing': 'border-box', padding: tall ? '13px 8px 0px 8px' : '9px 8px 0px 8px', 'border-radius': '3px', color: '$ink-dim', 'white-space': 'nowrap', 'flex-shrink': '0', transition: 'background-color 120ms linear, color 120ms linear' },
   hover: { color: '$ink', 'background-color': '$glass' }, focus: { color: '$ink', 'background-color': '$vcr-blue', outline: 'none' },
   children: [
-    // The mark is drawn: a glyph from another font would push the name off the row's baseline.
+    // The mark is drawn, and its row starts at the top: a glyph from another font, or the mark's own
+    // height, would push the name off the line its neighbours stand on.
     num ? { type: 'text', text: num, style: { ...osdText('17px', 'inherit'), 'text-shadow': 'none', opacity: '0.6', 'font-variant-numeric': 'tabular-nums' } }
       : { type: 'icon', symbol: 'forward-chevron', style: { width: '14px', height: '14px', 'align-self': 'flex-start', 'margin-top': '3px', opacity: '0.6', rotate: '90deg' } },
     { type: 'text', text: name, style: { ...osdText('clamp(16px, 2.35vw, 21px)', 'inherit'), 'text-shadow': 'none', 'letter-spacing': '0.04em' } },

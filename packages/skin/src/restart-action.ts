@@ -85,8 +85,8 @@ export function fitHeroResumePart(node: Box, rows: Css): void {
  * content) and takes the room left over. In a column of hero actions the pair spans the column; in
  * a row of them (Late Night's, wrapping) it grows into the line's spare room, and the next action
  * moves to a line of its own when Resume and the mark already fill this one. */
-export function heroResumeLayout(parent: 'row' | 'column'): { pair: ViewStyle; resume: ViewStyle } {
-  const pair: ViewStyle = { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', gap: 8 };
+export function heroResumeLayout(parent: 'row' | 'column', gap = 8): { pair: ViewStyle; resume: ViewStyle } {
+  const pair: ViewStyle = { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', gap };
   return {
     pair: parent === 'row' ? { ...pair, flexGrow: 1, flexShrink: 1, minWidth: 0 } : pair,
     resume: { flexGrow: 1, flexShrink: 1, minWidth: 0 },

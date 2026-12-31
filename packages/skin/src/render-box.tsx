@@ -87,7 +87,7 @@ import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { blurSurfaceBackground, supportsBackdropBlur } from './backdrop-blur';
 import { HomeShelf, GridCell, GridTrack, WindowedGrid, endHomeShelfScroll, noteHomeShelfScroll } from './render-repeat';
 import { SearchResultFirstRow, SearchResultNavigation, searchResultLane, useSearchResultUp } from './widgets/search/navigation';
-import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeLeadLayout, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, SurfaceSlots, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
+import { AView, Band, Direction, PlayRowGap, FullWidthSection, Group, GroupReporter, HomeLeadLayout, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, SurfaceSlots, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const ScrollingNavigation = createContext<((view: Focusable) => () => void) | null>(null);
 const NOTHING = () => {};
@@ -1709,17 +1709,18 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
       // labelled Restart full width, as that document laid them out.
       const page = env.small && !ctx.heroAct && !ctx.card && !!env.detail;
       const pair = !reflowAction && page && style.width === '100%';
+      const playGap = use(PlayRowGap);
       const heroTemplate = ctx.heroAct ? host.doc.heroRestart : undefined;
       // Keep Play in the same wrapper when a refresh introduces or removes Restart.
       const restart = restartArg ? restartAction(node, heroTemplate ? undefined : secondaryPlayAction(host.doc.routes.title),
         restartArg, msg('ui.restart'), !reflowAction && env.small && (!page || pair), heroTemplate) : undefined;
       const restartControl = restart ? <SkinNode node={restart} ctx={ctx} /> : null;
-      const resumeLayout = env.small && (ctx.heroAct || pair) ? heroResumeLayout(pair ? 'column' : parentDirection) : undefined;
+      const resumeLayout = env.small && (ctx.heroAct || pair) ? heroResumeLayout(pair ? 'column' : parentDirection, playGap) : undefined;
       const stack = reflowAction || page && !pair;
       // Restart takes the next line where the row has no room for both: neither label is ever cut short.
       element = resumeLayout
         ? <View style={resumeLayout.pair}><View style={resumeLayout.resume}>{element}</View>{restartControl}</View>
-        : <View style={stack ? stackedActions : { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, flexShrink: 1, minWidth: 0, maxWidth: '100%' }}>{element}{restartControl}</View>;
+        : <View style={stack ? stackedActions : { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: playGap ?? 8, flexShrink: 1, minWidth: 0, maxWidth: '100%' }}>{element}{restartControl}</View>;
     }
   }
   if (cardMenu && library) element = <>{element}<LibraryContextMenu library={library}
@@ -1759,6 +1760,10 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   if (readingStop) provided = <ReadingStop.Provider value={false}>{provided}</ReadingStop.Provider>;
   if (ownBand !== band) provided = <Band.Provider value={ownBand}>{provided}</Band.Provider>;
   provided = <Direction.Provider value={direction}>{provided}</Direction.Provider>;
+  if (node.children.some(child => child.kind === 'box' && child.press?.action === 'play')) {
+    const gap = direction === 'row' ? style.columnGap ?? style.gap : undefined;
+    provided = <PlayRowGap.Provider value={typeof gap === 'number' ? gap : undefined}>{provided}</PlayRowGap.Provider>;
+  }
   if (node.group) provided = (
     <GroupReporter.Provider value={report}>
       <Group.Provider value={groupStore}>

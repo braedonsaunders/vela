@@ -181,6 +181,9 @@ export function DayChips({
     const metricsNow = metrics.current;
     if (!pendingReveal.current || !chip || !view || !metricsNow.width || !metricsNow.content) return;
     pendingReveal.current = false;
+    // A browser reports a scroll late: Now pressed right after one still has to bring the day back.
+    const node = Platform.OS === 'web' ? view.getScrollableNode() as { scrollLeft?: number } | null : null;
+    if (node?.scrollLeft !== undefined) metricsNow.offset = node.scrollLeft;
     const x = dayChipOffset(chip.x, chip.width, metricsNow.offset, metricsNow.width, metricsNow.content);
     if (Math.abs(x - metricsNow.offset) < 0.5) return;
     metricsNow.offset = x;

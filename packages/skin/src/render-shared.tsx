@@ -47,6 +47,10 @@ export function useGroupLook(node?: RNode): GroupState | null {
 /** The direction of the parent's flex layout (native shrinking follows it; see shrinkFor). */
 export const Direction = createContext<'row' | 'column'>('column');
 
+/** The space a row leaves between its play action and what follows: Restart, which the renderer adds,
+ * stands in that row with the same space. */
+export const PlayRowGap = createContext<number | undefined>(undefined);
+
 export const PointerInheritance = createContext<PointerMode>('auto');
 
 /** A direct child of a route: on TV one focus band (see tvGuide). */
