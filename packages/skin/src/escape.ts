@@ -65,6 +65,9 @@ export function focusElement(id: string, reveal = false, page?: PageFocus): bool
   return true;
 }
 
+/** What is drawn under this name, for a host that links controls by their native views. */
+export const namedTarget = (id: string): Focusable | undefined => targets.get(id)?.view;
+
 /** Check after the press commits: an opened navigation scope owns its initial focus. */
 export function focusAfterPress(id: string): void {
   requestAnimationFrame(() => {

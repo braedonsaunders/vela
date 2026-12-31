@@ -45,16 +45,36 @@ internal class NativeControlsLayer(context: Context, appContext: AppContext) :
   /** The timeline this layer shows, while it has one. */
   internal var timeline: View? = null
 
+  /** The button the timeline was reached from. */
+  private var left: java.lang.ref.WeakReference<View>? = null
+
   /** Android compares controls by their middles, and a timeline as wide as the screen has its middle far from
-   * the button below it: the row above won, and the timeline was passed over. What lies between is met first. */
+   * the button below it: the row above won, and the timeline was passed over. What lies between is met first.
+   * The same middle puts Down from the timeline on whatever sits half way along: it goes back to the button
+   * the timeline was reached from, and to Pause when it was reached another way. */
   override fun focusSearch(focused: View?, direction: Int): View? {
     val next = super.focusSearch(focused, direction)
     val bar = timeline ?: return next
-    if (focused == null || next == null || focused === bar || next === bar) return next
-    if (direction != FOCUS_UP && direction != FOCUS_DOWN || !bar.isFocusable || !bar.isShown) return next
-    fun middle(view: View): Int = IntArray(2).also(view::getLocationInWindow)[1] + view.height / 2
+    if (focused == null || direction != FOCUS_UP && direction != FOCUS_DOWN) return next
+    if (focused === bar) {
+      if (direction != FOCUS_DOWN || bar.nextFocusDownId != NO_ID) return next
+      return listOf(left?.get(), tagged(this, "player-toggle"))
+        .firstOrNull { it != null && it.isAttachedToWindow && it.isShown && it.isFocusable && middle(it) > middle(bar) } ?: next
+    }
+    if (next == null || !bar.isFocusable || !bar.isShown) return next
     val from = middle(focused); val at = middle(bar); val to = middle(next)
-    return if (if (direction == FOCUS_UP) at in (to + 1) until from else at in (from + 1) until to) bar else next
+    val meets = next === bar || if (direction == FOCUS_UP) at in (to + 1) until from else at in (from + 1) until to
+    if (!meets) return next
+    if (direction == FOCUS_UP) left = java.lang.ref.WeakReference(focused)
+    return bar
+  }
+
+  private fun middle(view: View): Int = IntArray(2).also(view::getLocationInWindow)[1] + view.height / 2
+
+  private fun tagged(view: View, id: String): View? {
+    if (view.getTag(com.facebook.react.R.id.react_test_id) == id) return view
+    if (view is android.view.ViewGroup) for (i in 0 until view.childCount) tagged(view.getChildAt(i), id)?.let { return it }
+    return null
   }
 
   private var shown = false

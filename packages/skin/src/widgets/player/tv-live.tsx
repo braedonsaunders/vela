@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Text, View } from 'react-native';
+import { findNodeHandle, Platform, Text, View } from 'react-native';
 import { guideClockChannel, guideClockEpoch, guideClockRows, guideFavouriteRows, guideGroupRows, guideRowById, msg, projectedGuideGroup, type GuideChannel } from '@vela/core';
 import { useHost } from '../../host';
 import { isTvFormFactor } from '../../tv-focus';
@@ -14,6 +14,7 @@ import { TvLivePanel } from '../guide/tv-panel';
 import type { PlayerLook } from './look';
 import { TvChannelName } from './tv-channel-name';
 import { focusPlayerButton } from './button';
+import { namedTarget } from '../../escape';
 import { PICTURE_TEST_ID, SCRUBBER_TEST_ID } from './remote-actions';
 import { recentLiveChannels, tvLivePanelKey, tvLivePlayerAction, type TvLivePanelKind } from './tv-live-keys';
 
@@ -34,6 +35,7 @@ export function useTvLivePlayer(channel: string, enabled: boolean) {
   const returnFocus = useRef<string | undefined>(undefined);
   const controlsFocus = useRef('player-toggle');
   const rowFocus = useRef(ROW_ENTRY);
+  const rowPlace = useRef(ROW_ENTRY);
   const nativeFocus = useRef<string | undefined>(undefined);
   const panelRef = useRef(panel);
   panelRef.current = panel;
@@ -101,7 +103,10 @@ export function useTvLivePlayer(channel: string, enabled: boolean) {
   }
   return { active, panel: active ? panel : null, group, setGroup, listFocus, setListFocus, side, restore, key,
     // The host's own move from the wide timeline lands on a middle card; the row is entered where it was left.
-    noteRowFocus: (id: string) => { nativeFocus.current = id; },
+    noteRowFocus: (id: string) => { nativeFocus.current = rowPlace.current = id; },
+    /** The card a move up from the timeline goes to: where the row was last, else its first. */
+    rowEntry: () => { const target = namedTarget(rowPlace.current) ?? namedTarget(ROW_ENTRY);
+      return target && Platform.isTV ? findNodeHandle(target as never) ?? undefined : undefined; },
     noteRowBlur: (id: string) => { if (nativeFocus.current === id) nativeFocus.current = undefined; },
   };
 }
@@ -113,10 +118,12 @@ function channelDescription(row: GuideChannel, epoch: number | undefined) {
     detail: now.now, progress: now.nowProgress / 100 };
 }
 
-export function TvLivePlayerRow({ channel, remote, bottom, look, timelineNode }: {
+export function TvLivePlayerRow({ channel, remote, bottom, look, timelineNode, onEntryNode }: {
   channel: string; remote: TvLivePlayer; bottom: number; look: PlayerLook;
   /** The timeline below the cards: a TV that goes to the nearest middle would pass over so wide a bar. */
   timelineNode?: number;
+  /** The card the timeline's own move up goes to, for the same reason. */
+  onEntryNode(node: number | undefined): void;
 }) {
   const controller = useLiveContext()?.controller;
   const guide = useLiveView().guide;
@@ -125,6 +132,9 @@ export function TvLivePlayerRow({ channel, remote, bottom, look, timelineNode }:
   const { env } = useHost();
   const [selected, setSelected] = useState('');
   useSharedGuideNameMotion(root, !env.still, selected, 200);
+  // The cards change with the channel and the place with focus: either draws the row again.
+  useLayoutEffect(() => { onEntryNode(remote.rowEntry()); });
+  useLayoutEffect(() => () => onEntryNode(undefined), [onEntryNode]);
   if (!controller) return null;
   const lineup = guide ? guideClockRows(guide) : [];
   const epoch = guideClockEpoch(guide);

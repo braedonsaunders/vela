@@ -828,6 +828,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
 
   const [timelineNode, setTimelineNode] = useState<number | undefined>();
   const [pausedRowNode, setPausedRowNode] = useState<number | undefined>();
+  const [liveRowNode, setLiveRowNode] = useState<number | undefined>();
   const [selectedPausedTab, setSelectedPausedTab] = useState<PausedTabKind | null>(null);
   const [pausedEpisodeFits, setPausedEpisodeFits] = useState(true);
   const [rememberedCard, setRememberedCard] = useState<Partial<Record<PausedCardTabKind, number>>>({});
@@ -1066,7 +1067,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     rememberedCard: pausedActiveTab && pausedActiveTab !== 'info' ? rememberedCard[pausedActiveTab] : undefined,
     currentChapter: chapterAt(view.chapters, view.position),
   };
-  const timelineNextFocusUp = pausedRowBounds ? pausedRowNode : undefined;
+  const timelineNextFocusUp = liveRowNode ?? (pausedRowBounds ? pausedRowNode : undefined);
   const liveChannelRow = liveRemote.active && bottomBarVisible && !flipActive && !opened && !info && !card
     && !liveRemote.panel && !live.dialled && !scrubPreviewUp;
   const liveRowBottom = bottomClearance + look.size(6);
@@ -1426,7 +1427,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           overlaySwitches={surfaces.switches}
         />
       </View>
-      {liveChannelRow ? <TvLivePlayerRow look={look} channel={live.channelId} remote={liveRemote} bottom={liveRowBottom} timelineNode={timelineNode} /> : null}
+      {liveChannelRow ? <TvLivePlayerRow look={look} channel={live.channelId} remote={liveRemote} bottom={liveRowBottom} timelineNode={timelineNode} onEntryNode={setLiveRowNode} /> : null}
       {liveRemote.panel ? <TvLivePlayerPanels channel={live.channelId} remote={liveRemote} /> : null}
       {/* Single paused accessory row directly above the timeline (Info | Chapters | Up next | Cast).
           Keep it above the transport fade without an elevated full-frame wrapper covering the timeline. */}
