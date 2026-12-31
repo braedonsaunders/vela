@@ -469,10 +469,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         commandId: nextId.current, until: performance.now() + SENT_SEEK_MS, latestMatches: false,
       } : null;
     }
-    if (input.type === 'seek' || input.type === 'seekBy') {
-      presented.current = false;
-      viewerMovedUntil.current = performance.now() + VIEWER_MOVE_MS;
-    }
+    if (input.type === 'seek' || input.type === 'seekBy') viewerMovedUntil.current = performance.now() + VIEWER_MOVE_MS;
+    if (input.type === 'seek' || input.type === 'seekBy') presented.current = false;
     if (input.type === 'quality') {
       vela.playback.markQualityChoice(sessionIdRef.current);
       viewerQuality.current = sessionIdRef.current;
