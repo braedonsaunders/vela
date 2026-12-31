@@ -53,3 +53,14 @@ seg-0.m4s`;
   expect(playlist.lowLatency).toBeUndefined();
   expect(playlist.segments.map(segment => segment.url)).toEqual(['http://ether.lan/menu/seg-0.m4s']);
 });
+
+test('a playlist that starts exactly after the last one goes on where that ended', () => {
+  const list = (first: number, count: number) => parsePlaylist(
+    `#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:${first}\n#EXT-X-MAP:URI="init-${first}.mp4"\n` +
+    Array.from({ length: count }, (_, index) => `#EXTINF:2,\nseg-${first + index}.m4s\n`).join(''), url);
+  const next = list(23, 2);
+  expect(alignLivePlaylist(list(20, 3), next)).toBe(true);
+  expect(next.segments.map(segment => segment.start)).toEqual([6, 8]);
+  // Pieces nobody saw lie between them: their length is unknown.
+  expect(alignLivePlaylist(list(20, 3), list(25, 2))).toBe(false);
+});

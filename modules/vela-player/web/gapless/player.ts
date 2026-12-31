@@ -13,6 +13,7 @@ import { TrackStream, UnsupportedTrack } from './stream';
 import { registerDecoder } from 'mediabunny';
 import type { GaplessEvent, GaplessNext, GaplessPlayer, GaplessSound } from '../../src/gapless-audio';
 import { CompatAudioDecoder } from './compat-decoder';
+import { OutputPace } from '../engine/output-pace';
 import { alignCrossfade, OnsetEnvelope } from './beats';
 
 /** Seconds of audio kept scheduled ahead of the clock (background tabs tick about once a second). */
@@ -124,6 +125,8 @@ export function createGaplessPlayer(): GaplessPlayer {
     if (context && context.sampleRate === rate && context.state !== 'closed') return context;
     void context?.close().catch(() => undefined);
     context = new AudioContext({ sampleRate: rate, latencyHint: 'playback' });
+    // A pause suspends the context, so this never holds the audio device by itself.
+    new OutputPace(context).set(true);
     gain = context.createGain();
     gain.gain.value = volume;
     gain.connect(context.destination);

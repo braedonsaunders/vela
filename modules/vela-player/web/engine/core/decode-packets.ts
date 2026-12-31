@@ -5,6 +5,8 @@ import { isCurrentDecodeEpoch } from './decode-epoch';
 import { checkCoreEnded } from './live-session';
 import { failCore } from './lifecycle';
 import type { VideoBackend } from './decode/video';
+import { sameVideoConfiguration } from './decode/video-configuration';
+import { delay } from './async';
 
 export async function* observeEncodedPackets(
   context: CoreContext,
@@ -22,6 +24,31 @@ export async function* observeEncodedPackets(
       context.session.source.reader.advance(context.clock.time());
     }
     yield packet;
+  }
+}
+
+/** Another encoder took the stream over: show what the old decoder still holds, then set up its successor. */
+async function changeVideoDecoder(
+  context: CoreContext,
+  run: DecodeEpoch,
+  track: VideoTrack,
+  signal: AbortSignal,
+  createDecoder: () => VideoBackend,
+) {
+  await run.decoder.drain(signal);
+  while (context.scheduler.buffer.length) {
+    await delay(10, signal);
+    if (!isCurrentDecodeEpoch(context, run)) return;
+  }
+  context.decode.decodedBeforeEpoch += run.decoder.metrics.decoded;
+  run.decoder.dispose();
+  run.decoder = createDecoder();
+  await run.decoder.configure(track, run.id, signal);
+  if (!isCurrentDecodeEpoch(context, run)) return;
+  context.scheduler.buffer.resize(run.decoder.frameBound ?? 8);
+  if (context.session.video) {
+    context.session.tracks = context.session.tracks.map(item => item === context.session.video ? track : item);
+    context.session.video = track;
   }
 }
 
@@ -51,6 +78,11 @@ export async function decodeVideoPackets(
         if (!isCurrentDecodeEpoch(context, run)) return;
         resync = context.scheduler.takeResyncRequest();
         if (resync) break;
+        if (packet.video && !sameVideoConfiguration(track, packet.video)) {
+          track = packet.video;
+          await changeVideoDecoder(context, run, track, signal, createDecoder);
+          if (!isCurrentDecodeEpoch(context, run)) return;
+        }
         run.videoEndUs = Math.max(run.videoEndUs, packet.timestampUs + packet.durationUs);
         await run.decoder.decode(packet, signal);
       }

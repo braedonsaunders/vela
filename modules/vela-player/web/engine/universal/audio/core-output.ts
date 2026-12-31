@@ -9,6 +9,7 @@ import type { AudioShapingDSP } from '@vela/player-api';
 import AudioWorkletController from 'webgpu-player/src/audio/output/AudioWorkletController';
 import { createCustomAudioWorkletModuleURL, CUSTOM_AUDIO_WORKLET_PROCESSOR_NAME } from 'webgpu-player/src/audio/output/AudioWorkletProcessorSource';
 import { CUSTOM_AUDIO_OUTPUT_CHANNEL_INTERPRETATION } from 'webgpu-player/src/audio/CustomAudioOutputPolicy';
+import { OutputPace } from '../../output-pace';
 import { AudioShapingGraph, type AudioShapingState } from '../../audio-shaping';
 import CustomDecodeAudioBridge from 'webgpu-player/src/audio/output/CustomDecodeAudioBridge';
 import AudioDecodeWorkerClient, {
@@ -144,6 +145,7 @@ export class CoreAudioOutput implements AudioOutput {
   private output: AudioWorkletController | null = null;
   private bridge: CustomDecodeAudioBridge | null = null;
   private unsubscribe?: () => void;
+  private readonly pace: OutputPace;
   private playing = false;
   private volume = 1;
   private muted = false;
@@ -164,6 +166,7 @@ export class CoreAudioOutput implements AudioOutput {
     if (options.assetKey) at.searchParams.set('v', options.assetKey);
     this.shaping = options.audioShaping;
     this.context = new AudioContext({ sampleRate: RATE, latencyHint: 'interactive' });
+    this.pace = new OutputPace(this.context);
     // Capture activation before metadata/decoder promises. play() reports a blocked resume later.
     void this.context.resume().catch(() => {});
     try {
@@ -665,11 +668,13 @@ export class CoreAudioOutput implements AudioOutput {
   async play() {
     if (this.disposed) return;
     this.playing = true;
+    this.pace.set(true);
     await bounded(this.context.resume(), this.lifetime.signal, 'AudioContext resume', 5000);
     if (this.state) this.arm(this.state);
   }
   pause() {
     this.playing = false;
+    if (!this.disposed) this.pace.set(false);
     this.output?.setPlaying(false);
   }
   bufferState(): AudioBufferState | null {

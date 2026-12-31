@@ -30,6 +30,8 @@ export class CoreVideoPresenter implements CorePresenter, VideoPresentation {
   private warmFailure: Error | null = null;
   private epoch = 0;
   private drawnEpoch = -1;
+  /** The colour route set up for this epoch; a stream that only changes its size keeps it, and its picture. */
+  private route = '';
   constructor(
     private surface: { container: HTMLDivElement; video: HTMLVideoElement },
     private onFailure: (error: Error) => void,
@@ -177,6 +179,19 @@ export class CoreVideoPresenter implements CorePresenter, VideoPresentation {
         !['bt709', 'bt2020-ncl', 'bt470bg', 'smpte170m'].includes(matrix))
     )
       throw new Error('Actual video colour needs a qualified presentation route');
+    const colour = JSON.stringify([route, track.codec, track.color.primaries, track.color.matrix, track.color.transfer,
+      track.color.fullRange, assumed, ['hevc', 'av1'].includes(track.codec) ? track.config?.codec : null]);
+    if (this.epoch === epoch && this.route === colour) {
+      await abortable(
+        this.presenter.prepareDecodedVideo(
+          { chromaFormat: null, frameWidth: track.width, frameHeight: track.height },
+          epoch,
+        ),
+        signal,
+      );
+      return;
+    }
+    this.route = '';
     // seek() retains the previous colour pipeline. A new session is the pinned
     // component's public reset to external identity with metadata:null, including
     // when this presenter previously carried a known HDR or frame-pool route.
@@ -195,6 +210,7 @@ export class CoreVideoPresenter implements CorePresenter, VideoPresentation {
       );
       signal.throwIfAborted();
       if (this.epoch !== epoch) throw new DOMException('Presentation superseded', 'AbortError');
+      this.route = colour;
       return;
     }
     const bytes = track.config?.description;
@@ -268,6 +284,7 @@ export class CoreVideoPresenter implements CorePresenter, VideoPresentation {
       ),
       signal,
     );
+    this.route = colour;
   }
   present(frame: CoreVideoFrame, positionUs: number): boolean {
     // The presenter closes a decoded frame even when it is not ready to draw it. Playback offers its
