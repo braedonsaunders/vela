@@ -8,7 +8,7 @@ import { FocusBoundary } from '../focus-boundary';
 import { useHost } from '../host';
 import { holdBack } from '../menu-key';
 import { Glyph, Press } from '../widgets/guide/parts';
-import { reviveFocus } from '../tv-focus';
+import { borrowFocus, reviveFocus } from '../tv-focus';
 import { usePlayerLook, type PlayerLook } from '../widgets/player/look';
 import { ReminderWarning, reminderKey } from './reminder-warning';
 
@@ -29,6 +29,7 @@ interface Notice {
 const ReminderContext = createContext<Notice | null>(null);
 
 const ANSWER_ID = 'live-reminder-answer';
+const NOTICE_ID = 'live-reminder-notice';
 
 interface ReminderRemote {
   /** The notice over the player asks for the remote; the player steps aside when no menu of its own is open. */
@@ -94,6 +95,8 @@ export function ReminderNoticeProvider({ children, watch }: {
     const count = current.items.filter(item => currentTime < Date.parse(item.expiresAt)).length;
     const allowance = warning.action(chosen, local, currentTime, count, current.connected);
     if (!allowance.allowed || automatic && !allowance.watch) return;
+    // The channel opens over the page: its focus is not wanted back.
+    if (action === 'watch') borrowFocus('');
     const attempt = answering.current = { auth };
     setPending(auth);
     try {
@@ -163,8 +166,11 @@ function ReminderCard({ item, seconds, automatic, ready, busy, error, show, hide
   // Focus leaves one button before it reaches the other; only a lasting loss gives the remote back.
   const letGo = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useLayoutEffect(() => () => { clearTimeout(letGo.current); note({ wants: false, bottom: 0 }); leave.current = undefined; }, [note, leave]);
-  // Its buttons leave the screen after this, and the focus with them.
-  useEffect(() => () => { setTimeout(reviveFocus, 50); }, []);
+  // Its buttons leave the screen after this, and the focus with them. The player hands its own over.
+  useLayoutEffect(() => {
+    if (!overPlayer) borrowFocus(NOTICE_ID);
+    return () => { setTimeout(reviveFocus, 50); };
+  }, [overPlayer]);
   const onHold = look.tenFoot ? (focused: boolean) => {
     clearTimeout(letGo.current);
     if (focused) hold(true);
@@ -198,7 +204,7 @@ function ReminderCard({ item, seconds, automatic, ready, busy, error, show, hide
   const logo = safeLogo(item.channelLogo, origin);
   return (
     <View pointerEvents="box-none" style={styles.layer}>
-      <View testID="live-reminder-notice"
+      <View testID={NOTICE_ID}
         onLayout={({ nativeEvent: { layout } }) => { show(); note({ bottom: layout.y + layout.height }); }}
         style={{ position: 'absolute', top: viewport.insets.top + gutter, right: Math.max(gutter, (viewport.width < width + 3 * gutter ? (viewport.width - width) / 2 : viewport.insets.right)),
           width, padding: size(14), gap: size(13), borderRadius: look.radiusPanel, backgroundColor: look.raised,

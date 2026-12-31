@@ -255,6 +255,12 @@ public final class VelaPlayerModule: Module {
         AsyncFunction("requestFocus") { (target: String, scope: String?) throws -> String in
             try MainActor.assumeIsolated { try TVPressScope.requestFocus(target, scope: scope) }
         }.runOnQueue(.main)
+        AsyncFunction("borrowFocus") { (notice: String) in
+            MainActor.assumeIsolated { TVFocusLoan.borrow(notice) }
+        }.runOnQueue(.main)
+        AsyncFunction("reviveFocus") {
+            MainActor.assumeIsolated { TVFocusLoan.giveBack() }
+        }.runOnQueue(.main)
         // Lab builds with the remote trace on (TVRemoteTrace); never called otherwise.
         AsyncFunction("traceRemote") {
             MainActor.assumeIsolated { TVRemoteTrace.install() }
