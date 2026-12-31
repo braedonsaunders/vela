@@ -128,7 +128,9 @@ function SectionsContent() {
   sceneFacts.current = { focused, key, retainFocusTarget };
   const sectionPressScope = useCallback(() => sceneFacts.current.focused, []);
   const [bodyFocus, setBodyFocus] = useState<number>();
-  const [liveEntry, setLiveEntry] = useState<Focusable | null>(null);
+  const [entries, setEntries] = useState<Readonly<Record<string, Focusable | null>>>({});
+  const bindSceneEntry = useCallback((sceneKey: string, target: Focusable | null) =>
+    setEntries(kept => (kept[sceneKey] ?? null) === target ? kept : { ...kept, [sceneKey]: target }), []);
   const publishBodyFocus = useCallback(() => {
     const guide = sectionBodyGuide(guides.current, {
       focused: sceneFacts.current.focused || sceneFacts.current.retainFocusTarget,
@@ -144,14 +146,12 @@ function SectionsContent() {
   useEffect(publishBodyFocus, [focused, key, session, retainFocusTarget, publishBodyFocus]);
   // Keep alerts with page content so the shell's popovers and the navigator's dialogs draw above them.
   const content = useMemo(() => {
-    const scenes = <SectionScenes key={session} focused={focused} sectionKey={key} fullWidth={!!shell} reducedMotion={reducedMotion} transition={transition.current} guideBinder={bindSceneGuide} />;
+    const scenes = <SectionScenes key={session} focused={focused} sectionKey={key} fullWidth={!!shell} reducedMotion={reducedMotion} transition={transition.current} guideBinder={bindSceneGuide} entryBinder={bindSceneEntry} />;
     const style = { flex: 1, overflow: 'hidden' as const };
     return <SurfaceToastLayer active={focused}>
-      <RegisterSectionEntry.Provider value={setLiveEntry}>
-        <View style={style}>{scenes}</View>
-      </RegisterSectionEntry.Provider>
+      <View style={style}>{scenes}</View>
     </SurfaceToastLayer>;
-  }, [session, focused, key, reducedMotion, transition.current, bindSceneGuide, shell]);
+  }, [session, focused, key, reducedMotion, transition.current, bindSceneGuide, bindSceneEntry, shell]);
   const framedHost = useMemo(() => shellHost ? { ...shellHost, children: content } : null, [shellHost, content]);
   // Skip to content comes before the shell's navigation, so it is the first tab stop.
   const drawn = framedHost && shell
@@ -159,7 +159,7 @@ function SectionsContent() {
         <ScreenActive.Provider value={focused}>
           {!guideMenu.pageOnly && <SkipToContent />}
           <SectionBodyFocus.Provider value={retainFocusTarget && !focused ? undefined : bodyFocus}>
-            <SectionBodyEntry.Provider value={focused && section.current.route === 'live' ? liveEntry : null}>
+            <SectionBodyEntry.Provider value={focused ? entries[key] ?? null : null}>
               <SectionPressScope.Provider value={retainGuide ? sectionPressScope : undefined}>
                 <SidewaysGuideMenu.Provider value={guideMenu}>
                   <DismissScope open={guideMenu.open} dismiss={guideMenu.dismiss}>
@@ -183,13 +183,14 @@ function SectionsContent() {
 }
 
 /** Retain a bounded set of scenes. Only the active and briefly outgoing scenes are visible. */
-function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transition, guideBinder }: {
+function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transition, guideBinder, entryBinder }: {
   focused: boolean;
   sectionKey: string;
   fullWidth: boolean;
   reducedMotion: boolean;
   transition: SectionTransition;
   guideBinder: (sceneKey: string, guide: TvFocusGuideRef | null) => void;
+  entryBinder: (sceneKey: string, target: Focusable | null) => void;
 }) {
   const { state, descriptors } = Navigator.useContext();
   const route = state.routes[state.index];
@@ -250,7 +251,7 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
             axis={transition.axis}
             transitionKey={sectionKey}
           >
-            <SectionFocusBoundary sceneKey={scene.key} bind={guideBinder}
+            <SectionFocusBoundary sceneKey={scene.key} bind={guideBinder} bindEntry={entryBinder}
               active={sectionGuideAcceptsFocus(scene.key, { focused, activeKey: sectionKey, outgoingKey: outgoing.current?.key })}>
               <SectionCurrentContext.Provider value={isCurrent}>
                 <SectionFocusContext.Provider value={focused && isCurrent}>
@@ -268,12 +269,16 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
   );
 }
 
-function SectionFocusBoundary({ sceneKey, bind, active, children }: {
+function SectionFocusBoundary({ sceneKey, bind, bindEntry, active, children }: {
   sceneKey: string;
   bind: (sceneKey: string, guide: TvFocusGuideRef | null) => void;
+  bindEntry: (sceneKey: string, target: Focusable | null) => void;
   active: boolean;
   children: ReactNode;
 }) {
+  const register = useCallback((target: Focusable | null) => bindEntry(sceneKey, target), [bindEntry, sceneKey]);
   const guideRef = useCallback((guide: TvFocusGuideRef | null) => bind(sceneKey, guide), [bind, sceneKey]);
-  return <FocusBoundary active={active} guideRef={guideRef} style={{ flex: 1 }}>{children}</FocusBoundary>;
+  return <RegisterSectionEntry.Provider value={register}>
+    <FocusBoundary active={active} guideRef={guideRef} style={{ flex: 1 }}>{children}</FocusBoundary>
+  </RegisterSectionEntry.Provider>;
 }

@@ -5,7 +5,8 @@ import { msg, number, plural } from '@vela/core';
 import { useVela } from '@vela/core/react';
 import { shellHasLibraryTabs } from './navigation';
 import { activeFilters, hasFilterControls, libraryTitleTotal, lockedFacet, tabSearchEnabled, toolbarPresentation, toolbarTabs } from './toolbar-model';
-import { focusOn } from '../../escape';
+import { focusOn, type Focusable } from '../../escape';
+import { RegisterSectionEntry } from '../../focus-boundary';
 import { HomeHeaderDestination, RouteLayout } from '../../render-shared';
 import { useHost, type WidgetProps } from '../../host';
 import { guidedTvFocus, isTvFocus } from '../../tv-focus';
@@ -38,11 +39,15 @@ function useSelectedTab(enabled: boolean) {
   const back = enabled && pinned ? region : null;
   const [destination, setDestination] = useState<ComponentRef<typeof Button> | null>(null);
   const unregister = useRef<() => void>(undefined);
+  // Down from the shell's navigation goes to the open tab, not to whichever tab lies below.
+  const enter = useContext(RegisterSectionEntry);
+  const entry = enabled && isTvFocus() ? enter : null;
   const ref = useCallback((node: ComponentRef<typeof Button> | null) => {
+    entry?.(node as Focusable | null);
     unregister.current?.();
     unregister.current = node ? back?.tab(node) : undefined;
     setDestination(node);
-  }, [back]);
+  }, [back, entry]);
   const returning = useSyncExternalStore(back?.subscribe ?? noSubscription, () => back?.returning());
   const returnDown = isTvFocus() && returning?.nativeNode ? findNodeHandle(returning.nativeNode as never) ?? undefined : undefined;
   return { ref, destination, returnDown };
