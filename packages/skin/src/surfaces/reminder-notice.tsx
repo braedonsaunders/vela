@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Image } from 'expo-image';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { msg, reminderNow, VelaError, type ReminderNotice } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
+import { focusElement } from '../escape';
 import { FocusBoundary } from '../focus-boundary';
 import { useHost } from '../host';
 import { holdBack } from '../menu-key';
@@ -26,6 +27,8 @@ interface Notice {
 }
 
 const ReminderContext = createContext<Notice | null>(null);
+
+const ANSWER_ID = 'live-reminder-answer';
 
 interface ReminderRemote {
   /** A button of the notice has the TV focus, so the remote answers it and not the page under it. */
@@ -158,12 +161,10 @@ function ReminderCard({ item, seconds, automatic, ready, busy, error, show, hide
     if (focused) hold(true);
     else letGo.current = setTimeout(() => hold(false), 80);
   } : undefined;
-  // A browser has no preferred focus of its own: a web TV's remote is sent to the first button.
-  const card = useRef<ComponentRef<typeof View>>(null);
-  const webFocus = Platform.OS === 'web' && look.tenFoot && takesFocus && (!!error || ready && !busy);
-  useEffect(() => {
-    if (webFocus) (card.current as unknown as HTMLElement | null)?.querySelector<HTMLElement>('[role="button"], button')?.focus();
-  }, [webFocus, error]);
+  // A browser has no preferred focus, and tvOS reads it only as a control appears: ask for the first button
+  // once it can be pressed.
+  const asksFocus = look.tenFoot && takesFocus && (!!error || ready && !busy);
+  useEffect(() => { if (asksFocus) focusElement(ANSWER_ID); }, [asksFocus, error]);
   useLayoutEffect(() => {
     if (!held || Platform.OS !== 'web') return;
     const back = (event: KeyboardEvent) => {
@@ -187,7 +188,7 @@ function ReminderCard({ item, seconds, automatic, ready, busy, error, show, hide
   const logo = safeLogo(item.channelLogo, origin);
   return (
     <View pointerEvents="box-none" style={styles.layer}>
-      <View ref={card} testID="live-reminder-notice" onLayout={show}
+      <View testID="live-reminder-notice" onLayout={show}
         style={{ position: 'absolute', top: viewport.insets.top + gutter, right: Math.max(gutter, (viewport.width < width + 3 * gutter ? (viewport.width - width) / 2 : viewport.insets.right)),
           width, padding: size(14), gap: size(13), borderRadius: look.radiusPanel, backgroundColor: look.raised,
           borderColor: look.glassEdge, borderWidth: 1, boxShadow: `0px 8px 24px ${look.shadow}` }}>
@@ -226,7 +227,7 @@ function NoticeButton({ look, label, action, enabled, preferred = false, takesFo
   look: PlayerLook; label: string; action(): void; enabled: boolean; preferred?: boolean; takesFocus?: boolean; onHold?(held: boolean): void;
 }) {
   return (
-    <Press containedFocus label={label} onPress={enabled ? action : undefined} focusable={enabled} disabled={!enabled}
+    <Press containedFocus focusID={preferred ? ANSWER_ID : undefined} label={label} onPress={enabled ? action : undefined} focusable={enabled} disabled={!enabled}
       hasTVPreferredFocus={enabled && takesFocus && look.tv}
       onFocus={() => onHold?.(true)} onBlur={() => onHold?.(false)}
       style={({ focused, hovered }) => ({

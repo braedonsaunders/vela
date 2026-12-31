@@ -300,7 +300,7 @@ export const TopBar = memo(function TopBar({ menuOpen, look, channel, title, log
 });
 
 interface BottomProps {
-  infoOpen?: boolean;
+  remoteElsewhere?: boolean;
   onInputActivity?(): void;
   noteNativeSeek?(seconds: number): void;
   closeButton: React.RefObject<Focusable | null>;
@@ -461,7 +461,7 @@ export function BottomBar(props: BottomProps) {
   const { sink } = phoneRowFit(phoneRow, padding);
   const shown = useMemo(() => shownStyle(look, visible), [look, visible]);
   return (
-    <FocusZone visible={visible} Layer={state.NativeControlsLayer} armed={state.routeFocused !== false && !blocked && !opened && !props.infoOpen}
+    <FocusZone visible={visible} Layer={state.NativeControlsLayer} armed={state.routeFocused !== false && !blocked && !opened && !props.remoteElsewhere}
       still={look.still || look.tv} style={shown}
       onControlMove={({ nativeEvent: { id, previous } }) => {
         if (previous === SCRUBBER_TEST_ID) props.onTimelineFocus?.(false);
