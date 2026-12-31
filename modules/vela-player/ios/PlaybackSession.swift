@@ -507,7 +507,7 @@ final class PlaybackSession {
         let startPosition = position ?? plan.positionSeconds
         broadcastPlaced = false
         broadcastSettled = false
-        if let clock = BroadcastClock(plan.live) { state.position = clock.now(elapsed: broadcastElapsed) }
+        if let clock = BroadcastClock(plan.live) { state.position = position ?? clock.now(elapsed: broadcastElapsed) }
         else if !plan.isLive { state.position = startPosition }
         pendingSeek = nil
         pendingLiveStart = plan.explicitLiveStart(firstLoad: loadedLiveSession != plan.sessionId, recoveryPosition: position)
@@ -707,10 +707,11 @@ final class PlaybackSession {
 
     private var broadcastElapsed: Double { ProcessInfo.processInfo.systemUptime - broadcastRead }
 
-    /// An engine's clock reads zero until it has joined the broadcast: that is no place on it.
+    /// Until the engine shows the broadcast, its clock reads zero or passes the oldest piece on the way to live:
+    /// that is no place on it.
     private func placesBroadcast(_ seconds: Double?) -> Bool {
         guard !broadcastPlaced, let clock = BroadcastClock(plan?.live) else { return true }
-        guard let seconds, seconds > 0.1 else { return false }
+        guard let seconds, seconds > 0.1, state.hasFrame || state.audioOnlyOutput else { return false }
         broadcastPlaced = true
         // It joins at the live edge: that is its place until its window says it exactly.
         if !broadcastSettled { timeline = MediaTimeline(origin: clock.now(elapsed: broadcastElapsed) - seconds) }
@@ -1003,11 +1004,16 @@ final class PlaybackSession {
     func readControls(session: String, source: Int) -> ControlsReading? {
         guard ownsControls(session: session, source: source), let player,
               let time = player.controlsPosition, time.isFinite else { return nil }
-        let position = reportedSeekTarget ?? timeline.titleTime(time)
+        let broadcast = BroadcastClock(plan?.live)
+        let opening = broadcast != nil && !broadcastPlaced
+        let position = reportedSeekTarget ?? (opening ? state.position : timeline.titleTime(time))
+        // The engine's window comes with its first pieces; the plan knows the broadcast's times before that.
+        let window = opening ? nil : state.live
         return .init(position: position, duration: plan?.durationSeconds ?? state.duration ?? 0,
                      bufferStart: state.localSeekRanges.first?.lowerBound ?? position,
                      bufferEnd: player.controlsBufferEnd.map { timeline.titleTime($0) } ?? position,
-                     liveStart: state.live?.start ?? 0, liveEdge: state.live?.edge ?? 0, running: wantsPlay, speed: player.controlsRate)
+                     liveStart: window?.start ?? broadcast?.start ?? 0,
+                     liveEdge: window?.edge ?? broadcast?.now(elapsed: broadcastElapsed) ?? 0, running: wantsPlay, speed: player.controlsRate)
     }
 
     func performControls(session: String, source: Int, action: String, seconds: Double) -> Bool {
