@@ -1381,7 +1381,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     const detailTitle = env.route === 'title' && node.testId === 'detail-play' && press?.action === 'play' && !disabled
       ? env.detail?.title[0]?.id : undefined;
     const detailPlayFocusId = detailTitle ? `detail-play:${detailTitle}` : undefined;
-    const pressScope = inHeader ? use(SectionPressScope) : undefined;
+    // A TV's logo carries Home but takes no focus: it is never where focus is handed to.
+    const pressScope = Platform.isTV && !focusable ? () => false : inHeader ? use(SectionPressScope) : undefined;
     const bindButton = (target: Focusable | null) => {
       // React Native Web's merged refs discard callback return values and detach with null.
       // Native React can call the returned cleanup instead. Both paths must release registrations.
