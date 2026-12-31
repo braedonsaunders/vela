@@ -94,6 +94,9 @@ final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
 
     private func claimPreferred() {
         guard preferredPending, model != nil else { return }
+        #if os(tvOS)
+        if ControlsFocus.waits(for: self, claim: { [weak self] in self?.claimPreferred() }) { return }
+        #endif
         focusControl()
         if isFocused { preferredPending = false }
     }

@@ -23,5 +23,14 @@ enum ControlsFocus {
         system.requestFocusUpdate(to: target)
         system.updateFocusIfNeeded()
     }
+
+    /// While a screen slides in, the focus engine refuses its controls, and afterwards nothing has the focus.
+    /// Then `claim` runs once the screen stands, and this is true.
+    static func waits(for view: UIView, claim: @escaping () -> Void) -> Bool {
+        var responder: UIResponder? = view
+        while let next = responder, !(next is UIViewController) { responder = next.next }
+        guard let coordinator = (responder as? UIViewController)?.transitionCoordinator else { return false }
+        return coordinator.animate(alongsideTransition: nil) { _ in DispatchQueue.main.async(execute: claim) }
+    }
 }
 #endif

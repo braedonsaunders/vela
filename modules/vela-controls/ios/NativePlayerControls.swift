@@ -481,7 +481,8 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
     }
 
     private func claimFocus() {
-        if preferredPending { requestPlaybackFocus() }
+        guard preferredPending, !ControlsFocus.waits(for: self, claim: { [weak self] in self?.claimFocus() }) else { return }
+        requestPlaybackFocus()
     }
 
     func requestPlaybackFocus() {
