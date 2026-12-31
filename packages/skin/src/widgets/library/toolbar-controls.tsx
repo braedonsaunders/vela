@@ -58,6 +58,7 @@ export interface ButtonProps {
   /** TV: the view Down goes to (a native view tag). */
   nextFocusDown?: number;
   nextFocusLeft?: number;
+  nextFocusUp?: number;
   /** Match the exact frame of an adjacent field. */
   frame?: { height: number; borderRadius: number; paddingLeft?: number; paddingRight?: number };
   progress?: { label: string; testID: string };
@@ -66,7 +67,7 @@ export interface ButtonProps {
 }
 
 export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProps>(function Button({
-  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, onBlur, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded, wrapLabel = false, singleLine = false, focusable, nextFocusDown, nextFocusLeft, chain, frame, progress,
+  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, onBlur, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded, wrapLabel = false, singleLine = false, focusable, nextFocusDown, nextFocusLeft, nextFocusUp, chain, frame, progress,
 }, ref) {
   const look = useLook();
   const link = useChainLink(chain?.key, chain?.rank);
@@ -132,7 +133,7 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
     accessibilityLabel={progress ? `${accessibilityLabel ?? label}, ${progress.label}` : accessibilityLabel ?? label}
     disabled={disabled} focusable={focusable} accessibilityState={{ disabled, selected, checked: checked ? selected : undefined, expanded, busy: !!progress || undefined }}
     {...(Platform.OS === 'web' ? { 'aria-selected': tab ? selected : undefined, 'aria-checked': checked ? selected : undefined, 'aria-expanded': expanded, ...(tab ? { dataSet: { velaFocus: 'frame' } } : {}) } : {})}
-    hasTVPreferredFocus={claim} nextFocusDown={nextFocusDown} nextFocusLeft={nextFocusLeft ?? link.nextFocusLeft} nextFocusRight={link.nextFocusRight} onFocus={event => { focus(true); link.focused?.(); onFocus?.(); if (Platform.OS === 'web') revealOnWeb(event.target as unknown as HTMLElement, pinned && tab); }} onBlur={() => { focus(false); onBlur?.(); }} onPress={onPress}
+    hasTVPreferredFocus={claim} nextFocusDown={nextFocusDown} nextFocusUp={nextFocusUp} nextFocusLeft={nextFocusLeft ?? link.nextFocusLeft} nextFocusRight={link.nextFocusRight} onFocus={event => { focus(true); link.focused?.(); onFocus?.(); if (Platform.OS === 'web') revealOnWeb(event.target as unknown as HTMLElement, pinned && tab); }} onBlur={() => { focus(false); onBlur?.(); }} onPress={onPress}
     // A phone's pressable is the 44pt target, the pill drawn inside it (taller with larger text).
     style={[compact ? { minHeight: 44, justifyContent: 'center', flexShrink: 0 } : pill, (singleLine || wrapLabel) && { maxWidth: '100%' }]}>
     {compact ? <View style={pill}>{content}{badgeOverlay}</View> : <>{content}{badgeOverlay}</>}

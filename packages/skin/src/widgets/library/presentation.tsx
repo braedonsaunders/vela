@@ -6,9 +6,9 @@ import { useVela } from '@vela/core/react';
 import { shellHasLibraryTabs } from './navigation';
 import { activeFilters, hasFilterControls, libraryTitleTotal, lockedFacet, tabSearchEnabled, toolbarPresentation, toolbarTabs } from './toolbar-model';
 import { focusOn } from '../../escape';
-import { RouteLayout } from '../../render-shared';
+import { HomeHeaderDestination, RouteLayout } from '../../render-shared';
 import { useHost, type WidgetProps } from '../../host';
-import { isTvFocus } from '../../tv-focus';
+import { guidedTvFocus, isTvFocus } from '../../tv-focus';
 import { useLook } from '../common/look';
 import type { ComponentRef } from 'react';
 import { TextField } from '../common/text-field';
@@ -58,6 +58,8 @@ export function LibraryTabStrip({ tabs, activeId, select, atToolbar }: ViewChoic
   const [overflow, setOverflow] = useState({ before: false, after: false });
   const selected = useSelectedTab(tabs.length > 1);
   const choice = useContext(LibraryTabChoiceContext);
+  const section = useContext(HomeHeaderDestination);
+  const sectionTag = guidedTvFocus() && section ? findNodeHandle(section as HostInstance) ?? undefined : undefined;
   const update = () => {
     const { x, width, content } = metrics.current;
     setOverflow(old => {
@@ -90,7 +92,7 @@ export function LibraryTabStrip({ tabs, activeId, select, atToolbar }: ViewChoic
       scrollEventThrottle={16} style={{ minWidth: 0 }} contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 5 }}>
       {tabs.map((tab, index) => <Button key={tab.id} id={`vela-library-view-${tab.id}`} role="tab" singleLine label={tab.label}
         chain={{ key: `tab:${tab.id}`, rank: index }} ref={activeId === tab.id ? selected.ref : undefined}
-        nextFocusDown={activeId === tab.id ? selected.returnDown : undefined}
+        nextFocusDown={activeId === tab.id ? selected.returnDown : undefined} nextFocusUp={sectionTag}
         onLayout={event => {
           positions.current[tab.id] = event.nativeEvent.layout;
           if (activeId === tab.id) reveal(tab.id);

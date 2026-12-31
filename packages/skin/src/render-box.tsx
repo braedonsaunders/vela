@@ -1035,7 +1035,10 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   }, [rowId]);
 
   const homeOwner = host.nativeFocusPaint && node.press ? use(HomeFocusOwner) : null;
-  const homeNav = isTvFocus() && env.route === 'home' && node.press?.action === 'home'
+  // The section the header shows as open: Up from a page's top controls leads back to it.
+  const sectionTab = isTvFocus() && inHeader && !!node.a11y?.current && env.route !== 'home'
+    && (node.press?.action === 'library' || node.press?.action === 'live') && holds(node.a11y.current, ctx, env);
+  const homeNav = (sectionTab || isTvFocus() && env.route === 'home' && node.press?.action === 'home')
     && selectable(node) && (inHeader || !routeFocus) && !unfocusable && !disabled;
   const reportHomeNav = homeNav ? use(HomeHeaderControl) : null;
   const homeNavPriority = node.testId === 'nav-home' ? 2 : 1;

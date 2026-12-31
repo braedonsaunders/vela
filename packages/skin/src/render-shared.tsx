@@ -196,6 +196,7 @@ export const ShellHeader = createContext<{
 
 export const HomeFocusOwner = createContext<ReturnType<typeof homeFocusOwner<object, object>> | null>(null);
 export const HomeHeaderControl = createContext<ReturnType<typeof preferredFocusDestination<Focusable>> | null>(null);
+/** The header control Up leads to: Home's own on Home, otherwise the open section's. */
 export const HomeHeaderDestination = createContext<Focusable | undefined>(undefined);
 export const HomeEntryControl = createContext<ReturnType<typeof preferredFocusDestination<number>> | null>(null);
 export const HomeEntryDestination = createContext<number | undefined>(undefined);

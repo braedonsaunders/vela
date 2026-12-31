@@ -106,6 +106,8 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
   }
 
   const grid = !challenge && !managing;
+  // The scroll clips what leaves it, so the focus ring needs room inside.
+  const ringRoom = 8 * scale;
   const buttonSize = { height: 44, labelSize: 16 };
   return <DismissScope open dismiss={back}>
     <Dialog label="Who's watching?" width={640} onClose={back} opaque={prompted || grid} fullscreen={grid}>
@@ -121,14 +123,14 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
           setServers(store.auth.savedViewers());
           setRemoving(undefined);
         })} testID="viewer-remove-confirm" />
-      </> : editingSettings ? <ScrollView contentContainerStyle={{ gap: sectionGap }}>
+      </> : editingSettings ? <ScrollView style={{ marginHorizontal: -ringRoom }} contentContainerStyle={{ gap: sectionGap, paddingHorizontal: ringRoom, paddingBottom: ringRoom }}>
         <Pill label={`${viewerOnOpenLabel} · ${settings.onOpen ? 'On' : 'Off'}`}
           onPress={() => void run(async () => onSettings({ ...settings, onOpen: !settings.onOpen }))} testID="viewer-ask-on-open" preferFocus />
         <Label>Ask after time away</Label>
         {VIEWER_AWAY_HOURS.map(hours => <Pill key={hours}
           label={`${viewerAwayLabel(hours)}${hours === settings.awayHours ? ' ✓' : ''}`}
           onPress={() => void run(async () => onSettings({ ...settings, awayHours: hours }))} testID={`viewer-away-${hours}`} />)}
-      </ScrollView> : managing ? <ScrollView contentContainerStyle={{ gap: sectionGap }}>
+      </ScrollView> : managing ? <ScrollView style={{ marginHorizontal: -ringRoom }} contentContainerStyle={{ gap: sectionGap, paddingHorizontal: ringRoom, paddingBottom: ringRoom }}>
         {servers.map(server => <View key={server.id} style={{ gap: sectionGap }}>
           <Label>{server.name}</Label>
           <Pill label="Add account" disabled={busy} onPress={() => void run(() => onAdd(server.id))}
