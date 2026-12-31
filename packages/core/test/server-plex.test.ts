@@ -23,7 +23,9 @@ test('approved Plex PIN exchanges only with the selected Ether and saves Vela to
   const connection = {record: {id: 'target', kind: 'ether', origin: 'https://selected.test'}, adapter: {describe: async () => ({server: {}, plexAccountSignIn: true, features: {}})}, credentials: {set: async (value: unknown) => {saved = value;}}};
   const session = {onReset() {}, selected: () => connection, epoch: 0, device: {id: 'device'}, names: new Map(), key: () => 'once', servers: {standalone: true}, resetSession() {reset = true;}};
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    const url = String(input); requests.push(url);
+    const url = String(input instanceof Request ? input.url : input);
+    // Another test's late request can still pass through here: only those of this sign-in count.
+    if (url.includes('/auth/plex') || JSON.stringify([url, init?.body, Object.fromEntries(new Headers(init?.headers))]).includes('account-secret')) requests.push(url);
     if (url.includes('/auth/plex')) {expect(JSON.parse(String(init?.body)).plexToken).toBe('account-secret'); return Response.json(issued);}
     return Response.json({id: 1, code: 'ABCD', expiresAt: new Date(Date.now()+60000).toISOString(), ...(init?.method === 'POST' ? {} : {authToken: 'account-secret'})});
   }) as typeof fetch;
@@ -34,9 +36,8 @@ test('approved Plex PIN exchanges only with the selected Ether and saves Vela to
     expect(box.get().auth.plex?.code).toBe('ABCD');
     // The PIN is polled on a timer: wait for the exchange, not for a count of polls a slow runner can exceed.
     for (const deadline = Date.now() + 60_000; saved === undefined && Date.now() < deadline;) await Bun.sleep(25);
-    const exchanges = requests.filter(url => url.includes('/auth/plex'));
-    expect(exchanges).toEqual(['https://selected.test/vela/v0/auth/plex']);
-    expect(requests.filter(url => !url.includes('/auth/plex')).every(url => new URL(url).hostname === 'plex.tv')).toBe(true);
+    // The approved account token goes to the selected Ether, once, and nowhere else.
+    expect(requests).toEqual(['https://selected.test/vela/v0/auth/plex']);
     expect(saved).toEqual(issued);
     expect(reset).toBe(true);
   } finally {auth.cancelPlex(); globalThis.fetch = original;}
