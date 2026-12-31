@@ -317,6 +317,8 @@ internal class GuideCanvas(private val context: Context) {
     day = text(dayLabel, fonts.day, rail - if (touch && style.small) 20f else 40f)
     val start = data.ticks.binarySearchBy(from - 30.0) { it.minute }.let { if (it < 0) -it - 1 else it }
     tickCount = 0
+    // A phone keeps the last time inside the edge, where the one before it may already stand.
+    var taken = -Float.MAX_VALUE
     for (i in start until data.ticks.size) {
       val tick = data.ticks[i]
       if (tick.minute >= to) break
@@ -331,12 +333,12 @@ internal class GuideCanvas(private val context: Context) {
         val labelWidth = kotlin.math.ceil(face.measureText(label) / 8f) * 8f
         val labelX = if (touch && style.small) minOf(item.x + 10f, width - labelWidth) else item.x + 10f
         if (labelWidth > 82f * touchFontScale ||
-          labelX < rail || labelX + labelWidth > width || nowX in rail..width &&
+          labelX < rail || labelX < taken + 6f || labelX + labelWidth > width || nowX in rail..width &&
           labelX + labelWidth + 4f > pillX && labelX < pillX + pillWidth + 4f) return null
         item.labelX = labelX
         return text(label, face, labelWidth)
       }
-      item.text = fit(tick.label) ?: shortClock.find(tick.label)?.value?.let(::fit)
+      item.text = (fit(tick.label) ?: shortClock.find(tick.label)?.value?.let(::fit))?.also { taken = item.labelX + it.width }
     }
   }
 

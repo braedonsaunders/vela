@@ -401,6 +401,15 @@ export function nativeGuideCommandChannel(channel: string | undefined, touch: bo
   return channel ?? (touch && !focus ? '' : selected);
 }
 
+let guidePlaces = 0;
+/** Unique across reloads of the bundle too: the native side may still hold an earlier guide's place. */
+export const newGuidePlaceId = () => `${Date.now()}-${++guidePlaces}`;
+
+/** Whether a row is wholly on screen. A surface without `visibleFirst` rounds `first` down to a multiple of four. */
+export function guideRowInView(row: number, shown: { first: number; last: number; visibleFirst?: number }): boolean {
+  return row >= (shown.visibleFirst ?? (shown.first ? shown.first + 3 : 0)) && row < Math.max(shown.first + 1, shown.last - 1);
+}
+
 export function nativeGuidePlaybackTarget(retain: boolean, watchedChannel: string, cursor: { channel: string; minute: number }) {
   if (retain) return { ...cursor, retainPosition: true };
   return { channel: watchedChannel, minute: cursor.minute, retainPosition: false };

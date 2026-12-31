@@ -260,6 +260,23 @@ test('the fixed track reserves focus-only captions and ignores absolute artwork'
   ], 100, 1.5)).toBe(194);
 });
 
+test('the fixed track reserves every line of a caption that wraps', async () => {
+  const { collectionCardHeight } = await import('../../src/collection/plan');
+  const context = (width: number) => collectionCardHeight([
+    { kind: 'box', parent: -1, style: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 10, columnGap: 22 } },
+    { kind: 'box', parent: 0, style: { position: 'relative', maxWidth: '100%' } },
+    { kind: 'text', parent: 1, style: { fontSize: 12, lineHeight: 15 }, text: 'Meridian Station' },
+    { kind: 'box', parent: 0, style: { position: 'relative', maxWidth: '100%' } },
+    { kind: 'text', parent: 3, style: { position: 'absolute', width: 22, fontSize: 12, lineHeight: 15 }, text: '·' },
+    { kind: 'text', parent: 3, style: { fontSize: 12, lineHeight: 15 }, text: 'Season 1' },
+    { kind: 'box', parent: 0, style: { position: 'relative', maxWidth: '100%' } },
+    { kind: 'text', parent: 6, style: { fontSize: 12, lineHeight: 15 }, text: 'Episode 2' },
+  ], width, 1);
+  expect(context(400)).toBe(15);
+  expect(context(160)).toBe(40);
+  expect(context(90)).toBe(65);
+});
+
 test('the search plan keeps its React header and accesses a distant card by index', async () => {
   const { cinematicDoc } = await import('@vela/protocol/fixtures/skins/cinematic');
   const doc = resolveDocument(cinematicDoc, 960);

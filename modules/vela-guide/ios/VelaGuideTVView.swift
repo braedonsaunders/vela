@@ -253,6 +253,7 @@ final class VelaGuideCollectionView: ExpoView {
     private var motionStart: CGPoint?
     private var motionStartTime: CFTimeInterval = 0
     private var pendingCommand: [String: Any]?
+    private var placeId: String?
     private var frameLink: CADisplayLink?
     private var frameDeadline: CFTimeInterval = 0
     private let verboseFrameDiagnostics = ProcessInfo.processInfo.arguments.contains("--vela-guide-frame-state")
@@ -324,6 +325,7 @@ final class VelaGuideCollectionView: ExpoView {
         super.didMoveToWindow()
         if window != nil { traceMount(); setNeedsLayout(); fulfillFocus() }
         else {
+            keepPlace()
             frameLink?.invalidate(); frameLink = nil
             nativeDiagnostics.stop()
             openingFallback?.cancel(); openingFallback = nil
@@ -610,8 +612,34 @@ final class VelaGuideCollectionView: ExpoView {
     private func path(section: Int, minute: CGFloat) -> IndexPath {
         IndexPath(item: max(0, min(Int(ceil(layout.minutes)) - 1, Int(floor(minute)))), section: section)
     }
+    private func keepPlace() {
+        guard let placeId, hasPosition, lineupAnchor == nil, startsAt != 0, let target, channels.indices.contains(target.section) else { return }
+        let top = max(0, min(channels.count - 1, Int(canvas.offset.y / layout.row)))
+        GuidePlace.keep(GuidePlace(serial: serial, topChannel: channels[top]["id"] as? String ?? "",
+            inset: canvas.offset.y - CGFloat(top) * layout.row,
+            left: GuidePlace.moment(canvas.offset.x / layout.scale, startsAt: startsAt),
+            channel: channels[target.section]["id"] as? String,
+            minute: GuidePlace.moment(focusMinute, startsAt: startsAt)), for: placeId)
+    }
+    private func restorePlace(_ id: String) {
+        guard let place = GuidePlace.take(id), let top = channelIndices[place.topChannel],
+              let section = place.channel.flatMap({ channelIndices[$0] }) else { return }
+        let minute = GuidePlace.minute(place.minute, startsAt: startsAt)
+        guard minute >= 0, minute < layout.minutes else { return }
+        serial = place.serial
+        focusMinute = minute
+        target = path(section: section, minute: minute)
+        hasPosition = true
+        canvas.offset = clamped(CGPoint(x: GuidePlace.minute(place.left, startsAt: startsAt) * layout.scale,
+            y: CGFloat(top) * layout.row + place.inset))
+        updateChrome(); reportWindow()
+    }
     func navigate(_ command: [String: Any]) {
         guard bounds.width > 0, !channels.isEmpty, startsAt != 0 else { pendingCommand = command; return }
+        if let id = command["place"] as? String, id != placeId {
+            placeId = id
+            if !hasPosition { restorePlace(id) }
+        }
         if diagnostics { print("[vela-guide] navigate rows=\(channels.count) focus=\(command["focus"] as? Bool ?? false) bounds=\(bounds.size)") }
         let next = (command["serial"] as? NSNumber)?.intValue ?? 0
         guard next > serial else { return }
@@ -649,6 +677,8 @@ final class VelaGuideCollectionView: ExpoView {
         pendingFocus = nil
         if command["focus"] as? Bool == true { pendingFocus = next; fulfillFocus() }
         updateChrome(); reportWindow()
+        // Focus that is already here does not arrive again, so the page hears of the new place now.
+        if isFocused, let target { emit(target, press: false) }
     }
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
         guard context.previouslyFocusedView === self, context.nextFocusedView !== self,

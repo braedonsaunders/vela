@@ -79,6 +79,27 @@ export function collectionCardHeight(commands: DrawingCommand[], width: number, 
     childLists[command.parent + 1]!.push(command);
     indexes.set(command, index);
   });
+  // The renderer measures the text itself. Guess it on the wide side: a line too many is a gap, one too few is cut off.
+  const textWidth = (command: DrawingCommand): number => {
+    if (command.style.position === 'absolute') return 0;
+    const own = n(command.style.width) || (command.kind === 'text' ? command.text.length * (n(command.style.fontSize) || 16) * 0.58 * fontScale
+      : Math.max(0, ...(childLists[indexes.get(command)! + 1] ?? []).map(textWidth)));
+    return own + n(command.style.paddingLeft) + n(command.style.paddingRight);
+  };
+  const wrappedHeight = (style: DrawingCommand['style'], flow: DrawingCommand[], heights: number[], width: number): number => {
+    if (style.flexWrap !== 'wrap') return Math.max(0, ...heights);
+    let used = 0, line = 0, total = 0;
+    flow.forEach((child, index) => {
+      const wide = Math.min(width, textWidth(child));
+      if (used && used + n(style.columnGap) + wide > width) {
+        total += line + n(style.rowGap);
+        used = 0; line = 0;
+      }
+      used += (used ? n(style.columnGap) : 0) + wide;
+      line = Math.max(line, heights[index]!);
+    });
+    return total + line;
+  };
   const height = (command: DrawingCommand, maxWidth: number): number => {
     const { style } = command;
     if (style.position === 'absolute') return 0;
@@ -89,7 +110,7 @@ export function collectionCardHeight(commands: DrawingCommand[], width: number, 
     const children = childLists[indexes.get(command)! + 1] ?? [];
     const flow = children.filter(child => child.style.position !== 'absolute');
     const heights = flow.map(child => height(child, innerWidth));
-    const childHeight = horizontal ? Math.max(0, ...heights)
+    const childHeight = horizontal ? wrappedHeight(style, flow, heights, innerWidth)
       : heights.reduce((sum, value) => sum + value, 0) + Math.max(0, heights.length - 1) * n(style.rowGap);
     const line = n(style.lineHeight) || (n(style.fontSize) || 16) * 1.24;
     const measured = command.kind === 'text' ? line * fontScale * (command.lines ?? 1) + padding : childHeight + padding;

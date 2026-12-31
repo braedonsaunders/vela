@@ -145,6 +145,17 @@ struct GuideRunwayProbe {
             let drawn = GuideListingClock(begun)!.drawing(["originX": origin, "cells": cells], touch: false)["cells"] as? [[String: Any]]
             precondition(drawn?.map { $0["airing"] as? Bool == true } == [false, true], "nothing is on air at minute \(start)")
         }
+        // A covered guide's place is handed to the next view once, as a moment the day range can move under.
+        for number in 0..<10 {
+            GuidePlace.keep(GuidePlace(serial: number, topChannel: "top", inset: 12, left: GuidePlace.moment(90, startsAt: 60_000),
+                channel: "cursor", minute: GuidePlace.moment(120, startsAt: 60_000)), for: "guide-\(number)")
+        }
+        precondition(GuidePlace.take("guide-1") == nil, "only the latest guides are remembered")
+        let place = GuidePlace.take("guide-9")
+        precondition(place?.serial == 9 && place?.inset == 12)
+        precondition(GuidePlace.minute(place!.left, startsAt: 60_000) == 90)
+        precondition(GuidePlace.minute(place!.minute, startsAt: 60_000 + 3_600_000) == 60)
+        precondition(GuidePlace.take("guide-9") == nil)
         precondition(clock.touchFacts(["name": "Test", "loaded": true, "listed": true, "cells": [["at": 0, "span": 30]]])["watch"] as? String == "Watch Test")
         precondition(GuideListingClock.accessibilityLabel(channel: "Test", name: "Programme", start: "6:00", end: "7:00", legacy: "") == "Test. Programme. 6:00. 7:00")
     }

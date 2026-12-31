@@ -30,10 +30,13 @@ export function guideRulerTickText(label: string, minuteWidth: number, fontScale
   return slim && 30 * minuteWidth < 82 * fontScale + 12 ? shortGuideClock(label) : label;
 }
 
-export function guideRulerLabelOffset(at: number, width: number, viewport: number, clock: number, clockWidth: number): number | null {
+/** The last label stays inside the edge, unless the one before it (which ends at `taken`) already stands there. */
+export function guideRulerLabelOffset(at: number, width: number, viewport: number, clock: number, clockWidth: number,
+  taken = -Infinity): number | null {
   'worklet';
   if (at < 0 || at >= viewport || width > viewport) return null;
   const left = Math.min(at + 10, viewport - width);
+  if (left < taken + 6) return null;
   return clockWidth > 0 && left + width + 4 > clock && left < clock + clockWidth + 4 ? null : left;
 }
 

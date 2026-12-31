@@ -30,6 +30,9 @@ test('a crowded ruler can abbreviate an hour and place it beside the live clock'
   expect(guideRulerTickText('1:00 p.m.', 5, 1, true)).toBe('1:00 p.m.');
   expect(guideRulerLabelOffset(221, 44, width, 72, 100)).toBe(226);
   expect(guideRulerLabelOffset(125, 44, width, 72, 100)).toBeNull();
+  // The one before it ends at 224: the last time would stand on top of it.
+  expect(guideRulerLabelOffset(240, 44, width, 72, 100, 224)).toBeNull();
+  expect(guideRulerLabelOffset(221, 44, width, 72, 100, 215)).toBe(226);
 });
 
 describe('upright phone guide', () => {

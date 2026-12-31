@@ -125,7 +125,7 @@ export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, w
                   }}
                 />
                 {guideRulerShowsLabel(tick.minute, labelStride) ? <TickLabel look={look} label={guideRulerTickText(tick.label, scale, fontScale, separateLabels === true)}
-                  slim={slimLabels} fontScale={fontScale} hour={tick.hour} tick={tick.minute}
+                  slim={slimLabels} fontScale={fontScale} hour={tick.hour} tick={tick.minute} step={30 * scale * labelStride}
                   now={minute} scale={scale} viewportWidth={viewportWidth} scrollX={scrollX}
                   rested={rested} timesWidth={timesWidth} clockWidth={separateLabels || programmeTimes ? clockWidth : PILL_WIDTH} /> : null}
               </View>
@@ -160,8 +160,8 @@ function ChosenTimes({ look, times, now, scale, viewportWidth, scrollX, rested, 
   </Animated.View>;
 }
 
-function TickLabel({ look, label, hour, tick, now, scale, viewportWidth, scrollX, rested, timesWidth, clockWidth, slim, fontScale }: {
-  look: GuideLook; label: string; hour: boolean; tick: number; now: number; scale: number;
+function TickLabel({ look, label, hour, tick, step, now, scale, viewportWidth, scrollX, rested, timesWidth, clockWidth, slim, fontScale }: {
+  look: GuideLook; label: string; hour: boolean; tick: number; step: number; now: number; scale: number;
   viewportWidth: number; scrollX: SharedValue<number>; rested: SharedValue<number>; timesWidth: SharedValue<number>; clockWidth: number; slim: boolean; fontScale: number;
 }) {
   const collision = useAnimatedStyle(() => {
@@ -170,8 +170,8 @@ function TickLabel({ look, label, hour, tick, now, scale, viewportWidth, scrollX
     const nowPosition = now * scale - scrollX.value;
     const clock = now >= 0 && nowPosition >= 0 && nowPosition <= viewportWidth
       ? nowPillOffset(nowPosition, viewportWidth, clockWidth) : null;
-    const labelLeft = slim ? guideRulerLabelOffset(tickLeft, labelWidth, viewportWidth, clock ?? 0, clock === null ? 0 : clockWidth)
-      : tickLeft + 10;
+    const labelLeft = slim ? guideRulerLabelOffset(tickLeft, labelWidth, viewportWidth, clock ?? 0, clock === null ? 0 : clockWidth,
+      tickLeft < step ? undefined : tickLeft - step + 10 + labelWidth) : tickLeft + 10;
     if (labelLeft === null || labelLeft < 0 || labelLeft + labelWidth > viewportWidth) return { opacity: 0 };
     const transform = [{ translateX: labelLeft - tickLeft - 10 }];
     // The chosen programme's times take a label's place only while the timeline rests.

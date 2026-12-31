@@ -46,6 +46,8 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private var startsAt: Double = 0, now: CGFloat = -1
     private var listingClock: GuideListingClock?
     private var selected: GuideHit?, hovered: GuideHit?
+    /// The channel of the viewer's last pick here, until the page answers with it.
+    private var unanswered: (channel: String, at: CFTimeInterval)?
     private weak var menuSource: UIView?
     private var menuIdentifier: NSUUID?
     private var oldWindow: Window?, lastWindowTime: CFTimeInterval = 0
@@ -57,7 +59,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private var timesWidth: CGFloat = 0
     private var rulerHeight: CGFloat { max(style.ruler, clockSize.height + 14) }
     private var groupPan: UIPanGestureRecognizer!
-    private var pendingCommand: [String: Any]?, serial = -1
+    private var pendingCommand: [String: Any]?, serial = -1, placeId: String?
     private var enabled = true, ready = false, applying = false, folded = false, timesRested = true
     private var keyboardFocus = false
     private var nameKeys = Set<UIKeyboardHIDUsage>()
@@ -134,6 +136,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             windowWork?.cancel(); windowWork = nil
             focusWork?.cancel(); focusWork = nil
             timesWork?.cancel(); timesWork = nil
+            keepPlace()
         } else { setNeedsLayout() }
     }
 
@@ -193,6 +196,13 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
            channels[hit.row]["id"] as? String == channel, hit.id == selectedProgramme, hit.id != programme {
             // A shared live-clock rollover updates the ring without moving the viewport.
             selected = GuideHit(row: hit.row, minute: now, id: programme)
+        }
+        if unanswered?.channel == channel { unanswered = nil }
+        let picking = unanswered.map { CACurrentMediaTime() - $0.at < 1 } ?? false
+        if let hit = selected, channel != selectedChannel, !picking, channels.indices.contains(hit.row),
+           channels[hit.row]["id"] as? String != channel {
+            // The page moved on by itself, as after channels were flicked past in full screen: one ring, on its channel.
+            selected = keyboardFocus ? indices[channel].map { self.programme(at: $0, minute: max(0, now)) } : nil
         }
         selectedChannel = channel
         selectedProgramme = programme
@@ -424,8 +434,35 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         scrollSettled()
     }
 
+    private func keepPlace() {
+        guard let placeId, ready, serial >= 0, startsAt != 0, !channels.isEmpty, !lineupChanged else { return }
+        let top = firstRow
+        let hit = selected.flatMap { channels.indices.contains($0.row) ? $0 : nil }
+        GuidePlace.keep(GuidePlace(serial: serial, topChannel: channels[top]["id"] as? String ?? "",
+            inset: scroll.contentOffset.y - rowTop(top),
+            left: GuidePlace.moment(guideOffset.x / scale, startsAt: startsAt),
+            channel: hit.flatMap { channels[$0.row]["id"] as? String },
+            minute: GuidePlace.moment(hit?.minute ?? 0, startsAt: startsAt), programme: hit?.id ?? "",
+            nowList: style.nowList, folded: folded), for: placeId)
+    }
+
+    private func restorePlace(_ id: String) {
+        guard let place = GuidePlace.take(id), place.nowList == style.nowList, let top = indices[place.topChannel] else { return }
+        serial = place.serial
+        if folded != place.folded { folded = place.folded; updateContentExtent() }
+        let x = style.nowList ? 0 : GuidePlace.minute(place.left, startsAt: startsAt) * scale
+        scroll.setContentOffset(clamped(CGPoint(x: x, y: rowTop(top) + place.inset)), animated: false)
+        if let index = place.channel.flatMap({ indices[$0] }) {
+            selected = GuideHit(row: index, minute: GuidePlace.minute(place.minute, startsAt: startsAt), id: place.programme)
+        }
+    }
+
     private func position(_ command: [String: Any]) {
         nameMotion.stop()
+        if let id = command["place"] as? String, id != placeId {
+            placeId = id
+            if serial < 0 { restorePlace(id) }
+        }
         let next = (command["serial"] as? NSNumber)?.intValue ?? 0
         guard next > serial else { return }
         serial = next
@@ -730,6 +767,8 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         clock.frame = CGRect(x: guideX(pin, clockWidth, width, rtl), y: rulerHeight - clockSize.height - 7,
                              width: clockWidth, height: clockSize.height)
         clock.isHidden = now < 0 || nowX < 0 || nowX > width
+        // A phone keeps the last time inside the edge, where the one before it may already stand.
+        var taken = -CGFloat.infinity
         for index in ticks.indices {
             let tick = ticks[index], grid = gridLines[index], minute = start + index * 30
             let logicalX = CGFloat(minute) * scale - left
@@ -745,7 +784,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             var labelWidth = ceil(tick.label.intrinsicContentSize.width)
             func leading(_ w: CGFloat) -> CGFloat { style.small ? min(labelLeft, width - w) : labelLeft }
             func fits(_ x: CGFloat, _ w: CGFloat) -> Bool {
-                w <= 82 && x >= 0 && x + w <= width &&
+                w <= 82 && x >= max(0, taken + 6) && x + w <= width && logicalX < width &&
                     (clock.isHidden || x >= pin + clockWidth + 4 || x + w + 4 <= pin)
             }
             if !fits(leading(labelWidth), labelWidth), let range = full.range(of: #"\p{Nd}.*\p{Nd}"#, options: .regularExpression) {
@@ -755,6 +794,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             let labelX = leading(labelWidth)
             tick.label.isHidden = !fits(labelX, labelWidth)
             if !tick.label.isHidden {
+                if labelWidth > 0 { taken = labelX + labelWidth }
                 let absolute = guideX(labelX, labelWidth, width, rtl)
                 tick.label.frame = CGRect(x: absolute - tick.frame.minX, y: 0, width: labelWidth, height: rulerHeight)
             }
@@ -919,6 +959,9 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         guard enabled, channels.indices.contains(hit.row) else { return }
         var payload: [String: Any] = ["channel": channels[hit.row]["id"] as? String ?? "",
             "minute": hit.minute, "id": hit.id, "press": press]
+        if action == nil || action == "details" {
+            unanswered = (channels[hit.row]["id"] as? String ?? "", CACurrentMediaTime())
+        }
         if let action { payload["action"] = action }
         onProgramme(payload)
     }

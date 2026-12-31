@@ -605,6 +605,7 @@ export class GuidePainter {
     const pillWidth = this.measure(ctx, data.nowLabel) + 16;
     const pillHeight = 23 * this.textScale;
     const pin = nowPillOffset(nowX, width - rail, pillWidth);
+    let taken = -Infinity;
     for (const tick of data.ticks) {
       const at = tick.minute * engine.scale - x;
       if (at < 0 || at >= width - rail) continue;
@@ -615,13 +616,14 @@ export class GuidePainter {
       const position = (label: string) => {
         const labelWidth = Math.ceil(this.measure(ctx, label));
         const labelLeft = slim ? guideRulerLabelOffset(at, labelWidth, width - rail, pin,
-          nowX >= 0 && nowX < width - rail ? pillWidth : 0) : at + 10;
+          nowX >= 0 && nowX < width - rail ? pillWidth : 0, taken) : at + 10;
         if (labelLeft === null || labelLeft + labelWidth > width - rail ||
             labelWidth > 82 * this.textScale ||
             !slim && data.now >= 0 && !rulerLabelVisible(labelLeft, labelWidth, pin, pillWidth)) return;
         return { label, labelWidth, labelLeft };
       };
       const placement = tick.label ? position(tick.label) ?? position(shortGuideClock(tick.label)) : undefined;
+      if (placement) taken = placement.labelLeft + placement.labelWidth;
       if (placement) this.text(ctx, placement.label, rail + placement.labelLeft, ruler / 2, placement.labelWidth,
         tick.hour ? look.ink : look.inkQuiet, 12, weight, true);
     }

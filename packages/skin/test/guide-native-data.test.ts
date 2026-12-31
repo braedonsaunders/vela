@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel, type GuideRunwayModel } from '@vela/core';
-import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, appleTabletGuideDrawingWindow, appleTabletGuideRead, compatibleNativeGuideListings, guideRowDelivery, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, nativeTvPaintedRow, settledTouchRowRunway, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
+import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, appleTabletGuideDrawingWindow, appleTabletGuideRead, compatibleNativeGuideListings, guideRowDelivery, guideRowInView, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, nativeTvPaintedRow, newGuidePlaceId, settledTouchRowRunway, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
 import type { GuideLook } from '../src/widgets/guide/look';
 import { guideHeroSelection } from '../src/widgets/guide/focus-selection';
 import { logoIdentity } from '../src/widgets/guide/logo';
@@ -343,6 +343,14 @@ test('a retained guide returns focus without moving its cursor when the watch ro
   expect(nativeGuidePlaybackTarget(false, 'channel-2', cursor)).toEqual({
     channel: 'channel-2', minute: 822.5, retainPosition: false,
   });
+});
+
+test('each guide names its own place, and only wholly visible rows count as in view', () => {
+  expect(newGuidePlaceId()).not.toBe(newGuidePlaceId());
+  const shown = { first: 32, last: 46 };
+  expect([34, 35, 44, 45].map(row => guideRowInView(row, shown))).toEqual([false, true, true, false]);
+  expect(guideRowInView(0, { first: 0, last: 14 })).toBe(true);
+  expect(guideRowInView(33, { ...shown, visibleFirst: 33 })).toBe(true);
 });
 
 test('the touch guide count uses the singular label and formats large lineups', () => {
