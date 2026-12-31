@@ -502,13 +502,14 @@ test('a rail steps by the key in either layout direction: its host reserves it s
 
 function rail(count: number) {
   const frames: (() => void)[] = [], cards = new Map<string, { requestTVFocus(): void }>(), remove = new Map<string, () => void>();
-  let order: string[] = [], native = '', now = 0, answers = true;
+  const delayed: (() => void)[] = [], deaf = new Set<string>();
+  let order: string[] = [], native = '', lost = 0;
   const row = gridIntentFocus({
     axis: 'horizontal', later: task => { frames.push(task); }, afterMount: task => { frames.push(task); }, window: () => {}, whenQuiet: () => {},
-    now: () => now, afterDelay: () => {},
+    now: () => 0, afterDelay: task => { delayed.push(task); },
   });
   /** Android reports a move of focus only: a request for the card that already has it changes nothing. */
-  const take = (id: string) => { if (!answers || native === id) return; native = id; row.focused(order.indexOf(id)); };
+  const take = (id: string) => { if (lost > 0) { lost--; return; } if (deaf.has(id) || native === id) return; native = id; row.focused(order.indexOf(id)); };
   const card = (id: string) => cards.get(id) ?? cards.set(id, { requestTVFocus: () => take(id) }).get(id)!;
   function show(next: string[]) {
     for (const id of order) if (order.indexOf(id) !== next.indexOf(id)) remove.get(id)?.();
@@ -517,13 +518,12 @@ function rail(count: number) {
     row.shape({ columns: next.length, shown: next.length, total: next.length });
   }
   function press(type: string) {
-    now += 1000;
     row.key({ eventType: type, eventKeyAction: 0, gridIntent: true, focusTag: native.charCodeAt(0) });
-    while (frames.length) frames.shift()!();
+    while (frames.length || delayed.length) (frames.shift() ?? delayed.shift())!();
     return native;
   }
   show([...'ABCDEFGH'].slice(0, count));
-  return { show, press, take, answer(on: boolean) { answers = on; } };
+  return { show, press, take, lose(count: number) { lost = count; }, deafen(id: string) { deaf.add(id); } };
 }
 
 test('a title added in front of the focused card leaves Left and Right working', () => {
@@ -552,12 +552,21 @@ test('titles changing places in a row of the same length keep the focused card a
   expect(h.press('right')).toBe('D');
 });
 
-test('a focus request Android never answered does not hold the row for ever', () => {
+test('a focus request that was lost is made again', () => {
   const h = rail(6);
   h.take('C');
-  h.answer(false);
-  expect(h.press('right')).toBe('C');
-  h.answer(true);
+  h.lose(3);
   expect(h.press('right')).toBe('D');
   expect(h.press('left')).toBe('C');
+});
+
+test('a card that never takes focus holds neither the row nor the cards behind it', () => {
+  const h = rail(6);
+  h.take('C');
+  h.deafen('D');
+  expect(h.press('right')).toBe('C');
+  expect(h.press('left')).toBe('B');
+  expect(h.press('right')).toBe('C');
+  expect(h.press('right')).toBe('C');
+  expect(h.press('right')).toBe('E');
 });
