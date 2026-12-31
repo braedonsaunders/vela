@@ -93,14 +93,20 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     scrollTop = scroll.scrollTop;
   }
 
+  // Safari can report the viewer's last scroll only once the page they opened covers the guide, or not
+  // at all when the guide is hidden first. The offsets themselves are already right.
+  function keepScroll() {
+    const nextLeft = scroll.scrollLeft * scrollDirection(), nextTop = scroll.scrollTop;
+    if (!nativeScroll || root.clientHeight === 0 || nextLeft === left && nextTop === scrollTop) return;
+    left = nextLeft;
+    scrollTop = nextTop;
+    engine.scroll(left, scrollTop);
+  }
+
   function scrollChanged() {
+    if (!read().active) { keepScroll(); return; }
     const nextLeft = scroll.scrollLeft * scrollDirection(), nextTop = scroll.scrollTop;
     if (root.clientHeight === 0 || nextLeft === left && nextTop === scrollTop) return;
-    if (!read().active) {
-      // Safari can report the viewer's last scroll only once the page they opened covers the guide.
-      if (nativeScroll) { left = nextLeft; scrollTop = nextTop; engine.scroll(left, scrollTop); }
-      return;
-    }
     if (!nativeScroll) {
       // A focus or layout update can nudge the browser's scroll offset. A
       // keyboard step, including one waiting for listings, owns it until
@@ -711,6 +717,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
 
   return {
     update(props: NativeGuideProps) {
+      if (!props.active) keepScroll();
       const resizedLineup = props.channels.length !== engine.channels.length;
       if (engine.channels !== props.channels) names.stop();
       const oldChannel = engine.channel?.id;
@@ -745,6 +752,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     },
     dispose() {
       clearTimeout(pendingLeft);
+      keepScroll();
       disposed = true;
       names.dispose();
       reduceMotion.removeEventListener?.('change', motionPreferenceChanged);

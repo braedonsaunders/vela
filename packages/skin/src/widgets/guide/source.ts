@@ -48,10 +48,11 @@ export function liveSource(adapter: LiveAdapter, client: V.ClientCapabilities): 
       return answer as V.PlaybackPlan;
     },
     async stop(plan) {
-      const stop = (generations: V.Generations, idempotencyKey: string) =>
-        adapter.command(plan.sessionId, { kind: 'stop', ...generations, idempotencyKey });
+      const stop = ({ sourceGeneration, seekGeneration }: V.Generations, idempotencyKey: string) =>
+        adapter.command(plan.sessionId, { kind: 'stop', sourceGeneration, seekGeneration, idempotencyKey });
       try {
-        await stop(plan, `stop-${plan.sessionId}-${plan.sourceGeneration}-${plan.seekGeneration}`);
+        // The player can stop this session too. A server refuses one key with two bodies, so the guide has its own.
+        await stop(plan, `guide-stop-${plan.sessionId}-${plan.sourceGeneration}-${plan.seekGeneration}`);
       } catch (error) {
         if (!(error instanceof VelaError)) throw error;
         // Ended, expired or unknown: the server holds nothing for this session any more.

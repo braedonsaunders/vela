@@ -681,11 +681,12 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     waitingForHandOffDay, model.loadedRanges, onVisible, onRange, gridInstance, Surface, landing.request]);
   const favourites = shownFilter === 'favourites';
   const toggleFavourites = () => setFilter(favourites ? 'all' : 'favourites');
+  const pageTop = shellMenu?.pageOnly ? canvasSafeTop : top;
   const page = {
     flex: 1,
     minHeight: 0,
     backgroundColor: look.page,
-    paddingTop: shellMenu?.pageOnly ? canvasSafeTop : top,
+    paddingTop: pageTop,
     paddingBottom: sideways ? viewport.insets.bottom : 0,
   } as ViewStyle;
   // The glow ends 42% down the page. A layer of just that part keeps it from being worked out for every
@@ -745,7 +746,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
             right: sidebar ? 8 : cinematic && !fittedHeader && !phone && band.stacked ? (viewport.width - tileHeight * 16 / 9) / 2 : side,
             top: 0, zIndex: 2 }}>
             <GuidePreviewPicture>
-              {sharedPicture ? <PhoneGuidePreviewSlot transformed={tvHeader} height={tileHeight} radius={small ? 10 : look.radiusTile}
+              {sharedPicture ? <PhoneGuidePreviewSlot transformed={tvHeader} height={tileHeight} pageTop={pageY + pageTop} radius={small ? 10 : look.radiusTile}
                 shown={visible && !phoneFolded && !hiddenTouchPreview} holdWhileHidden={visible && hiddenTouchPreview} chrome={tileChrome}>
                 {remoteTile ? <GuideTileTargets tile={tile} channelName={tunedName} small={small || sidebar} controller={controller} onWatch={watch} focus={remoteTile} /> : null}
               </PhoneGuidePreviewSlot> : tileChrome}

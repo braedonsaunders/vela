@@ -198,8 +198,10 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
 }
 
 /** Measure after layout, including rotation. The slot never reads scroll offsets. */
-export function PhoneGuidePreviewSlot({ height, radius, shown, chrome, holdWhileHidden, transformed, children }: {
+export function PhoneGuidePreviewSlot({ height, radius, shown, chrome, holdWhileHidden, transformed, pageTop, children }: {
   height: number;
+  /** Where the page's content starts. Moving it moves the slot without a layout event of the slot's own. */
+  pageTop: number;
   radius: number;
   shown: boolean;
   holdWhileHidden?: boolean;
@@ -231,7 +233,7 @@ export function PhoneGuidePreviewSlot({ height, radius, shown, chrome, holdWhile
     measure();
     const frame = requestAnimationFrame(measure);
     return () => cancelAnimationFrame(frame);
-  }, [measure, shown, height]);
+  }, [measure, shown, height, pageTop]);
   useLayoutEffect(() => {
     if (measured) applyPreview?.({ ...measured, radius, chrome, shown, holdWhileHidden });
   }, [applyPreview, measured, radius, chrome, shown, holdWhileHidden]);
