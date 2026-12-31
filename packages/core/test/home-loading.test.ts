@@ -448,6 +448,29 @@ test('the library list never waits on probing a server for library views (a coll
   expect(box.get().libraries.value).toEqual(listed.value);
 });
 
+test('a Home that answers after an outage brings the library list back with it', async () => {
+  const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
+  let away = true, lists = 0;
+  const answer = <T>(value: T) => { if (away) throw new Error('offline'); return value; };
+  const api = {
+    libraries: async () => { lists++; return answer({ items: [{ id: 'movies', name: 'Movies', kind: 'movies', artwork: [] }], continuation: 'exhausted' }); },
+    home: async () => answer(bootstrap),
+  };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {},
+    ready: async () => ({ adapter: api, images: async () => ({ origin: 'https://fixture.test' }) }), check: () => {} };
+  const home = new Home(box, session as unknown as Session, () => 640);
+  await Promise.all([home.load(), home.libraries()]);
+  expect([box.get().home.load, box.get().libraries.load]).toEqual(['failed', 'failed']);
+  await home.load();
+  expect(lists).toBe(1);
+  away = false;
+  await home.load();
+  while (box.get().libraries.load === 'loading') await Promise.resolve();
+  expect(box.get().libraries.value?.map(library => library.id)).toEqual(['movies']);
+  await home.load();
+  expect(lists).toBe(2);
+});
+
 test("libraries listed before the server's features are known choose by class, then again by the server's word", async () => {
   const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
   const library = (id: string, media: string | undefined, kind: string, experience?: string) => ({ id, name: id, kind, ...(media ? { media } : {}), artwork: [], ...(experience ? { experience } : {}) });
