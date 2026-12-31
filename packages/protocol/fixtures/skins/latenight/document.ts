@@ -8,7 +8,7 @@ import { episodePage } from '../../../episode-page';
 // Posters and text stay crisp. Under reduced motion every flicker, roll and burst is gone.
 import type { Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const id = 'latenight', version = '1.0.44';
+const id = 'latenight', version = '1.0.45';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 
 // Fonts (licences in ./licences): VT323 for the on-screen display, Michroma for the
@@ -256,8 +256,8 @@ const heroPlay: Node = { type: 'box', press: { action: 'play', arg: '{hero.id}' 
   ] };
 const heroInfo = (primary: boolean): Node => ({ type: 'box', press: { action: 'select', arg: '{hero.kindId}' }, label: '{s:moreInfo}', testId: 'hero-more', when: [{ test: 'heroAct.playable', not: primary }],
   style: vcrButton(primary), hover: pressed, focus: { ...pressed, 'background-color': '$vcr-blue', 'border-color': '$ink', color: '$ink' },
-  // Beside Resume and Restart a phone has room for the mark alone, so all three keep one row.
-  small: primary ? { height: '50px' } : { width: '50px', height: '50px', padding: '0px', 'justify-content': 'center', 'flex-shrink': '0' }, children: [
+  // Beside Resume and Restart a phone has room for the mark alone, in Restart's size, so all three keep one row.
+  small: primary ? { height: '50px' } : { width: '44px', height: '44px', padding: '0px', 'justify-content': 'center', 'flex-shrink': '0' }, children: [
     { type: 'icon', symbol: 'info', style: { width: '17px', height: '17px' } },
     { type: 'text', text: '{s:moreInfo}', style: { ...osdText('26px', 'inherit'), 'text-shadow': 'none' }, ...(primary ? {} : { small: { display: 'none' } }) },
   ] });
