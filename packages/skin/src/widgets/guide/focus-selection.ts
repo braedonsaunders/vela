@@ -105,10 +105,12 @@ export function guideHeroSelection(rows: readonly GuideChannel[], epoch: number 
   const selectedChannel = guideRowById(rows, selected.channel);
   const channel = selectedChannel ?? (guideListedRows(rows)?.map(at => rows[at]!) ?? rows).find(row => guideClockChannel(row, epoch).nowId) ?? rows[0];
   if (!channel) return undefined;
-  if (selectedChannel && !selected.programme) return { channel, programme: undefined };
+  // The grid reports empty time with a null snapshot. A page that opened before the channel's listings came
+  // chose none either, and takes what is on once they are there.
+  if (selectedChannel && !selected.programme && selected.snapshot === null) return { channel, programme: undefined };
   const now = guideClockChannel(channel, epoch).nowId;
   const snapshot = selectedChannel ? selected.snapshot : undefined;
-  const wanted = selectedChannel ? selected.programme : now;
+  const wanted = selectedChannel && selected.programme || now;
   const programme = guideDetailsProgramme(channel, wanted, snapshot)
     ?? (snapshot === undefined ? channel.programmes.find(p => p.id === now) : undefined);
   return { channel, programme: programme && guideClockProgramme(programme, epoch) };

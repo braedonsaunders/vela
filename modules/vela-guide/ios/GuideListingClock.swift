@@ -29,8 +29,10 @@ struct GuideListingClock {
             guard let parts = rawCell["clock"] as? [String: Any],
                   let x = (rawCell["x"] as? NSNumber)?.doubleValue,
                   let width = (rawCell["width"] as? NSNumber)?.doubleValue else { return rawCell }
-            let start = (origin + x - 2) / scale
-            let end = start + (width + 4) / scale
+            // A programme's minutes come back from its pixels: without the rounding, one that begins this very
+            // minute begins a hair later, and nothing is on air until the next.
+            let start = ((origin + x - 2) / scale * 1000).rounded() / 1000
+            let end = ((origin + x + width + 2) / scale * 1000).rounded() / 1000
             let airing = start <= minute && minute < end
             let ended = end <= minute
             let replay = ended && time <= ((parts["replayUntil"] as? NSNumber)?.doubleValue ?? -.infinity)

@@ -1425,6 +1425,9 @@ export class LiveController {
   /** The channel last on show full screen: the one opened from the guide, or the one flicked to from there. */
   get watchedChannel(): string | undefined { return this.recentWatch[0]; }
 
+  /** The time the guide's clock is set to when it runs. */
+  clockNow(): number { return this.timing.now(); }
+
   openWatchGuide(): void { this.options.openGuide?.(); }
 
   pickWatchChannel(id: string, playing: string): void {

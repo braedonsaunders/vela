@@ -172,7 +172,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const listingRows = useMemo(() => tvHeader ? guideFavouriteRows(rawListingRows, favouriteChoices) : rawListingRows,
     [tvHeader, rawListingRows, favouriteChoices]);
   const liveEpoch = useGuideClockEpoch(active);
-  const epoch = liveEpoch ?? guideClockEpoch(model);
+  // The guide's clock stands while no guide is on show, and a page draws once before it runs again. What the
+  // page opens on is taken then, so it is taken at the time it is.
+  const [openedAt, setOpenedAt] = useState(() => controller.clockNow());
+  const shownEpoch = liveEpoch ?? guideClockEpoch(model);
+  const epoch = shownEpoch === undefined ? undefined : Math.max(shownEpoch, openedAt);
   const handOff = focus?.channelId ? focus : undefined;
   const handOffKey = useMemo(() => guideHandOffKey(handOff), [handOff]);
   const [selection, setSelection] = useState<{
@@ -268,8 +272,10 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     if (handOff) return false;
     returnFromPlayback.current = null;
     controller.chooseDay(0);
+    const now = controller.clockNow();
+    setOpenedAt(now);
     const channel = guideRowById(listingRows, controller.view().tunedId);
-    if (channel) setSelected({ channel: channel.id, programme: guideClockChannel(channel, epoch).nowId });
+    if (channel) setSelected({ channel: channel.id, programme: guideClockChannel(channel, now).nowId });
     setOpening(count => count + 1);
     return true;
   };
@@ -647,7 +653,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const waitingForHandOffDay = handedTime && pageDay === handOffDay &&
     (model.day !== pageDay || handOffOffset === undefined);
   const handOffMinute = handedTime && handOffOffset !== undefined ? handOff!.minute + handOffOffset : undefined;
-  const landingMinute = model.nowMinute >= 0 ? model.nowMinute : model.landing;
+  const openedMinute = model.startsAt === undefined ? -1 : Math.min(model.minutes - 1, (openedAt - model.startsAt) / 60_000);
+  const landingMinute = model.nowMinute >= 0 ? Math.max(model.nowMinute, openedMinute) : model.landing;
   const landingId = (!view.tunedId ? rememberedOpening : undefined) ||
     picked?.channel.id || view.tunedId || rows[0]?.id || '';
   const exactMinute = handOff && guideProgrammeLanding(model, handOff);

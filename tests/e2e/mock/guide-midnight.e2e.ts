@@ -119,3 +119,35 @@ for (const minute of [22 * 60 + 49, 23 * 60 + 55]) {
     }
   });
 }
+
+test('the guide opens on what is on now after its programme ended on another page', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await page.setViewportSize({ width: 1200, height: 800 });
+  const noon = await page.evaluate(() => new Date(2026, 11, 4, 12).getTime());
+  const setFixture = (epochMinute: number) => browser.evaluate(value => fetch('/__admin/faults', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ guideMidnightEpochMinute: value }),
+  }).then(response => response.ok), epochMinute);
+  // The fixture's programmes change at the minute it is given: here at noon.
+  expect(await setFixture(noon / 60_000)).toBe(true);
+  const heading = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');
+  const navigation = page.getByRole('navigation').first();
+  try {
+    await page.clock.setFixedTime(noon - 5 * 60_000);
+    await app.open('/vela/live');
+    await expect.poll(() => heading.innerText()).toBe('Late programme 1');
+    await navigation.getByRole('link', { name: 'Home', exact: true }).click();
+    await expect.poll(() => heading.count()).toBe(0);
+    await page.clock.setFixedTime(noon + 3 * 60_000);
+    await navigation.getByRole('link', { name: 'Live TV', exact: true }).click();
+    await expect.poll(() => heading.innerText()).toBe('Midnight programme 1');
+    // It stays there: neither the clock's first tick nor new listings put the ended programme back.
+    for (let i = 0; i < 4; i += 1) {
+      await page.waitForTimeout(500);
+      expect(await heading.innerText()).toBe('Midnight programme 1');
+    }
+  } finally {
+    expect(await setFixture(0)).toBe(true);
+  }
+});

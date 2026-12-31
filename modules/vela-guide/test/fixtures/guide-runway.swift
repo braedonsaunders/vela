@@ -137,6 +137,14 @@ struct GuideRunwayProbe {
         precondition((result?["elapsed"] as? NSNumber)?.doubleValue == 60)
         precondition(result?["detail"] as? String == "15 min left · Episode 1")
         precondition(result?["title"] as? String == "○ Programme")
+        // Every programme on air the minute it begins, at any scale the guide is drawn at.
+        for start in stride(from: 5.0, to: 1440, by: 5) {
+            let scale = 1328 / 187.0, origin = 33 * scale
+            var begun = data; begun["scale"] = scale; begun["clockAt"] = start * 60_000
+            let cells = [start - 5, start].map { ["x": $0 * scale + 2 - origin, "width": 5 * scale - 4, "clock": [String: Any]()] as [String: Any] }
+            let drawn = GuideListingClock(begun)!.drawing(["originX": origin, "cells": cells], touch: false)["cells"] as? [[String: Any]]
+            precondition(drawn?.map { $0["airing"] as? Bool == true } == [false, true], "nothing is on air at minute \(start)")
+        }
         precondition(clock.touchFacts(["name": "Test", "loaded": true, "listed": true, "cells": [["at": 0, "span": 30]]])["watch"] as? String == "Watch Test")
         precondition(GuideListingClock.accessibilityLabel(channel: "Test", name: "Programme", start: "6:00", end: "7:00", legacy: "") == "Test. Programme. 6:00. 7:00")
     }

@@ -56,6 +56,16 @@ test('the guide header follows the visible lineup without carrying over an exclu
     .toEqual({ channel: news, programme: undefined });
 });
 
+test('a guide opened before a channel had its listings names what is on once they come, and empty time stays empty', () => {
+  const hockey = { id: 'hockey', at: 0, span: 60 } as unknown as GuideChannel['programmes'][number];
+  const opened = { channel: 'sports', programme: '' };
+  const waiting = { id: 'sports', nowId: '', programmes: [] } as unknown as GuideChannel;
+  const listed = { id: 'sports', nowId: hockey.id, programmes: [hockey] } as unknown as GuideChannel;
+  expect(guideHeroSelection([waiting], undefined, opened)?.programme).toBeUndefined();
+  expect(guideHeroSelection([listed], undefined, opened)?.programme).toBe(hockey);
+  expect(guideHeroSelection([listed], undefined, { ...opened, snapshot: null })?.programme).toBeUndefined();
+});
+
 test('a retained guide uses the Search programme until the viewer chooses another and restores its selection on Back', () => {
   const morning = { id: 'morning', at: 0, span: 60 };
   const afternoon = { id: 'afternoon', at: 2340, span: 60 };
