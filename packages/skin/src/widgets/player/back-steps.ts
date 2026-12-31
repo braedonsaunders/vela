@@ -40,7 +40,7 @@ export interface KeyEvent { eventType: string; eventKeyAction?: number; focus?: 
 interface Press { id: number; direction: Direction; origin: string; window: boolean; long: boolean; keyed: boolean; done: boolean; claimed: boolean }
 interface Held { event: KeyEvent; swallow: boolean | null }
 
-export const UNKNOWN_ORIGINS = new Set(['', 'none', 'player-chrome', PICTURE_TEST_ID]);
+const UNKNOWN_ORIGINS = new Set(['', 'none', 'player-chrome', PICTURE_TEST_ID]);
 /** The longest a key event waits for its press to be known (the hand-off grants well within it). */
 export const HOLD_MS = 1500;
 

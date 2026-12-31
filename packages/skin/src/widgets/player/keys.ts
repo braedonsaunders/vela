@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { Platform } from 'react-native';
 import { isTvFormFactor, reportsPressFocus, type FocusMove } from '../../tv-focus';
-import { UNKNOWN_ORIGINS, backStepReadiness, playerActiveChanged, windowStepEvent } from './back-steps';
+import { backStepReadiness, playerActiveChanged, windowStepEvent } from './back-steps';
 import type { PlayerRemote } from './player-focus';
 import { holdBack, scopedOwnedFact, useScopedBackParent, useScopedHostOpen } from '../../menu-key';
 import { directionTargetEligible, isDirection } from '../../web-direction';
@@ -520,11 +520,10 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     const press = playerRemotePress(event);
     const key = event.eventType;
     if (key === 'left' || key === 'right' || key === 'up' || key === 'down' || key === 'select') {
-      if (!press) { if (!event.repeatCount && event.focus) pressedFrom.current.set(key, event.focus); }
+      if (!press) { if (!event.repeatCount && event.focus !== undefined) pressedFrom.current.set(key, event.focus); }
       else {
-        const began = pressedFrom.current.get(key);
+        const from = pressedFrom.current.get(key) ?? event.focus;
         pressedFrom.current.delete(key);
-        const from = !began || UNKNOWN_ORIGINS.has(began) && began !== PICTURE_TEST_ID ? event.focus : began;
         if (!actions.menuOpen && !actions.infoOpen && actions.tvLiveKey?.(key, from)) return;
       }
     }

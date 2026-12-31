@@ -66,6 +66,8 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
         isFocusable = isEnabled
         isSelected = next.selected
         contentDescription = next.label
+        // A remote press names the control it begins on by this tag.
+        setTag(com.facebook.react.R.id.react_test_id, next.id)
         alpha = if (next.disabled) 0.35f else 1f
         if (!next.tv && android.os.Build.VERSION.SDK_INT >= 26) tooltipText = next.label
         paintFocus()
