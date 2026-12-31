@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readableInk, guideProgrammeColours, guideTextContrast } from '../src/widgets/guide/contrast';
+import { solid } from '../src/screen/colour';
 import { resolveUi } from '../src/resolve/ui';
 import mochi from '../../protocol/fixtures/skins/mochi/document';
 
@@ -17,4 +18,9 @@ test('Mochi programme names and details read on past, current, and focused cells
   expect(palette.programmeLiveInk).not.toBe(ui.accent);
   expect(guideTextContrast(palette.previewInk, '#ffffff')).toBeLessThan(4.5);
   expect(guideTextContrast(palette.previewInk, '#3d3d3d')).toBeGreaterThanOrEqual(4.5);
+});
+
+test('a panel over the guide lets no text through', () => {
+  expect(solid('rgba(17, 20, 25, 0.8)')).toBe('rgba(17, 20, 25, 1)');
+  expect(solid('#11141980')).toBe('rgba(17, 20, 25, 1)');
 });

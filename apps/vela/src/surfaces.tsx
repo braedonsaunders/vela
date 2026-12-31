@@ -110,9 +110,10 @@ export function ReminderRouteLayer({ children }: { children: ReactNode }) {
   const app = useVela();
   const pathname = usePathname();
   const origin = useVelaState(state => state.servers.list.find(server => server.id === state.auth.serverId)?.origin);
-  const host = focused ? app.host(pathname.startsWith('/watch/') ? 'watch' : 'home', '') : null;
+  const watching = pathname.startsWith('/watch/');
+  const host = focused ? app.host(watching ? 'watch' : 'home', '') : null;
   const notice = useMemo(() => host &&
-    <HostContext.Provider value={host}><ReminderNoticeLayer origin={origin} /></HostContext.Provider>, [host, origin]);
+    <HostContext.Provider value={host}><ReminderNoticeLayer origin={origin} overPlayer={watching} /></HostContext.Provider>, [host, origin, watching]);
   return <View style={{ flex: 1 }}>
     {children}
     {useAbovePicture(notice)}

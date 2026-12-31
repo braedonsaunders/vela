@@ -4,7 +4,8 @@ import Animated, { SlideInLeft } from 'react-native-reanimated';
 import { useHost } from '../../host';
 import { holdBack } from '../../menu-key';
 import { useNativeList, type ListRow } from '../../native-list';
-import { alpha, type GuideLook } from './look';
+import { solid } from '../../screen/colour';
+import { type GuideLook } from './look';
 import { Line, Press, Progress } from './parts';
 import { GUIDE_NAME_END_PAUSE, GUIDE_NAME_MIN_TRAVEL, GUIDE_NAME_REST, GUIDE_NAME_SPEED } from './name-motion';
 import { railId } from './geometry';
@@ -23,7 +24,7 @@ export function TvLivePanel({ look, rows, title, initialFocus, selected, still, 
 }) {
   const NativeList = useNativeList();
   const width = useTvPanelWidth(inset);
-  const background = alpha(look.panel, 1);
+  const background = solid(look.panel);
   const rowHeight = useMemo(() => rows.some(row => row.detail) ? 74 : 57, [rows]);
   const palette = useMemo(() => ({
     height: rowHeight, padding: 18, radius: look.radiusControl, inset: 6,

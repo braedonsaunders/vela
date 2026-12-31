@@ -62,6 +62,7 @@ import { END_WATCH_INITIAL, endReturnTitle, upNextDue, upNextEnd, upNextEnded, u
 import { useVela, useVelaState } from '@vela/core/react';
 import { VersionsSheet } from '../title-actions';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
+import { useReminderRemote } from '../../surfaces/reminder-notice';
 import { PlayerToasts, takeToastKey } from '../../surfaces/toasts';
 import { guidedTvFocus, isTvFocus, isTvFormFactor, lastInput, modalFocus, playerFocusHost, playerHoldsPressFocus, reportsFocusMoves, reportsPressFocus, subscribeFocusMoves, systemTvFocus, type FocusMove, type FocusTargetRef } from '../../tv-focus';
 
@@ -787,10 +788,19 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   };
 
   const guidedTV = guidedTvFocus();
+  // A reminder over the picture answers the remote like the channel panels do.
+  const reminder = useReminderRemote();
+  const focusAfterReminder = useRef<() => void>(() => undefined);
+  focusAfterReminder.current = () => {
+    if (state.routeFocused === false || showUpNext || opened || info || liveRemote.panel) return;
+    if (idle.visible) focusPlayerButton(rowOrigin.current?.id ?? 'player-toggle');
+    else pictureRef.current?.requestTVFocus?.();
+  };
+  useEffect(() => reminder.held ? () => focusAfterReminder.current() : undefined, [reminder.held]);
   const backAction = watchBackAction({
     routeFocused: state.routeFocused !== false,
     upNext: showUpNext,
-    menuOpen: opened !== null || !!liveRemote.panel,
+    menuOpen: opened !== null || !!liveRemote.panel || reminder.held,
     info,
     failed: !!failed,
     disc: !!state.disc,
@@ -847,8 +857,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     statsShown, rowControls: rowControls.current, unpinStats: () => leaveStats.current(),
     hideControls: hideToPicture,
     liveKey: live.live || live.archive ? live.key : undefined,
-    livePanelOpen: !!liveRemote.panel,
-    closeLivePanel: () => liveRemote.side('back'),
+    livePanelOpen: !!liveRemote.panel || reminder.held,
+    closeLivePanel: () => { if (reminder.held) reminder.leave.current?.(); else liveRemote.side('back'); },
     tvLiveKey: (key, origin) => liveRemote.key(key, origin ?? (pictureFocused.current ? PICTURE_TEST_ID
       : remoteTimeline.current?.focused ? SCRUBBER_TEST_ID : rowOrigin.current?.id),
     idle.visible && !channelFlip.active, rowControls.current, () => {
@@ -1260,7 +1270,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   useEffect(() => { if (!kept) runHandOff({ type: 'keptGone', pending: remote.requests.pending() }); }, [kept]);
   // Anything that takes the player elsewhere ends a hand-off to the picture without hiding the controls.
   const elsewhere = playerElsewhere({
-    upNext: showUpNext, failed: !!failed, info, menuOpen: opened !== null, routeFocused: state.routeFocused !== false, ended: view.state === 'ended',
+    upNext: showUpNext, failed: !!failed, info, menuOpen: opened !== null || reminder.held, routeFocused: state.routeFocused !== false, ended: view.state === 'ended',
   });
   elsewhereRef.current = elsewhere;
   useEffect(() => {

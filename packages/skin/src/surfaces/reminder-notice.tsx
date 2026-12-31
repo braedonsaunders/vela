@@ -1,10 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Image } from 'expo-image';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { msg, reminderNow, VelaError, type ReminderNotice } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
-import { FocusGroup } from '../blocks/sound/controls';
+import { FocusBoundary } from '../focus-boundary';
 import { useHost } from '../host';
+import { holdBack } from '../menu-key';
 import { Glyph, Press } from '../widgets/guide/parts';
 import { usePlayerLook, type PlayerLook } from '../widgets/player/look';
 import { ReminderWarning, reminderKey } from './reminder-warning';
@@ -24,6 +25,19 @@ interface Notice {
 }
 
 const ReminderContext = createContext<Notice | null>(null);
+
+interface ReminderRemote {
+  /** A button of the notice has the TV focus, so the remote answers it and not the page under it. */
+  held: boolean;
+  hold(held: boolean): void;
+  /** Back while the notice has the remote. */
+  leave: { current?: () => void };
+}
+
+const NO_REMOTE: ReminderRemote = { held: false, hold: () => undefined, leave: {} };
+/** Apart from the notice itself, whose countdown redraws several times a second. */
+const ReminderRemoteContext = createContext(NO_REMOTE);
+export const useReminderRemote = () => useContext(ReminderRemoteContext);
 
 function refusal(error: unknown): string {
   const details = error instanceof VelaError ? error.detail.details : undefined;
@@ -110,19 +124,56 @@ export function ReminderNoticeProvider({ children, watch }: {
     show, hide, answer: (action: Answer) => { void act(item, action); },
     clear: () => setFailure(undefined),
   } : null;
-  return <ReminderContext.Provider value={notice}>{children}</ReminderContext.Provider>;
+  const [held, hold] = useState(false);
+  const leave = useRef<(() => void) | undefined>(undefined);
+  const remote = useMemo(() => ({ held, hold, leave }), [held]);
+  return <ReminderRemoteContext.Provider value={remote}>
+    <ReminderContext.Provider value={notice}>{children}</ReminderContext.Provider>
+  </ReminderRemoteContext.Provider>;
 }
 
 /** Draw inside the focused route's window, including full-screen native playback. */
-export function ReminderNoticeLayer({ origin }: { origin?: string }) {
+export function ReminderNoticeLayer({ origin, overPlayer = false }: { origin?: string; overPlayer?: boolean }) {
   const value = useContext(ReminderContext);
-  return value ? <ReminderCard key={reminderKey(value.item)} {...value} origin={origin} /> : null;
+  return value ? <ReminderCard key={reminderKey(value.item)} {...value} origin={origin} overPlayer={overPlayer} /> : null;
 }
 
-function ReminderCard({ item, seconds, automatic, ready, busy, error, show, hide, answer, clear, origin }: Notice & { origin?: string }) {
+function ReminderCard({ item, seconds, automatic, ready, busy, error, show, hide, answer, clear, origin, overPlayer }: Notice & { origin?: string; overPlayer: boolean }) {
   const look = usePlayerLook();
   const { viewport } = useHost();
   useLayoutEffect(() => hide, [hide]);
+  const { held, hold, leave } = useReminderRemote();
+  // A switch that is still minutes away only informs. Its countdown takes the remote, so it can be cancelled.
+  const takesFocus = !!error || !automatic || seconds <= 30;
+  const dismiss = error ? clear : () => { if (ready && !busy) answer('dismiss'); };
+  leave.current = dismiss;
+  // Focus leaves one button before it reaches the other; only a lasting loss gives the remote back.
+  const letGo = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useLayoutEffect(() => () => { clearTimeout(letGo.current); hold(false); leave.current = undefined; }, [hold, leave]);
+  const onHold = look.tenFoot ? (focused: boolean) => {
+    clearTimeout(letGo.current);
+    if (focused) hold(true);
+    else letGo.current = setTimeout(() => hold(false), 80);
+  } : undefined;
+  // A browser has no preferred focus of its own: a web TV's remote is sent to the first button.
+  const card = useRef<ComponentRef<typeof View>>(null);
+  const webFocus = Platform.OS === 'web' && look.tenFoot && takesFocus && (!!error || ready && !busy);
+  useEffect(() => {
+    if (webFocus) (card.current as unknown as HTMLElement | null)?.querySelector<HTMLElement>('[role="button"], button')?.focus();
+  }, [webFocus, error]);
+  useLayoutEffect(() => {
+    if (!held || Platform.OS !== 'web') return;
+    const back = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.repeat) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      leave.current?.();
+    };
+    window.addEventListener('keydown', back, true);
+    return () => window.removeEventListener('keydown', back, true);
+  }, [held, leave]);
+  // The player hands its Back over itself (chrome.tsx).
+  useLayoutEffect(() => held && !overPlayer ? holdBack(() => { leave.current?.(); return true; }) : undefined, [held, overPlayer, leave]);
   const size = look.size;
   const gutter = look.gutter;
   const channel = [item.channelNumber, item.channelName].filter(Boolean).join(' · ');
@@ -133,7 +184,7 @@ function ReminderCard({ item, seconds, automatic, ready, busy, error, show, hide
   const logo = safeLogo(item.channelLogo, origin);
   return (
     <View pointerEvents="box-none" style={styles.layer}>
-      <View testID="live-reminder-notice" onLayout={show}
+      <View ref={card} testID="live-reminder-notice" onLayout={show}
         style={{ position: 'absolute', top: viewport.insets.top + gutter, right: Math.max(gutter, (viewport.width < width + 3 * gutter ? (viewport.width - width) / 2 : viewport.insets.right)),
           width, padding: size(14), gap: size(13), borderRadius: look.radiusPanel, backgroundColor: look.raised,
           borderColor: look.glassEdge, borderWidth: 1, boxShadow: `0px 8px 24px ${look.shadow}` }}>
@@ -146,14 +197,15 @@ function ReminderCard({ item, seconds, automatic, ready, busy, error, show, hide
           </View>
         </View>
         {error ? <Text style={look.text(14)}>{error}</Text> : null}
-        <FocusGroup style={styles.actions}>
-          {error ? <NoticeButton look={look} label={msg('liveReminder.keepWatching')} action={clear} enabled preferred /> : <>
+        <FocusBoundary active trap={held && overPlayer} style={styles.actions}
+          {...(Platform.OS === 'web' && held && overPlayer ? { dataSet: { velaDirectionScope: '' } } : {})}>
+          {error ? <NoticeButton look={look} label={msg('liveReminder.keepWatching')} action={clear} enabled preferred takesFocus onHold={onHold} /> : <>
             <NoticeButton look={look} label={msg(automatic ? 'liveReminder.cancel' : 'liveReminder.watch')}
-              action={() => answer(automatic ? 'dismiss' : 'watch')} enabled={ready && !busy} preferred />
+              action={() => answer(automatic ? 'dismiss' : 'watch')} enabled={ready && !busy} preferred takesFocus={takesFocus} onHold={onHold} />
             <NoticeButton look={look} label={msg(automatic ? 'liveReminder.watch' : 'liveReminder.dismiss')}
-              action={() => answer(automatic ? 'watch' : 'dismiss')} enabled={ready && !busy} />
+              action={() => answer(automatic ? 'watch' : 'dismiss')} enabled={ready && !busy} onHold={onHold} />
           </>}
-        </FocusGroup>
+        </FocusBoundary>
       </View>
     </View>
   );
@@ -167,12 +219,13 @@ function safeLogo(path: string | undefined, origin: string | undefined): string 
   } catch {}
 }
 
-function NoticeButton({ look, label, action, enabled, preferred = false }: {
-  look: PlayerLook; label: string; action(): void; enabled: boolean; preferred?: boolean;
+function NoticeButton({ look, label, action, enabled, preferred = false, takesFocus = false, onHold }: {
+  look: PlayerLook; label: string; action(): void; enabled: boolean; preferred?: boolean; takesFocus?: boolean; onHold?(held: boolean): void;
 }) {
   return (
     <Press containedFocus label={label} onPress={enabled ? action : undefined} focusable={enabled} disabled={!enabled}
-      hasTVPreferredFocus={enabled && preferred && look.tv}
+      hasTVPreferredFocus={enabled && takesFocus && look.tv}
+      onFocus={() => onHold?.(true)} onBlur={() => onHold?.(false)}
       style={({ focused, hovered }) => ({
         flex: 1, minHeight: look.size(40), justifyContent: 'center', alignItems: 'center', borderRadius: look.radiusControl,
         backgroundColor: preferred ? look.ink : look.controlHover, paddingHorizontal: look.size(10),

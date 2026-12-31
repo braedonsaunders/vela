@@ -72,6 +72,12 @@ export function withAlpha(colour: string, amount: number): string {
   return c ? rgbaText({ ...c, a: c.a * Math.min(1, Math.max(0, amount)) }) : colour;
 }
 
+/** The colour with nothing showing through, for a panel that covers other text. */
+export function solid(colour: string): string {
+  const c = parseColour(colour);
+  return c ? rgbaText({ ...c, a: 1 }) : colour;
+}
+
 /** Part way (0..1) from one colour to another (Sports' mix()). */
 export function towards(from: string, to: string, amount: number): string {
   const a = parseColour(from), b = parseColour(to);

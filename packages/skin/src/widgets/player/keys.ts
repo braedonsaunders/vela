@@ -61,6 +61,7 @@ export interface Shortcuts {
   liveKey?(key: string): boolean;
   /** The current watch is a live channel with channel tuning available. */
   liveCanZap?: boolean;
+  /** A channel panel or a notice over the picture has the remote. */
   livePanelOpen?: boolean;
   closeLivePanel?(): void;
   tvLiveKey?(key: 'up' | 'down' | 'left' | 'right' | 'select', focus?: string): boolean;
@@ -510,7 +511,8 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       }
       return;
     }
-    if (actions.livePanelOpen) return;
+    // Play/Pause has no meaning in a panel or a notice, so it stays the player's.
+    if (actions.livePanelOpen && event.eventType !== 'playPause') return;
     const press = playerRemotePress(event);
     const key = event.eventType;
     if (press && !actions.menuOpen && !actions.infoOpen &&
