@@ -146,7 +146,7 @@ const libraryViewsContent: Node = {
 /** The views beside browsing (recommended, collections, people, genres), and a live tab that
  * could not be read: each failing view shows one Try again, its own. */
 export const libraryAlternative: Node = {
-  type: 'box', when: [ready], style: { display: 'flex', 'flex-direction': 'column' },
+  type: 'box', when: [ready], style: { position: 'relative', display: 'flex', 'flex-direction': 'column' },
   children: [
     libraryViewsContent,
     { ...failure('{t:library.couldNotOpen}'), when: [is('library.view', 'live'), is('library.viewLoad', 'failed')], style: { display: 'flex', 'flex-direction': 'column', gap: '4px', 'padding-top': '24px', 'padding-bottom': '60px' } },

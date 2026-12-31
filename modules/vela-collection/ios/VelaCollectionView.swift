@@ -179,13 +179,18 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     override func mountChildComponentView(_ childComponentView: UIView, index: Int) {
         guard index == 0 else { return }
         header?.removeFromSuperview()
+        header?.layer.zPosition = 0
         header = childComponentView
+        // Drawn under the cards: a page's art reaches below its header, and lay over the first row.
+        // Touches still find its controls first, by the order of the views.
+        childComponentView.layer.zPosition = -1
         scroller.addSubview(childComponentView)
         setNeedsLayout()
     }
 
     override func unmountChildComponentView(_ childComponentView: UIView, index: Int) {
         if header === childComponentView { header = nil; setNeedsLayout() }
+        childComponentView.layer.zPosition = 0
         childComponentView.removeFromSuperview()
     }
 
