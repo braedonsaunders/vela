@@ -337,7 +337,11 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   private val layoutChildren = Runnable {
-    if (width > 0 && height > 0 && pull.isLayoutRequested) onLayout(false, 0, 0, width, height)
+    if (width <= 0 || height <= 0) return@Runnable
+    // React Native only lays this view out when its frame changes, and a child does not ask a parent that already
+    // waits for a layout. Take that mark away, or the next request (a shelf with a new adapter) never arrives here.
+    if (isLayoutRequested) layout(left, top, right, bottom)
+    if (pull.isLayoutRequested) onLayout(false, 0, 0, width, height)
   }
 
   private fun positionHeader() {
@@ -1246,9 +1250,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     viewTreeObserver.addOnGlobalFocusChangeListener(focusChange)
-    // Titles that changed while a page covered this one asked for a layout nobody ran, and a list that waits for
-    // a layout never asks again: a shelf with a new adapter then stayed empty.
-    if (pull.isLayoutRequested) post(layoutChildren)
+    // Titles that changed while a page covered this one asked for a layout nobody ran.
+    post(layoutChildren)
     scheduleVisible()
   }
 
