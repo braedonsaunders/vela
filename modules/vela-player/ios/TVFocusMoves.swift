@@ -41,13 +41,13 @@ enum TVFocusLoan {
     private static var borrowed = false
     private static var observer: NSObjectProtocol?
 
-    /// Remember what has focus outside the view with this identifier, until `giveBack`. Empty: forget it.
-    static func borrow(_ notice: String) {
+    /// Remember what has focus apart from controls whose identifier begins so, until `giveBack`. Empty: forget it.
+    static func borrow(_ ids: String) {
         end()
-        guard !notice.isEmpty else { return }
+        guard !ids.isEmpty else { return }
         for scene in UIApplication.shared.connectedScenes {
             guard let window = (scene as? UIWindowScene)?.keyWindow else { continue }
-            remember(UIFocusSystem.focusSystem(for: window)?.focusedItem as? UIView, notice)
+            remember(UIFocusSystem.focusSystem(for: window)?.focusedItem as? UIView, ids)
         }
         observer = NotificationCenter.default.addObserver(forName: UIFocusSystem.didUpdateNotification, object: nil, queue: .main) { note in
             MainActor.assumeIsolated {
@@ -55,7 +55,7 @@ enum TVFocusLoan {
                       let next = context.nextFocusedView else { return }
                 // Its buttons stop taking focus once pressed, which moves it somewhere: that is not the viewer's choice.
                 guard !borrowed || !context.focusHeading.isEmpty else { return }
-                remember(next, notice)
+                remember(next, ids)
             }
         }
     }
@@ -79,15 +79,10 @@ enum TVFocusLoan {
         borrowed = false
     }
 
-    private static func remember(_ view: UIView?, _ notice: String) {
+    private static func remember(_ view: UIView?, _ ids: String) {
         guard let view else { return }
-        var ancestor: UIView? = view
-        while let current = ancestor {
-            if current.accessibilityIdentifier == notice { borrowed = true; return }
-            ancestor = current.superview
-        }
-        borrowed = false
-        held = view
+        borrowed = view.accessibilityIdentifier?.hasPrefix(ids) == true
+        if !borrowed { held = view }
     }
 
     private static func request(_ target: UIView) {

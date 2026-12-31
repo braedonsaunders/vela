@@ -29,7 +29,8 @@ interface Notice {
 const ReminderContext = createContext<Notice | null>(null);
 
 const ANSWER_ID = 'live-reminder-answer';
-const NOTICE_ID = 'live-reminder-notice';
+/** How the ids of the notice's buttons begin. */
+const BUTTONS = 'live-reminder-';
 
 interface ReminderRemote {
   /** The notice over the player asks for the remote; the player steps aside when no menu of its own is open. */
@@ -168,7 +169,7 @@ function ReminderCard({ item, seconds, automatic, ready, busy, error, show, hide
   useLayoutEffect(() => () => { clearTimeout(letGo.current); note({ wants: false, bottom: 0 }); leave.current = undefined; }, [note, leave]);
   // Its buttons leave the screen after this, and the focus with them. The player hands its own over.
   useLayoutEffect(() => {
-    if (!overPlayer) borrowFocus(NOTICE_ID);
+    if (!overPlayer) borrowFocus(BUTTONS);
     return () => { setTimeout(reviveFocus, 50); };
   }, [overPlayer]);
   const onHold = look.tenFoot ? (focused: boolean) => {
@@ -204,7 +205,7 @@ function ReminderCard({ item, seconds, automatic, ready, busy, error, show, hide
   const logo = safeLogo(item.channelLogo, origin);
   return (
     <View pointerEvents="box-none" style={styles.layer}>
-      <View testID={NOTICE_ID}
+      <View testID="live-reminder-notice"
         onLayout={({ nativeEvent: { layout } }) => { show(); note({ bottom: layout.y + layout.height }); }}
         style={{ position: 'absolute', top: viewport.insets.top + gutter, right: Math.max(gutter, (viewport.width < width + 3 * gutter ? (viewport.width - width) / 2 : viewport.insets.right)),
           width, padding: size(14), gap: size(13), borderRadius: look.radiusPanel, backgroundColor: look.raised,
@@ -244,7 +245,7 @@ function NoticeButton({ look, label, action, enabled, preferred = false, takesFo
   look: PlayerLook; label: string; action(): void; enabled: boolean; preferred?: boolean; takesFocus?: boolean; onHold?(held: boolean): void;
 }) {
   return (
-    <Press containedFocus focusID={preferred ? ANSWER_ID : undefined} label={label} onPress={enabled ? action : undefined} focusable={enabled} disabled={!enabled}
+    <Press containedFocus focusID={preferred ? ANSWER_ID : undefined} testID={preferred ? ANSWER_ID : `${BUTTONS}other`} label={label} onPress={enabled ? action : undefined} focusable={enabled} disabled={!enabled}
       hasTVPreferredFocus={enabled && takesFocus && look.tv}
       onFocus={() => onHold?.(true)} onBlur={() => onHold?.(false)}
       style={({ focused, hovered }) => ({

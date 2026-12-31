@@ -78,9 +78,9 @@ export interface TvHostFacts {
   /** Give focus back to the route on show if nothing has it, as the next press would; or, after
    * `borrowFocus`, to the control that had it. */
   reviveFocus?(): void;
-  /** The view with this id is about to take focus from the page. For a host whose focus engine does not
+  /** Controls whose id begins so are about to take focus from the page. For a host whose focus engine does not
    * find the way back by itself. */
-  borrowFocus?(id: string): void;
+  borrowFocus?(ids: string): void;
   /** Detach distant scroll children while keeping the requested focus neighbours available. */
   focusAwareClipping?: FocusAwareClipping;
   /** Scroll commands in this host must run on the UI thread after native layout. */
@@ -137,8 +137,8 @@ export function reviveFocus(): void {
 }
 
 /** A notice over the page takes the remote for a moment; reviveFocus() gives it back. */
-export function borrowFocus(id: string): void {
-  if (isTvFocus()) facts.borrowFocus?.(id);
+export function borrowFocus(ids: string): void {
+  if (isTvFocus()) facts.borrowFocus?.(ids);
 }
 
 export function focusAwareClipping() {
