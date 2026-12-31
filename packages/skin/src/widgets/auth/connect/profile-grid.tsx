@@ -123,11 +123,11 @@ function ProfileCard({ profile, size, width, disabled, current, preferred, tv, s
       </View> : null}
     </View>
     <View style={{ alignItems: 'center', gap: 4, width: '100%' }}>
-      <ProfileName name={profile.name} size={Math.round((tv ? 20 : 14) * scale)} />
-      {profile.caption ? <Words rows={{ 'font-size': `${Math.round(12 * scale)}px`, color: '$ui.inkSecondary' }}
+      <ProfileName name={profile.name} size={Math.round((tv ? 24 : 14) * scale)} />
+      {profile.caption ? <Words rows={{ 'font-size': `${Math.round((tv ? 18 : 12) * scale)}px`, color: '$ui.inkSecondary' }}
         style={{ textAlign: 'center' }}>{profile.caption}</Words> : null}
       {!simple && markers.length > 0 ? <View style={!tv && look.box({ padding: '2px 7px', 'border-radius': '999px', 'background-color': '$ui.control' })}>
-        <Words rows={{ 'font-size': `${Math.round((tv ? 14 : 10) * scale)}px`, 'font-weight': '650', color: '$ui.inkSecondary' }}
+        <Words rows={{ 'font-size': `${Math.round((tv ? 18 : 10) * scale)}px`, 'font-weight': '650', color: '$ui.inkSecondary' }}
           style={{ textAlign: 'center' }}>{tv ? markers.join(' · ') : markers.join(' · ').toUpperCase()}</Words>
       </View> : null}
     </View>
