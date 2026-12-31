@@ -131,6 +131,7 @@ internal class Media3Engine(
     if (tunnels) TunneledDecoders.warmLiveCodecs()
   }
   private var loadCanTunnel = false
+  private val holdsTunnel: Boolean get() = !released && selector.parameters.tunnelingEnabled && player.playbackState != Player.STATE_IDLE
   private var pendingTunnelCheck: Any? = null
   override val preparingSource: Boolean get() = pendingTunnelCheck != null
   private val tunneledStore = if (tunnels) TunneledAttemptStore(context) else null
@@ -766,15 +767,21 @@ internal class Media3Engine(
   private fun prepareLoad(item: MediaItem, startMs: Long, plan: PlaybackPlan?) {
     pendingTunnelCheck = null
     val required = if (tunnels) TunneledVideo.requiredMimes(plan) else null
+    // A TV shows one tunneled picture. While another player still holds it (the guide keeps the last
+    // channel standing under the next), a second one loses its picture when the first is released.
+    fun tunnelFree() = tunnelOwner.let { it == null || it === this || !it.holdsTunnel }
 
     fun applyDecision(unsupported: Set<String>) {
-      loadCanTunnel = required != null && unsupported.isEmpty()
+      val free = tunnelFree()
+      loadCanTunnel = required != null && unsupported.isEmpty() && free
+      if (loadCanTunnel) tunnelOwner = this
       val speed = player.playbackParameters.speed
       val reason = when {
         !tunnels -> "ineligible-player"
         plan?.audioOnly == true -> "audio-only"
         required == null -> "unknown-video-codecs"
         unsupported.isNotEmpty() -> "no-tunneled-hardware-decoder:${unsupported.joinToString(",")}"
+        !free -> "tunnel-in-use"
         !tunneledPlayback.enabled(true, 1f) -> "renderer-rejected"
         speed != 1f -> "non-unit-speed"
         else -> "all-codecs-supported"
@@ -808,7 +815,7 @@ internal class Media3Engine(
     }
 
     val unsupported = TunneledVideo.unsupported(required.orEmpty()) { TunneledDecoders.support[it] == true }
-    val enabled = required != null && unsupported.isEmpty() &&
+    val enabled = required != null && unsupported.isEmpty() && tunnelFree() &&
       tunneledPlayback.enabled(true, player.playbackParameters.speed)
     // Stop the outgoing item before changing its selector parameters.
     if (enabled != selector.parameters.tunnelingEnabled) player.stop()
@@ -1250,6 +1257,7 @@ internal class Media3Engine(
     windowed.release()
     startupSelector?.finish()
     player.release()
+    if (tunnelOwner === this) tunnelOwner = null
     allocator.trim()
     fontLoader?.shutdownNow()
     ass?.release()
@@ -1273,6 +1281,9 @@ internal class Media3Engine(
 }
 
 private const val RELEASE_AFTER_STOP_MS = 1_000L
+
+/** The player that last took the TV's tunneled video path. Main thread only. */
+private var tunnelOwner: Media3Engine? = null
 
 /** The codec list is process-wide. Only the worker fills missing entries, including negative results. */
 private object TunneledDecoders {
