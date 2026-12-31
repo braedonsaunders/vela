@@ -107,7 +107,8 @@ export function secondaryPlayAction(root: RNode | undefined): Box | undefined {
 
 const drawn = (node: RNode): boolean => node.kind !== 'box' || node.children.some(drawn);
 
-/** `compact` draws the restart mark alone in a 44px circle, for a row with no room for words. */
+/** `compact` draws the restart mark alone in a 44px circle, for a row with no room for words, or in a
+ * square where the skin's own buttons are square. */
 export function restartAction(primary: Box, secondary: Box | undefined, arg: string, label: string, compact = false, heroTemplate?: Box): Box {
   // Authored hero controls choose their own compact layout. Playback and the
   // accessible name always come from the same host decision as the default.
@@ -129,12 +130,14 @@ export function restartAction(primary: Box, secondary: Box | undefined, arg: str
     const children = node.children.flatMap(content);
     return children.some(drawn) ? [{ ...node, when: [], children }] : [];
   };
+  // Restart stands beside the primary action, so it has that button's corners.
+  const radius = primary.base.style['border-radius'] ?? template.base.style['border-radius'] ?? '9999px';
   const restart: Box = { ...template, id: undefined, testId: undefined, motion: undefined, stagger: undefined,
     when: [], disabled: undefined, states: [], label, press: { action: 'play', arg },
-    base: { ...template.base, style: { ...template.base.style, 'border-radius': '9999px', 'justify-content': 'center' } },
+    base: { ...template.base, style: { ...template.base.style, 'border-radius': radius, 'justify-content': 'center' } },
     children: template.children.flatMap(content) };
   if (!compact) return restart;
   const mark: RNode = { kind: 'icon', symbol: 'restart', when: [], states: [], group: false, order: 0, base: { style: { width: '18px', height: '18px' } } };
   return { ...restart, children: [mark], base: { ...restart.base, style: { ...restart.base.style,
-    ...actionCircleRows(phone.button), display: 'flex', 'align-items': 'center', 'justify-content': 'center' } } };
+    ...actionCircleRows(phone.button), ...(parseFloat(String(radius)) < 22 && { 'border-radius': radius }), display: 'flex', 'align-items': 'center', 'justify-content': 'center' } } };
 }
