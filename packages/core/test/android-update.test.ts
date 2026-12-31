@@ -4,7 +4,7 @@ import {
   showUpdateNotice, UpdateError, updateCheckDue, updateCheckInterval, verifyUpdateBytes, verifyUpdatePackage,
   type AndroidInstall, type AndroidManifest,
 } from '../src/android-update';
-import { AndroidUpdater, androidInstallReturnTimeout, type AndroidUpdateHost } from '../src/android-update-controller';
+import { AndroidUpdater, aboutCheckInterval, androidInstallReturnTimeout, type AndroidUpdateHost } from '../src/android-update-controller';
 
 const now = Date.parse('2026-12-28T12:00:00.000Z');
 const version = '0.3.31';
@@ -494,6 +494,89 @@ test('Android updater verifies a complete cached APK only on opening About or pr
     expect(phases).not.toContain('downloading');
     expect(updater.snapshot().phase).toBe('ready');
   }
+});
+
+test('Opening About asks for an update at once, though today\'s check is done', async () => {
+  let time = now;
+  let checks = 0;
+  const { updater, prefs, signed } = fixture({
+    manifest: async () => { checks++; return signed; },
+  }, installed, () => time);
+  prefs.set('android-update.checked', String(now - aboutCheckInterval));
+  updater.foreground(true);
+  await settle();
+  expect(checks).toBe(0);
+  const phases: string[] = [];
+  updater.subscribe(() => phases.push(updater.snapshot().phase));
+  updater.setAboutOpen(true);
+  await settle();
+  expect(phases).toEqual(['checking', 'available']);
+  expect(checks).toBe(1);
+
+  // Opened again soon after: no second question. Later: asked again.
+  updater.setAboutOpen(false);
+  time += aboutCheckInterval - 1;
+  updater.setAboutOpen(true);
+  await settle();
+  expect(checks).toBe(1);
+  updater.setAboutOpen(false);
+  time += 1;
+  updater.setAboutOpen(true);
+  await settle();
+  expect(checks).toBe(2);
+});
+
+test('Opening About without a network shows no error and does not ask again on each opening', async () => {
+  let checks = 0;
+  let online = false;
+  let time = now;
+  const { updater, prefs, signed } = fixture({
+    manifest: async () => { checks++; if (!online) throw new Error('offline'); return signed; },
+  }, installed, () => time);
+  prefs.set('android-update.checked', String(now - aboutCheckInterval));
+  updater.foreground(true);
+  await settle();
+  for (let open = 0; open < 3; open++) {
+    updater.setAboutOpen(true);
+    await settle();
+    expect(updater.snapshot()).toEqual({ phase: 'idle' });
+    updater.setAboutOpen(false);
+  }
+  expect(checks).toBe(1);
+  // The daily check does not wait longer because About found no network.
+  expect(prefs.get('android-update.retry-after') ?? '').toBe('');
+  // The button still says what went wrong.
+  updater.setAboutOpen(true);
+  await updater.check();
+  expect(updater.snapshot()).toMatchObject({ phase: 'failed', retry: 'check' });
+  updater.setAboutOpen(false);
+  online = true;
+  time += aboutCheckInterval;
+  updater.setAboutOpen(true);
+  await settle();
+  expect(updater.snapshot().phase).toBe('available');
+});
+
+test('Opening About does not disturb an update that is already on its way', async () => {
+  let checks = 0;
+  let complete!: (value: typeof release.tv) => void;
+  const transfer = new Promise<typeof release.tv>(resolve => { complete = resolve; });
+  const { updater, prefs, signed } = fixture({
+    manifest: async () => { checks++; return signed; },
+    cachedManifest: async () => signed,
+    download: () => transfer,
+  });
+  prefs.set('android-update.checked', String(now - aboutCheckInterval));
+  updater.foreground(true);
+  await settle();
+  updater.act();
+  updater.setAboutOpen(true);
+  await settle();
+  expect(updater.snapshot().phase).toBe('downloading');
+  complete(release.tv);
+  await settle();
+  expect(updater.snapshot().phase).toBe('ready');
+  expect(checks).toBe(0);
 });
 
 test('Android updater restores permission intent after restart without reading the APK on launch', async () => {
