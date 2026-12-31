@@ -708,6 +708,7 @@ test.each([1_500, 10_000, 20_000])('settled touch fills nearby rows at the new t
   const close = controller.open('guide');
   try {
     await time.advance(200);
+    await waitForGuidePublication(time, () => controller.view().guide?.channels.length === count);
     const rows = guideClockRows(controller.view().guide!);
     expect(rows).toHaveLength(count);
     controller.setGuideRange(540, 660);
@@ -721,7 +722,7 @@ test.each([1_500, 10_000, 20_000])('settled touch fills nearby rows at the new t
     maxChannels = 128;
     expect(controller.setSettledTouchGuideViewport(rows, 0, 6)).toBe(true);
     await time.advance(400);
-    expect(reads.some(read => read.from <= visibleStart && read.to > visibleStart && read.ids.includes('row-40'))).toBe(true);
+    await waitForGuidePublication(time, () => reads.some(read => read.from <= visibleStart && read.to > visibleStart && read.ids.includes('row-40')));
     expect(reads.some(read => read.ids.includes('row-79'))).toBe(false);
   } finally { close(); controller.dispose(); }
 });
