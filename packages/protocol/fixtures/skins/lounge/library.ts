@@ -53,6 +53,8 @@ export const library: Node = {
             'background-image': 'linear-gradient(90deg, rgba(5, 6, 9, 0.9) 0%, rgba(5, 6, 9, 0.3) 70%)',
           },
         },
+        // A TV draws no masks: the art ends under the page's own colour instead.
+        { type: 'box', when: [{ test: 'env.tv' }], style: { position: 'absolute', inset: '0px', 'background-image': 'linear-gradient(0deg, $ground 0%, rgba(5, 6, 10, 0) 70%)' } },
       ],
     },
     {

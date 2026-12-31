@@ -251,23 +251,22 @@ const makeLibrary = (header: boolean): Node => ({
         'overflow-y': 'hidden',
         'pointer-events': 'none',
         'mask-image': 'linear-gradient(180deg, black 0%, transparent 100%)',
-        opacity: '0.22',
       },
       small: { height: '260px' },
       children: [
         {
-          type: 'image',
-          src: '{library.backdrop}',
-          alt: '',
-          fade: true,
-          style: {
-            position: 'absolute',
-            inset: '0px',
-            width: '100%',
-            height: '100%',
-            'object-fit': 'cover',
-          },
+          type: 'box',
+          style: { position: 'absolute', inset: '0px', opacity: '0.22' },
+          children: [{
+            type: 'image',
+            src: '{library.backdrop}',
+            alt: '',
+            fade: true,
+            style: { position: 'absolute', inset: '0px', width: '100%', height: '100%', 'object-fit': 'cover' },
+          }],
         },
+        // A TV draws no masks: the art ends under the page's own colour instead.
+        { type: 'box', when: [{ test: 'env.tv' }], style: { position: 'absolute', inset: '0px', 'background-image': `linear-gradient(0deg, $ui.page 0%, ${veil(0)} 100%)` } },
       ],
     },
     // The toolbar is a direct child of the route root, where native draws sticky.
