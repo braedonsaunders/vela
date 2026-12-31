@@ -77,6 +77,41 @@ test('a temporarily refused Versions read recovers without reopening the title',
   expect(calls).toBe(2);
 });
 
+test('versions found while the page is open are read, and only from a server that finds them later', async () => {
+  const clock = manualSleep();
+  const version = (id: string) => ({ id });
+  const found = [[], [version('a')], [version('a'), version('b')]];
+  let calls = 0;
+  const adapter = {
+    findsVersionsLater: true as boolean | undefined,
+    describe: async () => ({ features: { versions: { available: true } } }),
+    titleVersions: async () => ({ titleId: 'film', selectedVersionId: null, versions: found[calls++]! }),
+    clearVersionChoice() {},
+    switchVersion() {},
+  };
+  const session = { epoch: 0, onReset() {}, async ready() { return { adapter }; } };
+  const catalogue = new Catalogue(new StateBox({} as VelaState), session as unknown as Session,
+    () => 640, { sleep: clock.sleep });
+  const later = catalogue.laterTitleVersions('film');
+  for (let read = 0; read < found.length; read++) {
+    await settle();
+    expect(calls).toBe(read);
+    clock.waits[read]!.resolve();
+  }
+  expect((await later)?.versions.map(item => item.id)).toEqual(['a', 'b']);
+
+  const page = new AbortController();
+  const closed = catalogue.laterTitleVersions('film', page.signal);
+  await settle();
+  page.abort();
+  expect(await closed).toBeNull();
+  expect(calls).toBe(3);
+
+  adapter.findsVersionsLater = undefined;
+  expect(await catalogue.laterTitleVersions('film')).toBeNull();
+  expect(clock.waits).toHaveLength(4);
+});
+
 test('the last refusal, or a permanent one, reaches the reader as it was', async () => {
   const clock = manualSleep();
   let calls = 0;

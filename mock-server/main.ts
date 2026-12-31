@@ -1635,7 +1635,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   if (versionsMatch) {
     if (capabilities.features.versions?.available !== true) fail('policy', 'feature_unavailable', 'Versions are unavailable');
     const result = versionsFor(versionsMatch[1], g.id);
-    if (method === 'GET' && !versionsMatch[2]) return json(result);
+    if (method === 'GET' && !versionsMatch[2]) {
+      if (faults.versionReadsBeforeFound > 0) { faults.versionReadsBeforeFound--; return json({ ...result, versions: result.versions.slice(0, 1) }); }
+      return json(result);
+    }
     if (method === 'DELETE' && versionsMatch[2] === 'choice') {
       clearedVersionChoices.add(`${g.id}:${versionsMatch[1]}`);
       const next = versionsFor(versionsMatch[1], g.id);

@@ -1060,6 +1060,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   // Playback
 
+  readonly findsVersionsLater = true;
+
   titleVersions(id: string) {
     return this.http.request<V.TitleVersions>('GET', `/titles/${segment(id)}/versions`);
   }
