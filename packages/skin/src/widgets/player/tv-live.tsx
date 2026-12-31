@@ -100,7 +100,8 @@ export function useTvLivePlayer(channel: string, enabled: boolean) {
     return false;
   }
   return { active, panel: active ? panel : null, group, setGroup, listFocus, setListFocus, side, restore, key,
-    noteRowFocus: (id: string) => { nativeFocus.current = id; rowFocus.current = id; },
+    // The host's own move from the wide timeline lands on a middle card; the row is entered where it was left.
+    noteRowFocus: (id: string) => { nativeFocus.current = id; },
     noteRowBlur: (id: string) => { if (nativeFocus.current === id) nativeFocus.current = undefined; },
   };
 }
