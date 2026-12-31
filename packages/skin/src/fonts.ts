@@ -70,8 +70,20 @@ function nearest(list: readonly Face[], weight: number, italic: boolean): Face |
   return pool.find(fits) ?? [...pool].sort((a, b) => distance(a) - distance(b))[0];
 }
 
+const resolvedFaces = new Map<string, Readonly<TextStyle>>();
+let resolvedFor = -1;
+
 /** The font rows a Text takes for a stack, weight and style. */
-export function fontFace(stack: string, weightRaw: string, italic: boolean): TextStyle {
+export function fontFace(stack: string, weightRaw: string, italic: boolean): Readonly<TextStyle> {
+  // Faces land one by one while a document opens; a style belongs to the faces that were there.
+  if (resolvedFor !== faces.revision || resolvedFaces.size >= 512) { resolvedFaces.clear(); resolvedFor = faces.revision; }
+  const key = `${italic ? 'i' : 'n'}|${weightRaw}|${stack}`;
+  let style = resolvedFaces.get(key);
+  if (!style) resolvedFaces.set(key, style = resolveFace(stack, weightRaw, italic));
+  return style;
+}
+
+function resolveFace(stack: string, weightRaw: string, italic: boolean): TextStyle {
   const weight = weightOf(weightRaw.trim());
   // The web takes any weight; native text takes the nine named steps.
   const fontWeight = String(web ? weight : Math.min(900, Math.max(100, Math.round(weight / 100) * 100))) as TextStyle['fontWeight'];

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { clock, minute, number, time, withLocale } from '../src/i18n';
+import { clock, minute, msg, number, time, withLocale } from '../src/i18n';
 
 test('formatter reuse preserves locale, time zone, and numeric option boundaries', () => {
   const at = Date.UTC(2026, 10, 18, 12);
@@ -24,4 +24,14 @@ test('dense guide clock formatting does not construct a formatter per programme'
     for (let i = 0; i < 1000; i++) time(Date.UTC(2026, 10, 18) + i * 60000);
     expect(constructions).toBeLessThanOrEqual(1);
   } finally { Intl.DateTimeFormat = original; }
+});
+
+test('a remembered time follows the locale and zone in force', () => {
+  const at = Date.UTC(2026, 10, 18, 12, 5);
+  const as = (locale: string, timeZone: string) => withLocale(JSON.stringify({ locale, resolvedLocale: locale, formatLocale: locale, timeZone, utcOffset: 0 }),
+    () => [time(at), msg('live.noListings')]);
+  const english = as('en', 'UTC');
+  expect(as('de', 'Europe/Berlin')[0]).toBe('13:05');
+  expect(as('en', 'Europe/Berlin')[0]).not.toBe(english[0]);
+  expect(as('en', 'UTC')).toEqual(english);
 });

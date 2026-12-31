@@ -1,4 +1,4 @@
-import { Platform, processColor, useWindowDimensions } from 'react-native';
+import { Platform, processColor as convertColor, useWindowDimensions } from 'react-native';
 import Animated, { useEvent } from 'react-native-reanimated';
 import { requireNativeModule, requireNativeViewManager } from 'expo-modules-core';
 import { Image, type ImageRef } from 'expo-image';
@@ -9,6 +9,18 @@ import type { GuideRowDrawingProps, RowDrawing } from '@vela/skin/src/widgets/gu
 import type { PagePaintSurface as PagePaintComponent } from '@vela/skin/src/page-paint';
 import type { ViewProps } from 'react-native';
 import { retainedImage } from './retained-image';
+
+// A day of listings names a few dozen colours tens of thousands of times, and React Native's own cache
+// re-inserts the colour on every hit.
+const convertedColors = new Map<string, ReturnType<typeof convertColor>>();
+function processColor(value: string): ReturnType<typeof convertColor> {
+  let color = convertedColors.get(value);
+  if (color === undefined && !convertedColors.has(value)) {
+    if (convertedColors.size >= 512) convertedColors.clear();
+    convertedColors.set(value, color = convertColor(value));
+  }
+  return color;
+}
 
 export const writeGuideTrace = Platform.OS === 'ios' && process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'
   ? requireNativeModule<{ writeGuideTrace(line: string): void }>('VelaGuide').writeGuideTrace
@@ -31,7 +43,7 @@ function PagePaintImage({ composition, ...view }: React.ComponentProps<PagePaint
   const paint = useMemo(() => JSON.stringify({
     fill: processColor(composition.fill),
     layers: composition.layers.map(layer => 'colors' in layer
-      ? { ...layer, colors: layer.colors.map(processColor) }
+      ? { ...layer, colors: layer.colors.map(color => processColor(color)) }
       : layer),
   }), [composition]);
   return createElement(AndroidPagePaint!, { ...view, paint, image });

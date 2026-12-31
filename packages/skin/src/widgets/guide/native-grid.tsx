@@ -297,6 +297,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const time = useRef(props.landing.minute);
   const nativeChannel = useRef(props.landing.channelId);
   const atHandOff = useRef(!!props.landing.programmeId);
+  /** The hand-off during which the viewer went to another channel. */
+  const movedFrom = useRef<string | undefined>(undefined);
   const origin = useRef(model.startsAt);
   useEffect(() => {
     if (origin.current !== undefined && model.startsAt !== undefined) time.current += (origin.current - model.startsAt) / 60000;
@@ -319,12 +321,13 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       setCommand(landingCommand(command.serial + 1));
     }
   }
-  const enter = (channel?: string, minute?: number, focus = !touch, left?: number, retainPosition = false, restoreSelection = false, topRow?: number) => {
+  const enter = (channel?: string, minute?: number, focus = !touch, left?: number, retainPosition = false, restoreSelection = false, topRow?: number,
+    awaitChannel = topRow !== undefined) => {
     if (channel !== undefined || minute !== undefined) atHandOff.current = false;
     setCommand(old => ({
       serial: old.serial + 1, minute: minute ?? time.current, focus,
       left: left ?? (retainPosition && !latest.current.landing.explicit ? liveGuideLeft(time.current) : undefined),
-      retainPosition, restoreSelection, topRow, awaitChannel: topRow !== undefined,
+      retainPosition, restoreSelection, topRow, awaitChannel,
       channel: nativeGuideCommandChannel(channel, touch, android, focus,
         nativeChannel.current, latest.current.selected.channel, rowIndex.current),
       startsAt: touch ? undefined : latest.current.model.startsAt,
@@ -399,8 +402,12 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     tvHasFocus: () => tvFocused.current,
     land(channel, minute, programmeId) {
       if (!index.has(channel)) return false;
+      // The channel can arrive long after the first page of a large lineup. A viewer who already
+      // went looking for something else is not pulled away from it.
+      if (movedFrom.current !== undefined && movedFrom.current === latest.current.landing.handOff) return true;
       waiting.current = null;
-      enter(channel, minute);
+      // The rows reach the native view after this command.
+      enter(channel, minute, !touch, undefined, false, false, undefined, true);
       atHandOff.current = !!programmeId;
       return true;
     },
@@ -833,7 +840,11 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       if (!touch && e.focused !== false) navigation?.focused('guide-native-grid');
       return;
     }
-    if (moved) controller?.viewerActive();
+    if (moved) {
+      controller?.viewerActive();
+      // A view that did not know its landing channel starts on another row by itself.
+      if (channel.id !== nativeChannel.current && rowIndex.current.has(nativeChannel.current)) movedFrom.current = p.landing.handOff;
+    }
     time.current = e.minute + delta;
     origin.current = p.model.startsAt;
     nativeChannel.current = channel.id;

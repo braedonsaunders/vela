@@ -47,6 +47,12 @@ export function placeGuideChannel(channel: GuideChannel, listed: boolean, entrie
   return copyGuideChannelClock(channel, placed);
 }
 
+/** Whether a programme could be replayed at a moment, without building its whole view of that moment. */
+export function guideClockReplay(programme: GuideProgramme, now: number): GuideProgramme['replay'] {
+  const clock = programmes.get(programme);
+  return clock ? clock(now).replay : programme.replay;
+}
+
 export function guideClockProgramme(programme: GuideProgramme, now: number | undefined): GuideProgramme {
   const clock = programmes.get(programme);
   if (!clock || now === undefined) return programme;

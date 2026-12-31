@@ -78,7 +78,8 @@ internal class PlayerController(
   private var pendingLiveStart: Double? = null
   private var wantsPlay = true
   private var guideMotion = false
-  private val holdingGuidePicture get() = guideMotion && ambient && report.muted && state.hasFrame
+  /** With or without sound: a TV preview is heard by default, and the box needs the bandwidth either way. */
+  private val holdingGuidePicture get() = guideMotion && ambient && state.hasFrame
   private val playWhenAllowed get() = wantsPlay && !holdingGuidePicture
   val retainingGuideFrame get() = holdingGuidePicture
   private var preroll = false
@@ -435,7 +436,7 @@ internal class PlayerController(
     report.backend = if (path.isOriginalFile) "media3-original" else "media3-${path.transport}"
     val client = Media3Engine(context, ambient && !promotePreview, plan.live, tile != null, output,
       lowLatency = plan.lowLatencySeconds != null, displaySwitchActive = displaySwitch::active,
-      tunneledPlayback = tunneledPlayback, initialShaping = audioShaping, continuation = continuation, canRejectVideoTrial = {
+      tunneledPlayback = tunneledPlayback, initialShaping = audioShaping, continuation = continuation, opensAsPreview = ambient, canRejectVideoTrial = {
         !recovering && readRetry == null && this.plan?.let(recovery::canRejectTrial) == true
       })
     if (preroll || ambient && promotePreview) client.setAudioFocus(false)

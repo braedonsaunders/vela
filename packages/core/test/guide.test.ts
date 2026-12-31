@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import { setLocale } from '../src/i18n';
 import { VelaError } from '../src/adapter/errors';
 import { advanceGuideClock, guideFocus, liveIdentity, loadGuide, loadGuideRunway, sameGuideClockDay, type GuideApi } from '../src/live/guide';
-import { guideClockProgramme, guideClockRows, guideClockSnapshot, guideProgrammeAt } from '../src/live/guide-clock';
+import { guideClockProgramme, guideClockReplay, guideClockRows, guideClockSnapshot, guideProgrammeAt } from '../src/live/guide-clock';
 import type * as V from '../src/wire';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -86,6 +86,7 @@ test('what the server says about recording a programme reaches the guide, before
   const expected = [[false, false], [false, true], [true, false]];
   expect(facts(model.channels[0]!.programmes)).toEqual(expected);
   expect(facts(model.channels[0]!.programmes.map(p => guideClockProgramme(p, NOW + MINUTE)))).toEqual(expected);
+  for (const p of model.channels[0]!.programmes) for (const at of [NOW, NOW + MINUTE, NOW + 6 * HOUR]) expect(guideClockReplay(p, at)).toBe(guideClockProgramme(p, at).replay);
 });
 
 for (const status of [404, 503]) {

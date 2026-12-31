@@ -33,9 +33,19 @@ export function withLocale<T>(json: string | LocaleContext | undefined, run: () 
   else current = json;
   try { return run(); } finally { current = previous; }
 }
+const catalogNames = new Map<string, string>();
+/** The catalog of a locale: its own, its language's, or English. */
+function catalogName(locale: string): string {
+  let found = catalogNames.get(locale);
+  if (found === undefined) {
+    const name = locale.toLowerCase(), names = Object.keys(catalogs);
+    found = names.find(k => k.toLowerCase() === name) ?? names.find(k => k.toLowerCase() === name.split('-')[0]) ?? 'en';
+    catalogNames.set(locale, found);
+  }
+  return found;
+}
 export function msg(key: string, params: Record<string, string | number> = {}): string {
-  const name = current.resolvedLocale.toLowerCase();
-  const found = Object.keys(catalogs).find(k => k.toLowerCase() === name) ?? Object.keys(catalogs).find(k => k.toLowerCase() === name.split('-')[0]) ?? 'en';
+  const found = catalogName(current.resolvedLocale);
   const other = key.replace(/\.(zero|one|two|few|many)$/, '.other');
   const template = catalogs[found]?.[key] ?? catalogs[found]?.[other] ?? catalogs.en?.[key] ?? catalogs.en?.[other] ?? key;
   return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (all, name: string) => name in params ? String(params[name]) : all);
@@ -109,7 +119,17 @@ export function second(value: number, maximumFractionDigits = 0): string {
 export function percent(fraction: number): string {
   return msg('unit.percent', { value: number(Math.round(fraction * 100)) });
 }
+const times = new Map<number, string>();
+let timesFor = '';
+/** A guide asks for the same few hundred start and end times thousands of times over. */
 export function time(value: number): string {
+  const scope = `${current.formatLocale}|${current.timeZone}`;
+  if (scope !== timesFor || times.size >= 4096) { times.clear(); timesFor = scope; }
+  let label = times.get(value);
+  if (label === undefined) times.set(value, label = formatTime(value));
+  return label;
+}
+function formatTime(value: number): string {
   return dateText(current.formatLocale, { timeZone: current.timeZone, hour: 'numeric', minute: '2-digit' }, value, 'minute');
 }
 export function clock(seconds: number): string {

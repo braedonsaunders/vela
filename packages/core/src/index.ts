@@ -13,7 +13,7 @@ export { advanceGuideClock, guideCalendarDays, guideFocus, guideOpeningFrame, gu
 export { beginGuideUpdate, followsGuideUpdates, guideLineupReading, guideListingsStale, guideUpdateImmediate, guideUpdatePending, guideViewportLineup, hasGuideUpdateSupport, subscribeGuideUpdates } from './live/guide';
 export { guideModelTrace, setGuideTraceSink } from './live/diagnostics';
 export {
-  guideClockChannel, guideClockChannelById, guideClockEpoch, guideClockProgramme,
+  guideClockChannel, guideClockChannelById, guideClockEpoch, guideClockProgramme, guideClockReplay,
   guideClockRows, guideClockSnapshot, guideClockSource, guideProgrammeAt, guideProgrammeFacts, placeGuideChannel, placeGuideProgramme,
   type GuideProgrammeFacts,
 } from './live/guide-clock';

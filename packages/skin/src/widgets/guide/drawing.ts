@@ -1,4 +1,4 @@
-import { guideClockProgramme, msg, recordingMarkLabel, type GuideChannel, type GuideProgramme, type RecordingMark } from '@vela/core';
+import { guideClockReplay, msg, recordingMarkLabel, type GuideChannel, type GuideProgramme, type RecordingMark } from '@vela/core';
 import type { StyleProp, ViewStyle } from 'react-native';
 import type { GuideLook } from './look';
 import { GUIDE_COMPACT_CELL_WIDTH } from './geometry';
@@ -35,9 +35,9 @@ export function androidGuideDrawing(look: GuideLook, small: boolean, touch: bool
     const details = p.span * scale > 110;
     const end = startsAt + (p.at + p.span) * 60_000;
     const expires = Math.max(end, startsAt + (p.at + archiveDays * 1440) * 60_000);
-    const catchUp = guideClockProgramme(p, end).replay === 'catchUp';
+    const catchUp = guideClockReplay(p, end) === 'catchUp';
     const replayUntil = catchUp
-      ? guideClockProgramme(p, expires + 1).replay === 'catchUp' ? Number.MAX_SAFE_INTEGER : expires
+      ? guideClockReplay(p, expires + 1) === 'catchUp' ? Number.MAX_SAFE_INTEGER : expires
       : undefined;
     const value = {
       clock: { name: p.name, startLabel: p.startLabel, endLabel: p.endLabel, episode: details ? p.episode : '', replayUntil, details },
