@@ -113,7 +113,11 @@ function channelDescription(row: GuideChannel, epoch: number | undefined) {
     detail: now.now, progress: now.nowProgress / 100 };
 }
 
-export function TvLivePlayerRow({ channel, remote, bottom, look }: { channel: string; remote: TvLivePlayer; bottom: number; look: PlayerLook }) {
+export function TvLivePlayerRow({ channel, remote, bottom, look, timelineNode }: {
+  channel: string; remote: TvLivePlayer; bottom: number; look: PlayerLook;
+  /** The timeline below the cards: a TV that goes to the nearest middle would pass over so wide a bar. */
+  timelineNode?: number;
+}) {
   const controller = useLiveContext()?.controller;
   const guide = useLiveView().guide;
   const guideLook = useGuideLook();
@@ -137,7 +141,7 @@ export function TvLivePlayerRow({ channel, remote, bottom, look }: { channel: st
     position: 'absolute', left: look.gutter, right: look.gutter, bottom, height: liveRowHeight(look),
     flexDirection: 'row', gap: look.size(8), zIndex: 3,
   }}>
-    {tiles.map((item, i) => <Press key={item.id} testID={`${ROW_PREFIX}${i}`} focusID={`${ROW_PREFIX}${i}`} nativeID={railId(item.id)}
+    {tiles.map((item, i) => <Press key={item.id} testID={`${ROW_PREFIX}${i}`} focusID={`${ROW_PREFIX}${i}`} nativeID={railId(item.id)} nextFocusDown={timelineNode}
       label={[item.title, item.detail].filter(Boolean).join(', ')}
       onFocus={() => focus(`${ROW_PREFIX}${i}`, item.id)} onBlur={() => { setSelected(current => current === item.id ? '' : current); remote.noteRowBlur(`${ROW_PREFIX}${i}`); }}
       onPress={() => controller.pickWatchChannel(item.id, channel)}
@@ -156,7 +160,7 @@ export function TvLivePlayerRow({ channel, remote, bottom, look }: { channel: st
         <View style={{ height: 2, width: `${Math.min(1, Math.max(0, item.progress)) * 100}%`, backgroundColor: look.accent }} />
       </View>
     </Press>)}
-    <Press testID={TO_GUIDE} focusID={TO_GUIDE} label={msg('live.guide')} onFocus={() => focus(TO_GUIDE, '')} onBlur={() => remote.noteRowBlur(TO_GUIDE)}
+    <Press testID={TO_GUIDE} focusID={TO_GUIDE} nextFocusDown={timelineNode} label={msg('live.guide')} onFocus={() => focus(TO_GUIDE, '')} onBlur={() => remote.noteRowBlur(TO_GUIDE)}
       onPress={() => controller.openWatchGuide()} style={({ focused }) => ({
         flex: 1, minWidth: 0, paddingHorizontal: 12, justifyContent: 'center', alignItems: 'center',
         borderRadius: look.radiusControl, borderWidth: 2, borderColor: focused ? look.accent : 'transparent',

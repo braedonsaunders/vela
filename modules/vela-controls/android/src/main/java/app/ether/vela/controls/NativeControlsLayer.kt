@@ -42,6 +42,21 @@ internal class NativeControlsLayer(context: Context, appContext: AppContext) :
     main.postAtTime(flushFocus, maxOf(reportedAt + 100, SystemClock.uptimeMillis()))
   }
 
+  /** The timeline this layer shows, while it has one. */
+  internal var timeline: View? = null
+
+  /** Android compares controls by their middles, and a timeline as wide as the screen has its middle far from
+   * the button below it: the row above won, and the timeline was passed over. What lies between is met first. */
+  override fun focusSearch(focused: View?, direction: Int): View? {
+    val next = super.focusSearch(focused, direction)
+    val bar = timeline ?: return next
+    if (focused == null || next == null || focused === bar || next === bar) return next
+    if (direction != FOCUS_UP && direction != FOCUS_DOWN || !bar.isFocusable || !bar.isShown) return next
+    fun middle(view: View): Int = IntArray(2).also(view::getLocationInWindow)[1] + view.height / 2
+    val from = middle(focused); val at = middle(bar); val to = middle(next)
+    return if (if (direction == FOCUS_UP) at in (to + 1) until from else at in (from + 1) until to) bar else next
+  }
+
   private var shown = false
   private var armed = false
   private var keyTime = -1L
