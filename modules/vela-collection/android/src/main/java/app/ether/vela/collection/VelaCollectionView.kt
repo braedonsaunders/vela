@@ -310,13 +310,6 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     }
   }
 
-  /** The header is drawn under the cards: a page's art reaches below its header, and lay over the first row.
-   * It stays the front child, so a touch on its controls still finds them first. */
-  override fun dispatchDraw(canvas: Canvas) {
-    header?.let { if (it.visibility == VISIBLE) super.drawChild(canvas, it, drawingTime) }
-    super.dispatchDraw(canvas)
-  }
-
   override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean =
     if (child === header) false else super.drawChild(canvas, child, drawingTime)
 
@@ -1197,7 +1190,10 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   private fun surface() = if (model?.rows == true) "rows" else "grid"
+  /** The header is drawn under the cards: a page's art reaches below its header, and lay over the first row.
+   * It stays the front child, so a touch on its controls still finds them first. */
   override fun dispatchDraw(canvas: Canvas) {
+    header?.let { if (it.visibility == VISIBLE) super.drawChild(canvas, it, drawingTime) }
     super.dispatchDraw(canvas)
     if (!diagnostics || !isShown) return
     val now = System.nanoTime()
