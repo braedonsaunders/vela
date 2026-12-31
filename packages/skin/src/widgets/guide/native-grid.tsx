@@ -244,13 +244,16 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const liveLeft = (minute: number) => phone || compact ? undefined : liveGuideLeft(minute);
   const initialLeft = !nowList && !props.landing.explicit ? liveLeft(props.landing.minute) : undefined;
   const landingViewport = (): GuideWindow => {
-    if (nowList) return { first: 0, last: 12, from: 0, to: 0 };
+    if (nowList) {
+      const first = index.get(props.landing.channelId) ?? 0;
+      return { first, last: first + 12, from: 0, to: 0 };
+    }
     const first = Math.max(0, (index.get(props.landing.channelId) ?? 0) - 1);
     return { first, last: first + 12, ...((!android || touch) && { channel: rows[first]?.id }),
       from: initialLeft ?? Math.max(0, props.landing.minute - 60), to: props.landing.minute + 240 };
   };
   const [timelineWindow, setTimelineWindow] = useState(landingViewport);
-  const [listWindow, setListWindow] = useState<GuideWindow>({ first: 0, last: 12, from: 0, to: 0 });
+  const [listWindow, setListWindow] = useState<GuideWindow>(() => nowList ? landingViewport() : { first: 0, last: 12, from: 0, to: 0 });
   const timelinePresented = useRef(!nowList);
   useLayoutEffect(() => {
     if (nowList || timelinePresented.current) return;
@@ -270,7 +273,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const lastPaintRow = useRef<number | undefined>(undefined);
   const rowDirection = useRef(1);
   const landingCommand = (serial: number): NativeGuideProps['command'] => ({
-    serial, channel: nowList ? rows[0]?.id ?? '' : props.landing.channelId || props.selected.channel,
+    serial, channel: props.landing.channelId || (nowList ? rows[0]?.id ?? '' : props.selected.channel),
     minute: props.landing.minute, focus: active && !touch && (!web || interactive), left: initialLeft, startsAt: touch ? undefined : model.startsAt,
     openOnAiring: web && !props.landing.explicit && !props.landing.known && model.nowMinute >= 0,
   });
