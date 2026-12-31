@@ -499,3 +499,65 @@ test('a rail steps by the key in either layout direction: its host reserves it s
   expect(rail.key({ eventType: 'left', eventKeyAction: 0, gridIntent: true, focusTag: 4 })).toBe(true);
   expect(rail.pending).toEqual({ row: 0, column: 2 });
 });
+
+function rail(count: number) {
+  const frames: (() => void)[] = [], cards = new Map<string, { requestTVFocus(): void }>(), remove = new Map<string, () => void>();
+  let order: string[] = [], native = '', now = 0, answers = true;
+  const row = gridIntentFocus({
+    axis: 'horizontal', later: task => { frames.push(task); }, afterMount: task => { frames.push(task); }, window: () => {}, whenQuiet: () => {},
+    now: () => now, afterDelay: () => {},
+  });
+  /** Android reports a move of focus only: a request for the card that already has it changes nothing. */
+  const take = (id: string) => { if (!answers || native === id) return; native = id; row.focused(order.indexOf(id)); };
+  const card = (id: string) => cards.get(id) ?? cards.set(id, { requestTVFocus: () => take(id) }).get(id)!;
+  function show(next: string[]) {
+    for (const id of order) if (order.indexOf(id) !== next.indexOf(id)) remove.get(id)?.();
+    for (const [index, id] of next.entries()) if (order.indexOf(id) !== index) remove.set(id, row.register(index, card(id), id.charCodeAt(0)));
+    order = next;
+    row.shape({ columns: next.length, shown: next.length, total: next.length });
+  }
+  function press(type: string) {
+    now += 1000;
+    row.key({ eventType: type, eventKeyAction: 0, gridIntent: true, focusTag: native.charCodeAt(0) });
+    while (frames.length) frames.shift()!();
+    return native;
+  }
+  show([...'ABCDEFGH'].slice(0, count));
+  return { show, press, take, answer(on: boolean) { answers = on; } };
+}
+
+test('a title added in front of the focused card leaves Left and Right working', () => {
+  const h = rail(6);
+  h.take('D');
+  h.show([...'XABCDEF']);
+  expect(h.press('right')).toBe('E');
+  expect(h.press('left')).toBe('D');
+  expect(h.press('left')).toBe('C');
+});
+
+test('a title taken away in front of the focused card skips no card', () => {
+  const h = rail(6);
+  h.take('D');
+  h.show([...'BCDEF']);
+  expect(h.press('right')).toBe('E');
+  expect(h.press('left')).toBe('D');
+});
+
+test('titles changing places in a row of the same length keep the focused card as the start', () => {
+  const h = rail(6);
+  h.take('C');
+  h.show([...'FABCDE']);
+  expect(h.press('left')).toBe('B');
+  expect(h.press('right')).toBe('C');
+  expect(h.press('right')).toBe('D');
+});
+
+test('a focus request Android never answered does not hold the row for ever', () => {
+  const h = rail(6);
+  h.take('C');
+  h.answer(false);
+  expect(h.press('right')).toBe('C');
+  h.answer(true);
+  expect(h.press('right')).toBe('D');
+  expect(h.press('left')).toBe('C');
+});

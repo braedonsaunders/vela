@@ -5,6 +5,8 @@ import { latestFocusFrame } from './focus-frame';
 export const GRID_INTENT = 'vela-grid-intent';
 export const GRID_POSITION = 'vela-grid-position';
 const REPEAT_MOUNT_INTERVAL_MS = 175;
+/** Native focus answers a request within a few frames. After this a new press no longer waits for it. */
+const REQUEST_ANSWER_MS = 500;
 
 /** One step from `target`. Left and Right step along the row in the grid's layout direction: with
  * `rtl` (columns laid out from the right) Left steps forward and Right back. */
@@ -69,9 +71,12 @@ export function gridIntentFocus(options: {
   const recentTags = new Map<number, number>();
   let pending: GridTarget | null = null;
   let focused: number | undefined;
+  /** The focused card itself: its place changes when titles come, go or move in front of it. */
+  let focusedCard: GridCard | undefined;
   let focusEpoch = 0;
   let inputEpoch = 0;
   let requested: number | undefined;
+  let requestedAt = 0;
   // The caller's one-shot request (request/drop): its card, and whether focus has landed since.
   let ask: { index: number; spent: boolean; answered?: boolean } | undefined;
   const spendAsk = (answered = true) => {
@@ -166,6 +171,7 @@ export function gridIntentFocus(options: {
       return;
     }
     requested = index;
+    requestedAt = options.now();
     options.trace?.('request', index);
     if (card.requestTVFocus) card.requestTVFocus();
     else card.focus?.();
@@ -190,6 +196,12 @@ export function gridIntentFocus(options: {
     },
     register(index, card, tag) {
       cards.set(index, card);
+      // Native focus stays on a card whose place in the list changes, and reports nothing.
+      if (card === focusedCard && focused !== undefined && focused !== index) {
+        focused = index;
+        pending = null;
+        requested = undefined;
+      }
       if (tag !== null) tags.set(tag, index);
       if (pending && indexFor(pending) === index) {
         options.trace?.('register', index);
@@ -210,6 +222,7 @@ export function gridIntentFocus(options: {
       // Focus landed: the caller's request is answered, or the viewer went elsewhere first.
       spendAsk();
       focused = index;
+      focusedCard = cards.get(index);
       focusEpoch++;
       options.trace?.('focused', index);
       if (index === requested) requested = undefined;
@@ -223,6 +236,7 @@ export function gridIntentFocus(options: {
       options.later(() => {
         if (focused !== index || version !== focusEpoch) return;
         focused = undefined;
+        focusedCard = undefined;
         if (requested === undefined) pending = null;
       });
     },
@@ -246,6 +260,14 @@ export function gridIntentFocus(options: {
       }
       repeatDirection = event.repeatCount ? event.eventType : undefined;
       spendAsk();
+      // Asking for a card that already has native focus, or cannot take it, is never answered. The next
+      // press starts again from where native focus is; the host keeps every press, so it must not wait on.
+      if (!event.repeatCount && requested !== undefined && options.now() - requestedAt > REQUEST_ANSWER_MS) {
+        requested = undefined;
+        pending = null;
+        focused = from;
+        focusedCard = cards.get(from);
+      }
       focused ??= from;
       const base = pending ?? { row: rowOf(focused, shape.columns), column: focused % shape.columns };
       const target = stepGridIntent(base, event.eventType ?? '', shape, !!event.gridRtl);
