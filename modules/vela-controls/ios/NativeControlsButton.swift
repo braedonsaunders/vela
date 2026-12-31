@@ -10,6 +10,7 @@ final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
     private var model: Model?
     private var preferred = false
     private var preferredPending = false
+    private var preferredClaim = 0
     private let face = CALayer()
     private let outline = CALayer()
     private var tooltipView: UILabel?
@@ -93,9 +94,20 @@ final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
     }
 
     private func claimPreferred() {
-        guard preferredPending else { return }
+        preferredClaim += 1
+        claimPreferred(preferredClaim, tries: 8)
+    }
+
+    /// The controls around this button can become reachable a moment after it is told to take focus. The focus
+    /// engine refuses it until then and chooses another control itself, so the request is made again.
+    private func claimPreferred(_ claim: Int, tries: Int) {
+        guard claim == preferredClaim, preferredPending, model != nil, window != nil else { return }
         focusControl()
-        if isFocused { preferredPending = false }
+        if isFocused { preferredPending = false; return }
+        #if os(tvOS)
+        guard tries > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in self?.claimPreferred(claim, tries: tries - 1) }
+        #endif
     }
 
     override func layoutSubviews() {
