@@ -166,7 +166,8 @@ test('choosing Live TV opens the last channel full screen, with the guide one Ba
       return { cell: cell?.getAttribute('data-testid') ?? '', left: cell?.getBoundingClientRect().left ?? -1 };
     });
     await expect.poll(async () => (await landed()).cell).toContain('channel-1');
-    expect((await landed()).left).toBeGreaterThan(0);
+    // The cell has the focus a moment before the guide has scrolled to it.
+    await expect.poll(async () => (await landed()).left).toBeGreaterThan(0);
     await app.screenshot('live-tv-entry-guide');
 
     // The same for a channel without listings right now: the guide stays on what the viewer watched.

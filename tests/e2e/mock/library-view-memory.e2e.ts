@@ -272,13 +272,10 @@ describe('Library view memory release gate', () => {
         links.forEach(link => link.setAttribute('data-movies-link', ''));
         return links.map(link => link.getAttribute('href'));
       })).toEqual(['/vela/library/movies']);
-      await browser.evaluate(() => {
-        document.querySelector<HTMLElement>('[data-testid="library-view-menu"]')?.click();
-        return null;
-      });
+      // A click while the navigation menu is still opening can be lost: ask again until the choices are there.
       await expect.poll(() => browser.evaluate(() => {
         const choice = document.querySelector<HTMLElement>('[role=radio][aria-label="Library"]');
-        choice?.click();
+        (choice ?? document.querySelector<HTMLElement>('[data-testid="library-view-menu"]'))?.click();
         return !!choice;
       })).toBe(true);
       await expect.poll(() => saved(browser)).toEqual([{ viewer: 'viewer-demo', library: 'movies', choice: { view: 'library' } }]);

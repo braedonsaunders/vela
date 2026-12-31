@@ -49,6 +49,8 @@ final class PlaybackSession {
     /// The loaded item's clock against the title's (a server's VOD HLS may start partway into the title):
     /// the engine is given and reports item seconds; everything else here is in title seconds.
     private var timeline = MediaTimeline()
+    /// When the plan's live edge was current (system uptime).
+    private var broadcastRead = 0.0
     /// The external subtitle added to this load's engine and selected.
     private var sidecar = SidecarSubtitle()
     private var lastCommand = -1
@@ -351,6 +353,9 @@ final class PlaybackSession {
             pendingSeek = nil
             pendingLiveStart = nil
         }
+        if previous?.sessionId != next.sessionId || previous?.live?.edgeAt != next.live?.edgeAt {
+            broadcastRead = ProcessInfo.processInfo.systemUptime
+        }
         plan = next
         report.adopt(next, newSession: previous?.sessionId != next.sessionId)
         if recovery.preparing(next), recovery.awaitsFallback(next) {
@@ -491,7 +496,8 @@ final class PlaybackSession {
         recoveryPosition = nil
         state = PlayerState()
         state.subtitleOffset = subtitleOffset
-        timeline = MediaTimeline(plan: plan, path: path)
+        // A channel's zero is its oldest piece, until its window says exactly where that lies.
+        timeline = BroadcastClock(plan.live).map { MediaTimeline(origin: $0.start) } ?? MediaTimeline(plan: plan, path: path)
         state.loadProgress = 0
         state.receivedMediaBytes = nil
         // Until the engine's clock arrives, the title position the item starts at (not zero).
@@ -671,6 +677,7 @@ final class PlaybackSession {
 
     private func propertyChanged(_ name: String, _ value: Any?) {
         let hadFrame = state.hasFrame
+        if name == "live-window", let window = value as? LiveWindowReading { settleBroadcast(window) }
         state.update(name, timeline.titleProperty(name, value))
         keepAwake(!ambient && (state.phase == .playing || state.phase == .buffering || state.phase == .loading))
         if name == "track-list" {
@@ -690,6 +697,16 @@ final class PlaybackSession {
         report.publish(state, seekTarget: reportedSeekTarget,
                        force: name == "ai-upscaling-supported" || name == "hls-variant" || name == "hls-captions" || name == "subtitle-error" || name == "native-legible-subtitle" || hadFrame != state.hasFrame)
         updateNowPlaying()
+    }
+
+    /// Places the engine's clock on the broadcast's. Small differences between readings leave it as it is.
+    private func settleBroadcast(_ window: LiveWindowReading) {
+        guard let origin = BroadcastClock(plan?.live)?.origin(of: window, elapsed: ProcessInfo.processInfo.systemUptime - broadcastRead),
+              abs(origin - timeline.origin) > 5 else { return }
+        let moved = origin - timeline.origin
+        timeline = MediaTimeline(origin: origin)
+        state.position += moved
+        state.localSeekRanges = state.localSeekRanges.map { ($0.lowerBound + moved)..<($0.upperBound + moved) }
     }
 
     private func event(_ event: PlaybackClient.Event) {

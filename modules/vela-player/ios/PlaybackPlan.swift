@@ -206,6 +206,11 @@ struct MediaTimeline: Equatable {
     /// An engine property's value on the title's axis: its clock (`time-pos`), the item's duration (the
     /// playlist runs to the title's end, so it ends at the title's duration) and the buffered end.
     func titleProperty(_ name: String, _ value: Any?) -> Any? {
+        if origin > 0, var window = value as? LiveWindowReading {
+            window.start = window.start.map(titleTime)
+            window.edge = window.edge.map(titleTime)
+            return window
+        }
         guard origin > 0, ["time-pos", "duration", "demuxer-cache-time"].contains(name), let seconds = value as? Double else {
             return value
         }
@@ -317,8 +322,46 @@ struct VelaFallback: Decodable {
 }
 
 struct VelaPlanLive: Decodable {
+    struct Timeshift: Decodable {}
+
     let mode: String?
     let liveEdgeSeconds: Double?
+    let windowStartSeconds: Double?
+    /// The broadcast's time at `liveEdgeSeconds`.
+    let edgeAt: String?
+    let timeshift: Timeshift?
+}
+
+/// The server counts a rewindable channel's seconds from when it began to run it; the engine counts them
+/// from the oldest piece it found when it joined. This is where the engine's zero lies on the server's count.
+/// The same rule as TimeshiftClock.kt.
+struct BroadcastClock {
+    let edge: Double
+    let edgeAt: Date
+    let start: Double
+
+    init?(_ live: VelaPlanLive?) {
+        guard let live, live.timeshift != nil, live.mode != "startOver",
+              let edge = live.liveEdgeSeconds, edge.isFinite,
+              let start = live.windowStartSeconds, start.isFinite,
+              let edgeAt = live.edgeAt.flatMap(Self.date) else { return nil }
+        self.edge = edge
+        self.edgeAt = edgeAt
+        self.start = start
+    }
+
+    /// The playlist's own time says it exactly. Without one, the newest piece the engine has is the newest
+    /// there was `elapsed` seconds after the plan came.
+    func origin(of window: LiveWindowReading, elapsed: Double) -> Double? {
+        if let zero = window.zero { return max(0, edge + zero.timeIntervalSince(edgeAt)) }
+        return window.edge.map { max(0, edge + elapsed - $0) }
+    }
+
+    private static func date(_ text: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+    }
 }
 
 struct VelaPlanLivePolicy: Decodable {

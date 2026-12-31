@@ -146,10 +146,10 @@ final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
         tip.isUserInteractionEnabled = false
         tip.isAccessibilityElement = false
         tip.clipsToBounds = true
-        tip.layer.cornerRadius = model.radius
         let anchor = convert(bounds, to: layer)
         let width = min(layer.bounds.width, 280, tip.intrinsicContentSize.width + 16)
         let height = tip.intrinsicContentSize.height + 8
+        tip.layer.cornerRadius = min(model.radius, height / 2)
         let x = min(max(0, anchor.midX - width / 2), layer.bounds.width - width)
         let y = anchor.minY >= height + 6 ? anchor.minY - height - 6 : anchor.maxY + 6
         tip.frame = CGRect(x: x, y: y, width: width, height: height)

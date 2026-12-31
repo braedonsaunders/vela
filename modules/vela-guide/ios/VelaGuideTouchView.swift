@@ -394,7 +394,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         topClearance.frame = timeline.bounds
         topClearance.path = path.cgPath
         CATransaction.commit()
-        top.layer.cornerRadius = style.phone ? 22 : style.controlRadius
+        top.layer.cornerRadius = style.phone ? 22 : min(style.controlRadius, top.bounds.height / 2)
     }
 
     private func clamped(_ point: CGPoint) -> CGPoint {

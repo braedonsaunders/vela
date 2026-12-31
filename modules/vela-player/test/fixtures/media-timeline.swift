@@ -102,6 +102,29 @@ func key(_ plan: VelaPlan) -> String { plan.sourceKey(plan.selectedPath!) }
         precondition(paused.explicitLiveStart(firstLoad: true, recoveryPosition: 120) == 120)
         precondition(paused.explicitLiveStart(firstLoad: false, recoveryPosition: 360) == 360)
         precondition(plan(seek: 1, live: true, position: 120, edge: 240).explicitLiveStart(firstLoad: true) == 120)
+
+        // A channel the server has run for two hours, with an hour to rewind: the engine joins at its zero.
+        let running = VelaPlanLive(mode: "adaptive", liveEdgeSeconds: 7200, windowStartSeconds: 3600,
+                                   edgeAt: "2026-12-31T09:00:00.000Z", timeshift: .init())
+        let clock = BroadcastClock(running)!
+        var window = LiveWindowReading(start: 0, edge: 3604, latency: 12, segment: 4, source: "seekable",
+                                       zero: clock.edgeAt.addingTimeInterval(-3600))
+        precondition(clock.origin(of: window, elapsed: 60) == 3600)
+        let shown = MediaTimeline(origin: 3600).titleProperty("live-window", window) as! LiveWindowReading
+        precondition(shown.start == 3600 && shown.edge == 7204)
+        // Without the playlist's own time: the newest piece is as old as the plan plus the time since.
+        window.zero = nil
+        precondition(clock.origin(of: window, elapsed: 8) == 3604)
+        window.edge = nil
+        precondition(clock.origin(of: window, elapsed: 8) == nil)
+        // A programme from its start and a channel without rewind keep the engine's own count.
+        for other in [VelaPlanLive(mode: "startOver", liveEdgeSeconds: 7200, windowStartSeconds: 0, edgeAt: running.edgeAt, timeshift: .init()),
+                      VelaPlanLive(mode: "adaptive", liveEdgeSeconds: 7200, windowStartSeconds: 3600, edgeAt: running.edgeAt, timeshift: nil),
+                      VelaPlanLive(mode: "adaptive", liveEdgeSeconds: 7200, windowStartSeconds: 3600, edgeAt: nil, timeshift: .init())] {
+            precondition(BroadcastClock(other) == nil)
+        }
+        precondition(BroadcastClock(VelaPlanLive(mode: "adaptive", liveEdgeSeconds: 1, windowStartSeconds: 0,
+                                                 edgeAt: "2026-12-31T04:00:00.123456789-05:00", timeshift: .init())) != nil)
         print("media timeline passed")
     }
 }

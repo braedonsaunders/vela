@@ -231,7 +231,8 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         fill.frame = bounds.insetBy(dx: 0, dy: inset)
-        fill.cornerRadius = palette.size("radius")
+        // A fully round skin asks for a radius far above half the row, and a layer draws nothing at all then.
+        fill.cornerRadius = min(palette.size("radius"), max(0, min(fill.frame.width, fill.frame.height)) / 2)
         separator.backgroundColor = palette.colour("separator")
         separator.frame = CGRect(x: 0, y: height - 1, width: width, height: 1)
 
@@ -312,7 +313,7 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         if imageWidth > 0 && (row.kind == "channel" || row.image != nil) {
             let h = min(height, palette.size("imageHeight"))
             imageSurface.frame = CGRect(x: x(start, imageWidth), y: (height - h) / 2, width: imageWidth, height: h)
-            imageSurface.cornerRadius = palette.size("imageRadius")
+            imageSurface.cornerRadius = min(palette.size("imageRadius"), min(imageWidth, h) / 2)
             imageSurface.backgroundColor = palette.colour("imageBackground")
             picture.frame = imageSurface.bounds
             imageSurface.isHidden = false
@@ -344,9 +345,9 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
             statusBadge.font = font(size: size, weight: String(status.pill?.weight ?? 750)).ui
             statusBadge.textColor = ink
             statusBadge.backgroundColor = fill
-            statusBadge.layer.cornerRadius = status.pill?.radius ?? 6
             let w = min(max(0, (end - start) * 0.58 + gap), ceil(statusBadge.intrinsicContentSize.width) + (status.pill?.paddingX ?? 7) * 2)
             let h = ceil(statusBadge.font.lineHeight) + (status.pill?.paddingY ?? 2) * 2
+            statusBadge.layer.cornerRadius = min(status.pill?.radius ?? 6, h / 2)
             end -= w
             statusBadge.frame = CGRect(x: x(end, w), y: (height - h) / 2, width: w, height: h)
             end -= 6

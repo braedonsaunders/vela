@@ -181,6 +181,8 @@ struct LiveWindowReading: Equatable {
     var segment: Double
     /// LiveSnapshot.edgeSource: `seekable` (AVPlayer's seekable ranges) or `playlist` (Aether's own window).
     var source: String
+    /// The broadcast's time at the engine's zero, where the playlist carries one.
+    var zero: Date?
 }
 
 /// Live timeshift arithmetic for the snapshot and the commands. The same rules as the web player
