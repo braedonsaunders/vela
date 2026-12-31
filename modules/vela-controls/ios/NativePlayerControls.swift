@@ -486,8 +486,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
 
     func requestPlaybackFocus() {
         guard active, model != nil, window != nil else { return }
-        UIFocusSystem(for: self)?.requestFocusUpdate(to: self)
-        UIFocusSystem(for: self)?.updateFocusIfNeeded()
+        ControlsFocus.request(self)
     }
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
