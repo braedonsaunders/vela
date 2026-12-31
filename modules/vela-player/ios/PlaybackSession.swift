@@ -765,7 +765,7 @@ final class PlaybackSession {
         case .originalLost(let position):
             askForFreshPlan("original lost", originalLost: true, position: position)
         case .presentation(let position, let waiting, let seeking, let rendering, let landed):
-            state.position = timeline.titleTime(position)
+            if placesBroadcast(position) { state.position = timeline.titleTime(position) }
             state.localSeekRanges = (player?.bufferedSeekRanges ?? []).map {
                 timeline.titleTime($0.lowerBound)..<timeline.titleTime($0.upperBound)
             }
