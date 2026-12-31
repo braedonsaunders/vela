@@ -346,6 +346,7 @@ export const nav: Node = {
         'margin-bottom': '4px',
         'margin-left': gutterSmall['padding-left'],
         'margin-right': gutterSmall['padding-right'],
+        'border-radius': '30px',
       } },
     },
     {
@@ -492,9 +493,12 @@ export const nav: Node = {
           'overflow-x': 'auto',
           'overflow-y': 'hidden',
           'scrollbar-width': 'none',
-          'margin-left': '-16px',
-          'margin-right': '-16px',
-          padding: '12px 16px 6px',
+          // Inside the frame's outline, rounded with it: pills scroll away under its edge.
+          'margin-left': '3px',
+          'margin-right': '3px',
+          'margin-bottom': '3px',
+          'border-radius': '0px 0px 27px 27px',
+          padding: '4px 10px 8px',
         },
       },
       children: destinations(),

@@ -8,7 +8,7 @@ import { episodePage } from '../../../episode-page';
 // Posters and text stay crisp. Under reduced motion every flicker, roll and burst is gone.
 import type { Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const id = 'latenight', version = '1.0.43';
+const id = 'latenight', version = '1.0.44';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 
 // Fonts (licences in ./licences): VT323 for the on-screen display, Michroma for the
@@ -47,7 +47,9 @@ const channel = (num: string, name: string, on: Node['when'], press: { action: '
   style: { position: 'relative', display: 'flex', 'flex-direction': 'row', 'align-items': 'baseline', gap: '5px 5px', height: tall ? '44px' : '36px', 'box-sizing': 'border-box', padding: tall ? '13px 8px 0px 8px' : '9px 8px 0px 8px', 'border-radius': '3px', color: '$ink-dim', 'white-space': 'nowrap', 'flex-shrink': '0', transition: 'background-color 120ms linear, color 120ms linear' },
   hover: { color: '$ink', 'background-color': '$glass' }, focus: { color: '$ink', 'background-color': '$vcr-blue', outline: 'none' },
   children: [
-    { type: 'text', text: num, style: { ...osdText('17px', 'inherit'), 'text-shadow': 'none', opacity: '0.6', 'font-variant-numeric': 'tabular-nums' } },
+    // The mark is drawn: a glyph from another font would push the name off the row's baseline.
+    num ? { type: 'text', text: num, style: { ...osdText('17px', 'inherit'), 'text-shadow': 'none', opacity: '0.6', 'font-variant-numeric': 'tabular-nums' } }
+      : { type: 'icon', symbol: 'forward-chevron', style: { width: '14px', height: '14px', 'align-self': 'flex-start', 'margin-top': '3px', opacity: '0.6', rotate: '90deg' } },
     { type: 'text', text: name, style: { ...osdText('clamp(16px, 2.35vw, 21px)', 'inherit'), 'text-shadow': 'none', 'letter-spacing': '0.04em' } },
     { type: 'box', when: on, groupFocus: { opacity: '0' }, style: { position: 'absolute', left: '10px', right: '12px', bottom: '3px', height: '2px', 'background-color': '$osd', 'box-shadow': '0px 0px 8px $osd-glow' } },
   ] });
@@ -60,7 +62,7 @@ const liveChannel: Node = { ...channel('04', '{s:liveTv}', [{ test: 'env.section
 // in a setup menu under this button, which is lit while the channel on show is one of them.
 const moreOn: Node['when'] = [{ test: 'nav.moreOn' }];
 const moreChannels: Node = { type: 'box', when: [{ test: 'nav.more' }], style: { position: 'relative', display: 'flex', 'flex-direction': 'row', 'flex-shrink': '0' }, children: [
-  { ...channel('▾', '{s:more}', moreOn, { action: 'home' }, 'nav-more', true), id: 'latenight-more', press: { action: 'only', arg: 'more', focus: 'latenight-more-menu' }, label: '{s:moreChannels}',
+  { ...channel('', '{s:more}', moreOn, { action: 'home' }, 'nav-more', true), id: 'latenight-more', press: { action: 'only', arg: 'more', focus: 'latenight-more-menu' }, label: '{s:moreChannels}',
     a11y: { current: moreOn, expanded: [{ test: 'flag:more' }], haspopup: 'menu' } } as Node,
   { type: 'box', id: 'latenight-more-menu', when: [{ test: 'flag:more' }], motion: 'pop', role: 'navigation', label: '{s:moreChannels}', escape: 'more', returnFocus: 'latenight-more',
     style: { position: 'absolute', top: '100%', right: '0px', 'margin-top': '19px', 'z-index': '30', width: '380px', 'max-width': 'calc(100vw - 80px)', 'max-height': '70vh', 'overflow-y': 'auto', 'box-sizing': 'border-box', padding: '14px 12px 12px', display: 'flex', 'flex-direction': 'column', gap: '2px 2px',
@@ -248,14 +250,16 @@ const heroPlay: Node = { type: 'box', press: { action: 'play', arg: '{hero.id}' 
       { type: 'text', when: [{ test: 'heroAct.actionDetail' }], text: '{heroAct.actionDetail}', style: { 'font-family': print, 'font-size': '9.5px', 'letter-spacing': '0.12em', 'text-transform': 'uppercase', opacity: '0.7' } },
     ] },
     // The tape counter: how much of it you have already watched.
-    { type: 'box', when: [{ test: 'heroAct.hasProgress' }], style: { width: '54px', height: '8px', 'box-sizing': 'border-box', border: '1px solid $ink-on-label', padding: '1px' }, children: [
+    { type: 'box', when: [{ test: 'heroAct.hasProgress' }], small: { display: 'none' }, style: { width: '54px', height: '8px', 'box-sizing': 'border-box', border: '1px solid $ink-on-label', padding: '1px' }, children: [
       { type: 'box', style: { height: '4px', width: '{heroAct.progressPct}%', 'min-width': '4px', 'background-image': 'repeating-linear-gradient(90deg, $ink-on-label 0px, $ink-on-label 4px, transparent 4px, transparent 6px)' } },
     ] },
   ] };
 const heroInfo = (primary: boolean): Node => ({ type: 'box', press: { action: 'select', arg: '{hero.kindId}' }, label: '{s:moreInfo}', testId: 'hero-more', when: [{ test: 'heroAct.playable', not: primary }],
-  style: vcrButton(primary), hover: pressed, focus: { ...pressed, 'background-color': '$vcr-blue', 'border-color': '$ink', color: '$ink' }, small: { height: '50px' }, children: [
+  style: vcrButton(primary), hover: pressed, focus: { ...pressed, 'background-color': '$vcr-blue', 'border-color': '$ink', color: '$ink' },
+  // Beside Resume and Restart a phone has room for the mark alone, so all three keep one row.
+  small: primary ? { height: '50px' } : { width: '50px', height: '50px', padding: '0px', 'justify-content': 'center', 'flex-shrink': '0' }, children: [
     { type: 'icon', symbol: 'info', style: { width: '17px', height: '17px' } },
-    { type: 'text', text: '{s:moreInfo}', style: { ...osdText('26px', 'inherit'), 'text-shadow': 'none' } },
+    { type: 'text', text: '{s:moreInfo}', style: { ...osdText('26px', 'inherit'), 'text-shadow': 'none' }, ...(primary ? {} : { small: { display: 'none' } }) },
   ] });
 
 const lateNightHeroTitle: Node = { type: 'text', text: '{hero.name}', role: 'heading', level: 1, style: { 'font-family': print, 'font-size': 'clamp(32px, 6vw, 58px)', 'line-height': '1.04', 'letter-spacing': '0.01em', 'text-transform': 'uppercase', 'line-clamp': '3', 'text-shadow': '2px 0px 0px $chroma-cyan' }, wide: { 'font-size': 'clamp(32px, 6vw, 66px)' }, small: { 'font-size': 'clamp(22px, 6.9vw, 32px)' } };

@@ -1,3 +1,4 @@
+import { headerTarget } from './header-target';
 import { ShellPageOnly, shellPageFill } from './shell-page';
 import { SectionChoice, type SectionChoiceBounds } from './blocks/section-choice';
 import { heldChoiceControls } from './screen/transition';
@@ -864,10 +865,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   if (inHeader && node.press) {
     // A focus fill needs a concrete idle color so the transition clears it on blur.
     rows['background-color'] ??= 'transparent';
-    // Keep the visible TV tab and its focus fill at the document's scale on every canvas.
-    const minimum = env.isTV ? '44px' : '44, 44px';
-    rows['min-width'] = `max(${minimum}, ${rows['min-width'] ?? '0px'})`;
-    rows['min-height'] = `max(${minimum}, ${rows['min-height'] ?? '0px'})`;
+    headerTarget(rows, !!env.isTV);
   }
   if (inHeader) clearFilledLabel(rows, colorAlpha);
   const headerTop = mainHeader ? selectViewport(host, 'header-top', viewportHeaderTop) : undefined;
