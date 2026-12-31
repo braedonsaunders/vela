@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Focusable } from '../src/escape';
 import { firstFocus } from '../src/first-focus';
+import { deferOpeningFocus, holdOpeningFocus, releaseOpeningFocus } from '../src/opening-hold';
 import { openingPressSince } from '../src/route-focus-policy';
 
 function setup(autonomousFocus = true) {
@@ -212,4 +213,27 @@ test('a viewer who moves on while the content is read again keeps that focus', (
   focus.offer({}, 'play');
   runTimers();
   expect(moves).toEqual([]);
+});
+
+test('a page that opens under a notice places its first focus once the notice has gone', () => {
+  const moves: Focusable[] = [];
+  const open = () => firstFocus({
+    move: target => { moves.push(target); }, defer: deferOpeningFocus,
+    viewerMovedSince: () => false, pressedSince: () => false, activeElement: () => undefined,
+    whenLaidOut: (_target, _primary, ready) => ready(), schedule: () => () => undefined,
+  });
+  const primary = {};
+  holdOpeningFocus();
+  open().primaryLaidOut(primary);
+  expect(moves).toEqual([]);
+  expect(releaseOpeningFocus(true)).toBe(true);
+  expect(moves).toEqual([primary]);
+
+  // The viewer walked out of the notice: nothing moves the focus they placed.
+  holdOpeningFocus();
+  open().primaryLaidOut({});
+  expect(releaseOpeningFocus(false)).toBe(false);
+  expect(releaseOpeningFocus(true)).toBe(false);
+  open().primaryLaidOut(primary);
+  expect(moves).toEqual([primary, primary]);
 });

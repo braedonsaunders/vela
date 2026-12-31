@@ -8,6 +8,7 @@ import { FocusBoundary } from '../focus-boundary';
 import { useHost } from '../host';
 import { holdBack } from '../menu-key';
 import { Glyph, Press } from '../widgets/guide/parts';
+import { holdOpeningFocus, releaseOpeningFocus } from '../opening-hold';
 import { borrowFocus, reviveFocus } from '../tv-focus';
 import { usePlayerLook, type PlayerLook } from '../widgets/player/look';
 import { ReminderWarning, reminderKey } from './reminder-warning';
@@ -170,12 +171,31 @@ function ReminderCard({ item, seconds, automatic, ready, busy, error, show, hide
   // Its buttons leave the screen after this, and the focus with them. The player hands its own over.
   useLayoutEffect(() => {
     if (!overPlayer) borrowFocus(BUTTONS);
-    return () => { setTimeout(reviveFocus, 50); };
+    return () => {
+      const had = holding.current;
+      // A page that opened under the notice still has to place its first focus.
+      setTimeout(() => {
+        if (releaseOpeningFocus(had)) borrowFocus('');
+        reviveFocus();
+      }, 50);
+    };
   }, [overPlayer]);
+  const holding = useRef(false);
+  const answering = useRef(busy);
+  answering.current = busy;
   const onHold = look.tenFoot ? (focused: boolean) => {
     clearTimeout(letGo.current);
-    if (focused) hold(true);
-    else letGo.current = setTimeout(() => { if (!yielded.current || !focusReminder()) hold(false); }, 80);
+    if (focused) {
+      holding.current = true;
+      holdOpeningFocus();
+      hold(true);
+    } else letGo.current = setTimeout(() => {
+      // Its buttons take no focus while an answer is on its way.
+      if (answering.current || yielded.current && focusReminder()) return;
+      holding.current = false;
+      releaseOpeningFocus(false);
+      hold(false);
+    }, 80);
   } : undefined;
   // A browser has no preferred focus, and tvOS reads it only as a control appears: ask for the first button
   // once it can be pressed.

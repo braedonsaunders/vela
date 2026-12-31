@@ -19,6 +19,8 @@ type Cancel = () => void;
 interface FocusEnvironment {
   autonomousFocus?: boolean;
   move(target: Focusable, opened: number): void;
+  /** Takes a request that has to wait: a notice over the page has the focus. */
+  defer?(request: () => void): boolean;
   viewerMovedSince(opened: number): boolean;
   pressedSince(opened: number): boolean;
   activeElement(): unknown;
@@ -40,7 +42,7 @@ const PRIMARY_WAIT_MS = 500;
 const SETTLED_MS = 700;
 
 export function firstFocus({
-  move, viewerMovedSince, pressedSince, activeElement, whenLaidOut, autonomousFocus = true, now = Date.now, schedule = after,
+  move, defer, viewerMovedSince, pressedSince, activeElement, whenLaidOut, autonomousFocus = true, now = Date.now, schedule = after,
 }: FocusEnvironment): RouteFocus {
   let opened = now();
   let deadline = opened + OPENING_MS;
@@ -59,7 +61,8 @@ export function firstFocus({
     retry?.();
   };
   const focus = (target: Focusable, rank: number, titlePrimary: boolean, attached: () => boolean,
-    fromLayout = false, request = () => move(target, opened)) => {
+    fromLayout = false, place = () => move(target, opened)) => {
+    const request = () => { if (!defer?.(place)) place(); };
     if (!attached() || !open(titlePrimary) || !takesOpeningFocus(rank, priority, viewerMovedSince(opened))) return;
     priority = rank;
     titleRequest = titlePrimary;

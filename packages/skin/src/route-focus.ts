@@ -12,6 +12,7 @@ import { Dimensions, Platform } from 'react-native';
 import type { Focusable } from './escape';
 import { interruptsReturnFocus, isOpeningDirection, openingPressSince } from './route-focus-policy';
 import { firstFocus, type RouteFocus } from './first-focus';
+import { deferOpeningFocus } from './opening-hold';
 import { viewerScrolledSince } from './opening-scroll';
 import { LaunchInteractive } from './launch-signal';
 import { hasAutonomousFocus, isTvFocus } from './tv-focus';
@@ -51,7 +52,7 @@ export function useRouteFocus(enabled = Platform.isTV): RouteFocus | null {
   enabled = enabled && interactive;
   if (isTvFocus() && enabled) listen();
   return useMemo(() => enabled ? firstFocus({
-    move, viewerMovedSince, pressedSince,
+    move, defer: deferOpeningFocus, viewerMovedSince, pressedSince,
     autonomousFocus: hasAutonomousFocus(),
     activeElement: () => Platform.OS === 'web' ? document.activeElement : undefined,
     whenLaidOut: (target, titlePrimary, ready) => {
