@@ -72,6 +72,9 @@ for (const origin of cases) {
       if (live) {
         // The shell opener can be visible before the guide has landed at noon.
         await expect.poll(async () => (await guideScrollPosition(guide))?.[0] ?? 0).toBeGreaterThan(0);
+        // Its first page of channels can still be on the way, with nothing yet to scroll down to.
+        await expect.poll(() => guide.evaluate(section => [section.querySelector('.vela-guide-canvas-scroll'), ...section.querySelectorAll('div')]
+          .some(node => !!node && node.scrollHeight > node.clientHeight + 120 && /auto|scroll/.test(getComputedStyle(node).overflowY)))).toBe(true);
         const before = (await guideScrollPosition(guide))!;
         const box = (await guide.boundingBox())!;
         await page.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.65);
