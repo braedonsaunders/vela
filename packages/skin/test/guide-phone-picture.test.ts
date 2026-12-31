@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
-import { keepsGuidePreview, phonePicturePlan, phonePicturePlayer, phonePictureSnapshot } from '../src/widgets/guide/phone-picture-plan';
+import { heldGuidePicture, heldPicturePlayer, keepsGuidePreview, phonePicturePlan, phonePicturePlayer, phonePictureSnapshot } from '../src/widgets/guide/phone-picture-plan';
 import { Tile } from '../src/widgets/guide/tile';
 
 test('opening watch on the previewed channel retains the session and player reconciliation identity', async () => {
@@ -118,4 +118,21 @@ test('closing a rotated watch without a preview slot releases its session immedi
   expect(stopped).toEqual(['one']);
   await Promise.resolve();
   tile.dispose();
+});
+
+test('the previous channel stands in the preview until the next one has a picture', () => {
+  const Player = () => null;
+  const news = { sessionId: 'news' } as PlaybackPlan, sport = { sessionId: 'sport' } as PlaybackPlan;
+  const tuning = { state: 'connecting', fullscreen: false } as const;
+  expect(heldGuidePicture(tuning, news, undefined, true)).toBe(news);
+  expect(heldGuidePicture(tuning, news, sport, true)).toBe(news);
+  // A rebuffering channel is its own picture.
+  expect(heldGuidePicture(tuning, news, news, true)).toBeUndefined();
+  expect(heldGuidePicture({ ...tuning, state: 'playing' }, news, sport, true)).toBeUndefined();
+  expect(heldGuidePicture({ ...tuning, state: 'unavailable' }, news, undefined, true)).toBeUndefined();
+  expect(heldGuidePicture(tuning, news, undefined, false)).toBeUndefined();
+  expect(heldGuidePicture({ ...tuning, fullscreen: true }, news, sport, true)).toBeUndefined();
+  const held = heldPicturePlayer(Player, news, {});
+  expect(held.key).toBe(phonePicturePlayer(Player, news, {}).key);
+  expect(held.props).toMatchObject({ sound: { muted: true }, command: { type: 'pause' }, ambient: true });
 });

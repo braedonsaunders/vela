@@ -18,6 +18,7 @@ import type { LiveController } from './controller';
 import { useGuideCovered, useLiveContext } from './live';
 import type { GuideLook } from './look';
 import { Glyph, Line, LiveBadge, Press } from './parts';
+import { useHeldGuidePicture } from './phone-picture';
 import { TilePicture } from './picture';
 import { previewFailureMessage, type TileFocus, type TilePart, type TileView } from './tile';
 
@@ -221,12 +222,12 @@ function TileAction({
 }
 
 function Tuning({ look, still, channelName }: { look: GuideLook; still: boolean; channelName: string }) {
-  const turn = useSharedValue(0);
+  const turn = useSharedValue(0), held = useHeldGuidePicture();
   useEffect(() => {
-    if (still) return;
+    if (still || held) return;
     turn.value = withRepeat(withTiming(1, { duration: 900, easing: Easing.linear }), -1, false);
     return () => cancelAnimation(turn);
-  }, [still, turn]);
+  }, [still, held, turn]);
   const spin = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * 360}deg` }] }));
   return (
     <View
@@ -235,7 +236,7 @@ function Tuning({ look, still, channelName }: { look: GuideLook; still: boolean;
       accessibilityRole="progressbar"
       accessibilityLabel={msg('live.tuning', { channel: channelName })}
     >
-      <Animated.View
+      {held ? null : <Animated.View
         style={[
           {
             width: 18,
@@ -247,7 +248,7 @@ function Tuning({ look, still, channelName }: { look: GuideLook; still: boolean;
           },
           spin,
         ]}
-      />
+      />}
     </View>
   );
 }

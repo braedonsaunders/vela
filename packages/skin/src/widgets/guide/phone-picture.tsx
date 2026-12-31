@@ -6,7 +6,7 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { PlaybackPlan, Snapshot, VelaPlayerViewProps } from '@vela/player-api';
 import { useGuideCovered, useLiveContext, useLiveTile } from './live';
-import { keepsGuidePreview, phonePicturePlan, phonePicturePlayer, phonePictureSnapshot } from './phone-picture-plan';
+import { heldGuidePicture, heldPicturePlayer, keepsGuidePreview, phonePicturePlan, phonePicturePlayer, phonePictureSnapshot } from './phone-picture-plan';
 
 type ViewRef = ComponentRef<typeof View>;
 type Frame = { left: number; top: number; width: number; height: number };
@@ -26,6 +26,14 @@ const PictureContext = createContext<{
 } | null>(null);
 
 export function usePhoneGuidePicture() { return useContext(PictureContext); }
+
+/** Behind the held picture until the first frame of its own. */
+const WAITING = [StyleSheet.absoluteFill, { opacity: 0 }];
+
+const HeldPictureContext = createContext(false);
+
+/** The previous channel still stands in the preview, so tuning needs no spinner of its own. */
+export function useHeldGuidePicture() { return useContext(HeldPictureContext); }
 
 const AbovePictureContext = createContext<{ picturing: boolean; place(id: string, node: ReactNode): void } | null>(null);
 
@@ -120,6 +128,10 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
     retainedSession.current !== undefined && retainedSession.current === tile.plan?.sessionId;
   const plan = phonePicturePlan(tile, promoted.current,
     pipHeld || keepsGuidePreview(preview, covered, tile.muted, retainsPresentedSession), watch?.view.plan);
+  const lastPicture = useRef<PlaybackPlan | undefined>(undefined);
+  if (previewShown && tile.picturePresented && plan) lastPicture.current = plan;
+  const held = heldGuidePicture(tile, lastPicture.current, plan, previewShown && !watch);
+  if (!held && lastPicture.current?.sessionId !== plan?.sessionId) lastPicture.current = undefined;
   const previewPip = !tile.fullscreen &&
     (pipHeld || automaticPreviewPiP && previewShown && tile.state === 'playing' && tile.picturePresented);
   const pipCandidate = previewPip ? plan?.sessionId : undefined;
@@ -161,8 +173,9 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
       if (watchView) watchView.onPictureInPicture?.(event);
       else live.controller.previewPictureInPicture(plan.sessionId, event.active, event.closed);
     },
-    promotePreview: true, style: StyleSheet.absoluteFill,
+    promotePreview: true, style: held ? WAITING : StyleSheet.absoluteFill,
   });
+  const heldPlayer = Player && held && heldPicturePlayer(Player, held, StyleSheet.absoluteFill);
 
   const slots = useMemo(() => ({ ...context, supportsPreviewPiP, geometry }), [context, supportsPreviewPiP, geometry]);
   const picturing = !!watch || !!previewPositioned;
@@ -180,13 +193,13 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
           { overflow: 'hidden', opacity: previewPositioned || heldWatch || watch || pictureInPictureWindow ? 1 : 0,
             backgroundColor: heldWatch || watch || pictureInPictureWindow ? '#000' : undefined },
         ]}>
-          {player}
+          {[heldPlayer, player]}
         </View>
         {previewPositioned && !pictureInPictureWindow && preview && <View pointerEvents="box-none" style={{ position: 'absolute', ...preview.frame, ...(preview.scale !== 1 && {
           width: preview.frame.width / preview.scale, height: preview.frame.height / preview.scale,
           transform: [{ scale: preview.scale }], transformOrigin: 'left top',
         }) }}>
-          {preview.chrome}
+          <HeldPictureContext.Provider value={!!held}>{preview.chrome}</HeldPictureContext.Provider>
         </View>}
         {watch && <View pointerEvents={pictureInPictureWindow ? 'none' : 'auto'}
           style={[StyleSheet.absoluteFill, { zIndex: 1, opacity: pictureInPictureWindow ? 0 : 1 }]}>{watch.chrome}</View>}
