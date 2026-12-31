@@ -1,7 +1,7 @@
 'use strict';
 const http = require('node:http');
 const { randomBytes } = require('node:crypto');
-const { playlistSegmentSeconds, timeshiftLanding } = require('./logic');
+const { playlistSegmentSeconds, followEncoder, timeshiftLanding } = require('./logic');
 function inScope(address, grant) {
   try {
     const url = new URL(address, grant.origin), origin = new URL(grant.origin);
@@ -58,7 +58,11 @@ async function createProxy(grant) {
         if (text.length > 4*1024*1024 || !text.startsWith('#EXTM3U')) throw new Error('Invalid playlist');
         segmentSeconds = playlistSegmentSeconds(text) ?? segmentSeconds;
         if (startup) {
-          const landing = timeshiftLanding(text, response.headers, startup.live, startup.requested);
+          // One opening, one encoder: when another takes the channel over, the host opens it again.
+          const encoder = followEncoder(text, new URL(address).pathname, startup.encoders);
+          text = encoder.playlist;
+          startup.ended ||= encoder.ended;
+          const landing = startup.timeshifted && timeshiftLanding(text, response.headers, startup.live, startup.requested, encoder.skipped);
           if (landing) {
             startup.landing ??= landing;
             text = text.replace(/^#EXT-X-START:.*\r?\n/gm, '')

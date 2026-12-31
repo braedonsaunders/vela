@@ -307,3 +307,23 @@ test('a new live plan starts at the playlist edge unless it names a viewer seek 
   expect(requestedLiveStart({ ...plan, seekGeneration: 2, positionSeconds: 244 }, false)).toBeNull();
   expect(requestedLiveStart({ ...plan, positionSeconds: 0, live: { mode: 'startOver' } }, true)).toBe(0);
 });
+
+test('a channel another encoder takes over is played to that point and opened again there', async () => {
+  const { followEncoder, timeshiftLanding } = require('../logic');
+  const head = (sequence: number) => `#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:${sequence}\n`;
+  const first = (query: string, ...ids: number[]) => `#EXT-X-MAP:URI="/live/init.mp4?t=${query}"\n` + ids.map(id => `#EXTINF:2.0,\n${id}.m4s\n`).join('');
+  const second = (...ids: number[]) => '#EXT-X-DISCONTINUITY\n#EXT-X-MAP:URI="/live/init-2.mp4"\n' + ids.map(id => `#EXTINF:1.0,\n${id}.m4s\n`).join('');
+  const opened = new Map();
+  const follow = (playlist: string, encoders = opened) => followEncoder(playlist, '/live/index.m3u8', encoders);
+  const before = head(10) + first('1', 10, 11), both = head(11) + first('3', 11) + second(12), after = head(12) + second(12, 13);
+  expect(follow(before)).toEqual({ playlist: before, skipped: [], ended: false });
+  expect(follow(head(10) + first('2', 10, 11)).ended).toBe(false);
+  expect(follow(both)).toEqual({ playlist: head(11) + first('3', 11) + '#EXT-X-ENDLIST\n', skipped: [], ended: true });
+  expect(follow(after)).toEqual({ playlist: head(12) + '#EXT-X-ENDLIST\n', skipped: [], ended: true });
+  // Opened again: only the next encoder, on the channel's clock.
+  const next = new Map(), reopened = follow(both, next);
+  expect(reopened).toEqual({ playlist: head(12) + second(12), skipped: [2], ended: false });
+  const headers = new Headers({ 'X-Ether-Live-Media-Sequence': '11', 'X-Ether-Live-Window-Start': '100' });
+  expect(timeshiftLanding(reopened.playlist, headers, {}, 102, reopened.skipped)).toEqual({ offset: 0, segmentStart: 102, position: 102 });
+  expect(follow(after, next)).toEqual({ playlist: after, skipped: [], ended: false });
+});
