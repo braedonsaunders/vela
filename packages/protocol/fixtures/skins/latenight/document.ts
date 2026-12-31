@@ -8,7 +8,7 @@ import { episodePage } from '../../../episode-page';
 // Posters and text stay crisp. Under reduced motion every flicker, roll and burst is gone.
 import type { Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const id = 'latenight', version = '1.0.46';
+const id = 'latenight', version = '1.0.47';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 
 // Fonts (licences in ./licences): VT323 for the on-screen display, Michroma for the
@@ -41,7 +41,7 @@ const snow = (motion: string, extra: Partial<Node> = {}): Node => ({ type: 'box'
 const wordmark = (h: number): Node => ({ type: 'image', src: 'assets/brand/vela-lockup.svg', alt: '', style: { width: `${Math.round(h * 2.629)}px`, height: `${h}px` } });
 
 // A channel on the dial: number, then name. The current one is lit like a VCR menu row.
-// `tall`: a 44px target (More and its menu's rows).
+// `tall`: a 44px target (the rows of More's menu; on the dial, touch grows every channel alike).
 const channel = (num: string, name: string, on: Node['when'], press: { action: 'home' | 'library' | 'live'; arg?: string }, testId?: string, tall = false): Node => ({
   type: 'box', group: true, press, label: name, testId, a11y: { current: on },
   style: { position: 'relative', display: 'flex', 'flex-direction': 'row', 'align-items': num ? 'baseline' : 'flex-start', gap: '5px 5px', height: tall ? '44px' : '36px', 'box-sizing': 'border-box', padding: tall ? '13px 8px 0px 8px' : '9px 8px 0px 8px', 'border-radius': '3px', color: '$ink-dim', 'white-space': 'nowrap', 'flex-shrink': '0', transition: 'background-color 120ms linear, color 120ms linear' },
@@ -63,7 +63,7 @@ const liveChannel: Node = { ...channel('04', '{s:liveTv}', [{ test: 'env.section
 // in a setup menu under this button, which is lit while the channel on show is one of them.
 const moreOn: Node['when'] = [{ test: 'nav.moreOn' }];
 const moreChannels: Node = { type: 'box', when: [{ test: 'nav.more' }], style: { position: 'relative', display: 'flex', 'flex-direction': 'row', 'flex-shrink': '0' }, children: [
-  { ...channel('', '{s:more}', moreOn, { action: 'home' }, 'nav-more', true), id: 'latenight-more', press: { action: 'only', arg: 'more', focus: 'latenight-more-menu' }, label: '{s:moreChannels}',
+  { ...channel('', '{s:more}', moreOn, { action: 'home' }, 'nav-more'), id: 'latenight-more', press: { action: 'only', arg: 'more', focus: 'latenight-more-menu' }, label: '{s:moreChannels}',
     a11y: { current: moreOn, expanded: [{ test: 'flag:more' }], haspopup: 'menu' } } as Node,
   { type: 'box', id: 'latenight-more-menu', when: [{ test: 'flag:more' }], motion: 'pop', role: 'navigation', label: '{s:moreChannels}', escape: 'more', returnFocus: 'latenight-more',
     style: { position: 'absolute', top: '100%', right: '0px', 'margin-top': '19px', 'z-index': '30', width: '380px', 'max-width': 'calc(100vw - 80px)', 'max-height': '70vh', 'overflow-y': 'auto', 'box-sizing': 'border-box', padding: '14px 12px 12px', display: 'flex', 'flex-direction': 'column', gap: '2px 2px',
