@@ -19,7 +19,9 @@ import { recentLiveChannels, tvLivePanelKey, tvLivePlayerAction, type TvLivePane
 const ROW_ENTRY = 'player-live-channel-0';
 const TO_GUIDE = 'player-live-open-guide';
 const ROW_PREFIX = 'player-live-channel-';
-export const LIVE_ROW_HEIGHT = 76;
+/** The channel row's height as a design size: what it holds scales with the screen, and so does it. */
+const LIVE_ROW_HEIGHT = 74;
+export const liveRowHeight = (look: Pick<PlayerLook, 'size'>) => look.size(LIVE_ROW_HEIGHT);
 
 type LiveKey = 'up' | 'down' | 'left' | 'right' | 'select';
 
@@ -123,7 +125,7 @@ export function TvLivePlayerRow({ channel, remote, bottom, look }: { channel: st
     });
   const focus = (id: string, name: string) => { setSelected(name); remote.noteRowFocus(id); };
   return <View ref={root} testID="player-live-channel-row" pointerEvents="box-none" style={{
-    position: 'absolute', left: look.gutter, right: look.gutter, bottom, height: LIVE_ROW_HEIGHT,
+    position: 'absolute', left: look.gutter, right: look.gutter, bottom, height: liveRowHeight(look),
     flexDirection: 'row', gap: look.size(8), zIndex: 3,
   }}>
     {tiles.map((item, i) => <Press key={item.id} testID={`${ROW_PREFIX}${i}`} focusID={`${ROW_PREFIX}${i}`} nativeID={railId(item.id)}

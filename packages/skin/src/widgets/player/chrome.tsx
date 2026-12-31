@@ -30,7 +30,7 @@ import { STATS_CLOSE, StatsOverlay } from './stats-overlay';
 import { statsCardPlace } from './performance';
 import { playbackInfoLayout } from './info-layout';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
-import { LIVE_ROW_HEIGHT, TvLivePlayerPanels, TvLivePlayerRow, useTvLivePlayer } from './tv-live';
+import { liveRowHeight, TvLivePlayerPanels, TvLivePlayerRow, useTvLivePlayer } from './tv-live';
 import { useShortcuts } from './keys';
 import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
@@ -1043,7 +1043,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const liveChannelRow = liveRemote.active && bottomBarVisible && !flipActive && !opened && !info && !card
     && !liveRemote.panel && !live.dialled && !scrubPreviewUp;
   const liveRowBottom = bottomClearance + look.size(6);
-  const accessoryBounds = liveChannelRow ? { top: height - frame.bottom - liveRowBottom - LIVE_ROW_HEIGHT,
+  const accessoryBounds = liveChannelRow ? { top: height - frame.bottom - liveRowBottom - liveRowHeight(look),
     bottom: height - frame.bottom - liveRowBottom } : pausedRowBounds;
   const pauseHeading = view.state === 'paused' && state.target?.kind === 'title'
     ? pausedTitle(state.target.id, state.title, state.playingTitle) : undefined;
