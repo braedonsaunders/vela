@@ -125,6 +125,18 @@ test('on a TV the notice over the picture answers the remote, and Back dismisses
     await page.keyboard.press('Escape');
     await expect.poll(() => notice.count()).toBe(0);
     expect(new URL(page.url()).pathname).toBe('/vela/watch/channel-1');
+
+    // It takes the remote from standing controls too, and keeps it as they go.
+    await clock(null);
+    const third = await mark('channel-3');
+    await page.keyboard.press('Enter');
+    await expect.poll(focused).toBe('Pause');
+    await clock(new Date(Number(third) - 4 * MINUTE).toISOString());
+    await expect.poll(focused).toBe('Watch');
+    await expect.poll(chromeHidden, { timeout: 20_000 }).toBe(2);
+    expect(await focused()).toBe('Watch');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate(() => decodeURIComponent(location.pathname))).toContain('channel-3');
   } finally {
     await clock(null);
   }

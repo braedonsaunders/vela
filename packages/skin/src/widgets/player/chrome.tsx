@@ -62,7 +62,7 @@ import { END_WATCH_INITIAL, endReturnTitle, upNextDue, upNextEnd, upNextEnded, u
 import { useVela, useVelaState } from '@vela/core/react';
 import { VersionsSheet } from '../title-actions';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
-import { useReminderRemote } from '../../surfaces/reminder-notice';
+import { focusReminder, useReminderRemote } from '../../surfaces/reminder-notice';
 import { PlayerToasts, takeToastKey } from '../../surfaces/toasts';
 import { guidedTvFocus, isTvFocus, isTvFormFactor, lastInput, modalFocus, playerFocusHost, playerHoldsPressFocus, reportsFocusMoves, reportsPressFocus, subscribeFocusMoves, systemTvFocus, type FocusMove, type FocusTargetRef } from '../../tv-focus';
 
@@ -790,17 +790,26 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const guidedTV = guidedTvFocus();
   // A reminder over the picture answers the remote like the channel panels do.
   const reminder = useReminderRemote();
+  const reminded = reminder.wants && !failed && !showUpNext && !opened && !info && !liveRemote.panel;
   const focusAfterReminder = useRef<() => void>(() => undefined);
   focusAfterReminder.current = () => {
     if (state.routeFocused === false || showUpNext || opened || info || liveRemote.panel) return;
     if (idle.visible) focusPlayerButton(rowOrigin.current?.id ?? 'player-toggle');
     else pictureRef.current?.requestTVFocus?.();
   };
-  useEffect(() => reminder.held ? () => focusAfterReminder.current() : undefined, [reminder.held]);
+  useLayoutEffect(() => {
+    if (!reminded) return;
+    reminder.yielded.current = true;
+    focusReminder();
+    return () => {
+      reminder.yielded.current = false;
+      focusAfterReminder.current();
+    };
+  }, [reminded]);
   const backAction = watchBackAction({
     routeFocused: state.routeFocused !== false,
     upNext: showUpNext,
-    menuOpen: opened !== null || !!liveRemote.panel || reminder.held,
+    menuOpen: opened !== null || !!liveRemote.panel || reminded,
     info,
     failed: !!failed,
     disc: !!state.disc,
@@ -857,8 +866,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     statsShown, rowControls: rowControls.current, unpinStats: () => leaveStats.current(),
     hideControls: hideToPicture,
     liveKey: live.live || live.archive ? live.key : undefined,
-    livePanelOpen: !!liveRemote.panel || reminder.held,
-    closeLivePanel: () => { if (reminder.held) reminder.leave.current?.(); else liveRemote.side('back'); },
+    livePanelOpen: !!liveRemote.panel || reminded,
+    closeLivePanel: () => { if (reminded) reminder.leave.current?.(); else liveRemote.side('back'); },
     tvLiveKey: (key, origin) => liveRemote.key(key, origin ?? (pictureFocused.current ? PICTURE_TEST_ID
       : remoteTimeline.current?.focused ? SCRUBBER_TEST_ID : rowOrigin.current?.id),
     idle.visible && !channelFlip.active, rowControls.current, () => {
@@ -1270,7 +1279,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   useEffect(() => { if (!kept) runHandOff({ type: 'keptGone', pending: remote.requests.pending() }); }, [kept]);
   // Anything that takes the player elsewhere ends a hand-off to the picture without hiding the controls.
   const elsewhere = playerElsewhere({
-    upNext: showUpNext, failed: !!failed, info, menuOpen: opened !== null || reminder.held, routeFocused: state.routeFocused !== false, ended: view.state === 'ended',
+    upNext: showUpNext, failed: !!failed, info, menuOpen: opened !== null || reminded, routeFocused: state.routeFocused !== false, ended: view.state === 'ended',
   });
   elsewhereRef.current = elsewhere;
   useEffect(() => {
@@ -1321,7 +1330,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
         accessibilityElementsHidden={stageHidden || undefined}
         importantForAccessibility={stageHidden ? 'no-hide-descendants' : undefined}
         // A skip button over the hidden chrome takes focus instead, so select skips.
-        hasTVPreferredFocus={picturePreferredFocus(!skip && !idle.visible)}
+        hasTVPreferredFocus={picturePreferredFocus(!skip && !reminded && !idle.visible)}
       />}
       {/* A touch on an overlay's control ends a run of picture taps, as one on the chrome's does. */}
       <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onTouchStart={touchInterrupt} onPointerDown={touchInterrupt}>
@@ -1352,7 +1361,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
         <TopBar Layer={state.NativeControlsLayer} Button={state.NativeControlsButton}
-          armed={state.routeFocused !== false && !blocked && !opened && !info && !reminder.held}
+          armed={state.routeFocused !== false && !blocked && !opened && !info && !reminded}
           menuOpen={!!opened} facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look}
           channel={live.heading?.channel}
           title={pauseHeading?.name || live.heading?.programme || state.title} logo={pauseHeading?.logo}
@@ -1361,7 +1370,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           bleed={bleeds.top} fadeTrim={Math.max(0, topBarHeight - topBoundary)} />
       </View>
       {/* Alert toasts stay under the bars so a menu always covers them. */}
-      <PlayerToasts active={state.routeFocused !== false} keysBlocked={opened !== null} look={look} top={chromeUp ? headerAnchor : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}
+      <PlayerToasts active={state.routeFocused !== false} keysBlocked={opened !== null} look={look} top={Math.max(chromeUp ? headerAnchor : look.small ? 18 : look.size(30), reminder.bottom && reminder.bottom + look.size(10))} playingChannelId={live.live ? live.channelId : ''}
         right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined}
         onBounds={steady.measureToasts} />
       {/* The same layer for every menu: Android drops the open dialog when this row's layer changes under it,
@@ -1369,7 +1378,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       <View style={[styles.bottom, { bottom: surfaces.lift }, opened !== null && styles.menuAboveStatus,
         transportLayer]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} >
-        <BottomBar remoteElsewhere={info || reminder.held} onInputActivity={steady.nativeActivity} noteNativeSeek={steady.nativeSeek} rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
+        <BottomBar remoteElsewhere={info || reminded} onInputActivity={steady.nativeActivity} noteNativeSeek={steady.nativeSeek} rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
           openRowInfo={steady.openRowInfo} recoverRowInfo={steady.recoverRowInfo} openInfo={steady.openInfo}
           look={look}
           state={controlsState}

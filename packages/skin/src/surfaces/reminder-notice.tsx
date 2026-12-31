@@ -31,14 +31,19 @@ const ReminderContext = createContext<Notice | null>(null);
 const ANSWER_ID = 'live-reminder-answer';
 
 interface ReminderRemote {
-  /** A button of the notice has the TV focus, so the remote answers it and not the page under it. */
-  held: boolean;
-  hold(held: boolean): void;
+  /** The notice over the player asks for the remote; the player steps aside when no menu of its own is open. */
+  wants: boolean;
+  /** Where the notice ends, for the alerts that stand below it; 0 without one. */
+  bottom: number;
+  note(change: Partial<Pick<ReminderRemote, 'wants' | 'bottom'>>): void;
+  /** The player has stepped aside, so focus that slips away comes back to the notice. */
+  yielded: { current: boolean };
   /** Back while the notice has the remote. */
   leave: { current?: () => void };
 }
 
-const NO_REMOTE: ReminderRemote = { held: false, hold: () => undefined, leave: {} };
+const NO_REMOTE: ReminderRemote = { wants: false, bottom: 0, note: () => undefined, yielded: { current: false }, leave: {} };
+export const focusReminder = () => focusElement(ANSWER_ID);
 /** Apart from the notice itself, whose countdown redraws several times a second. */
 const ReminderRemoteContext = createContext(NO_REMOTE);
 export const useReminderRemote = () => useContext(ReminderRemoteContext);
@@ -128,9 +133,12 @@ export function ReminderNoticeProvider({ children, watch }: {
     show, hide, answer: (action: Answer) => { void act(item, action); },
     clear: () => setFailure(undefined),
   } : null;
-  const [held, hold] = useState(false);
+  const [place, setPlace] = useState({ wants: false, bottom: 0 });
+  const note = useCallback<ReminderRemote['note']>(change => setPlace(old =>
+    Object.entries(change).every(([key, value]) => old[key as keyof typeof old] === value) ? old : { ...old, ...change }), []);
+  const yielded = useRef(false);
   const leave = useRef<(() => void) | undefined>(undefined);
-  const remote = useMemo(() => ({ held, hold, leave }), [held]);
+  const remote = useMemo(() => ({ ...place, note, yielded, leave }), [place, note]);
   return <ReminderRemoteContext.Provider value={remote}>
     <ReminderContext.Provider value={notice}>{children}</ReminderContext.Provider>
   </ReminderRemoteContext.Provider>;
@@ -146,25 +154,27 @@ function ReminderCard({ item, seconds, automatic, ready, busy, error, show, hide
   const look = usePlayerLook();
   const { viewport } = useHost();
   useLayoutEffect(() => hide, [hide]);
-  const { held, hold, leave } = useReminderRemote();
+  const { note, yielded, leave } = useReminderRemote();
+  const [held, hold] = useState(false);
   // A switch that is still minutes away only informs. Its countdown takes the remote, so it can be cancelled.
   const takesFocus = !!error || !automatic || seconds <= 30;
   const dismiss = error ? clear : () => { if (ready && !busy) answer('dismiss'); };
   leave.current = dismiss;
   // Focus leaves one button before it reaches the other; only a lasting loss gives the remote back.
   const letGo = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useLayoutEffect(() => () => { clearTimeout(letGo.current); hold(false); leave.current = undefined; }, [hold, leave]);
+  useLayoutEffect(() => () => { clearTimeout(letGo.current); note({ wants: false, bottom: 0 }); leave.current = undefined; }, [note, leave]);
   // Its buttons leave the screen after this, and the focus with them.
   useEffect(() => () => { setTimeout(reviveFocus, 50); }, []);
   const onHold = look.tenFoot ? (focused: boolean) => {
     clearTimeout(letGo.current);
     if (focused) hold(true);
-    else letGo.current = setTimeout(() => hold(false), 80);
+    else letGo.current = setTimeout(() => { if (!yielded.current || !focusReminder()) hold(false); }, 80);
   } : undefined;
   // A browser has no preferred focus, and tvOS reads it only as a control appears: ask for the first button
   // once it can be pressed.
   const asksFocus = look.tenFoot && takesFocus && (!!error || ready && !busy);
-  useEffect(() => { if (asksFocus) focusElement(ANSWER_ID); }, [asksFocus, error]);
+  useEffect(() => { if (asksFocus) focusReminder(); }, [asksFocus, error]);
+  useLayoutEffect(() => note({ wants: overPlayer && asksFocus }), [note, overPlayer, asksFocus]);
   useLayoutEffect(() => {
     if (!held || Platform.OS !== 'web') return;
     const back = (event: KeyboardEvent) => {
@@ -188,7 +198,8 @@ function ReminderCard({ item, seconds, automatic, ready, busy, error, show, hide
   const logo = safeLogo(item.channelLogo, origin);
   return (
     <View pointerEvents="box-none" style={styles.layer}>
-      <View testID="live-reminder-notice" onLayout={show}
+      <View testID="live-reminder-notice"
+        onLayout={({ nativeEvent: { layout } }) => { show(); note({ bottom: layout.y + layout.height }); }}
         style={{ position: 'absolute', top: viewport.insets.top + gutter, right: Math.max(gutter, (viewport.width < width + 3 * gutter ? (viewport.width - width) / 2 : viewport.insets.right)),
           width, padding: size(14), gap: size(13), borderRadius: look.radiusPanel, backgroundColor: look.raised,
           borderColor: look.glassEdge, borderWidth: 1, boxShadow: `0px 8px 24px ${look.shadow}` }}>
@@ -201,8 +212,8 @@ function ReminderCard({ item, seconds, automatic, ready, busy, error, show, hide
           </View>
         </View>
         {error ? <Text style={look.text(14)}>{error}</Text> : null}
-        <FocusBoundary active trap={held && overPlayer} style={styles.actions}
-          {...(Platform.OS === 'web' && held && overPlayer ? { dataSet: { velaDirectionScope: '' } } : {})}>
+        <FocusBoundary active trap={overPlayer && asksFocus} style={styles.actions}
+          {...(Platform.OS === 'web' && overPlayer && asksFocus ? { dataSet: { velaDirectionScope: '' } } : {})}>
           {error ? <NoticeButton look={look} label={msg('liveReminder.keepWatching')} action={clear} enabled preferred takesFocus onHold={onHold} /> : <>
             <NoticeButton look={look} label={msg(automatic ? 'liveReminder.cancel' : 'liveReminder.watch')}
               action={() => answer(automatic ? 'dismiss' : 'watch')} enabled={ready && !busy} preferred takesFocus={takesFocus} onHold={onHold} />

@@ -11,7 +11,7 @@ import { HostContext, useHost } from '@vela/skin/src/host';
 import { usePlayerLook } from '@vela/skin/src/widgets/player/look';
 import { SurfaceAppContext, type SurfaceApp } from '@vela/skin/src/surfaces/view';
 import { useAbovePicture } from '@vela/skin/src/widgets/guide/phone-picture';
-import { ReminderNoticeLayer, ReminderNoticeProvider } from '@vela/skin/src/surfaces/reminder-notice';
+import { ReminderNoticeLayer, ReminderNoticeProvider, useReminderRemote } from '@vela/skin/src/surfaces/reminder-notice';
 import { AppToasts, SurfaceAlertFeed } from '@vela/skin/src/surfaces/toasts';
 import { HomeRowSurface, PluginSlotSurfaces, TitlePanels } from '@vela/skin/src/surfaces/slots';
 import { SurfaceSlots, type SurfaceSlotViews } from '@vela/skin/src/render';
@@ -152,5 +152,6 @@ function Placed({ pathname }: { pathname: string }) {
   });
   const right = (viewport.sides?.right ?? viewport.insets.right) + look.gutter;
   const keysBlocked = menuHoldingBack || host.env.flags.some(flag => flag === 'menu' || flag === 'more');
-  return <AppToasts look={look} {...placement} right={right} keysBlocked={keysBlocked} />;
+  const { bottom } = useReminderRemote();
+  return <AppToasts look={look} {...placement} top={Math.max(placement.top, bottom && bottom + look.size(10))} right={right} keysBlocked={keysBlocked} />;
 }
