@@ -727,6 +727,48 @@ test.each([1_500, 10_000, 20_000])('settled touch fills nearby rows at the new t
   } finally { close(); controller.dispose(); }
 });
 
+for (const away of ['behind a channel', 'on another page'] as const) {
+  test(`the whole lineup reaches a guide that was ${away} when it arrived`, async () => {
+    const time = clock();
+    const channels = Array.from({ length: 100 }, (_, i) => ({
+      id: String(i), name: `Channel ${i}`, number: String(i + 1), kind: 'tv' as const, artwork: [], favorite: false,
+    }));
+    let finish!: () => void;
+    const remaining = new Promise<void>(resolve => { finish = resolve; });
+    const controller = new LiveController({
+      nativeTvGuide: true, timing: time.timing, scope: `native-tv-away-${++sequence}`,
+      memory: { get: () => null, set: () => {} }, openWatch: () => {},
+      source: {
+        channels: async () => { throw new Error('Expected bulk lineup'); },
+        guideLineup: async first => {
+          first?.(channels.slice(0, 40));
+          await remaining;
+          return channels;
+        },
+        guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),
+        tune: async () => { throw new Error('Unexpected preview'); }, stop: async () => {},
+      },
+    });
+    let close = controller.open('guide', false);
+    const leaveApp = controller.open('home', false);
+    try {
+      // The opening rows are drawn and nothing is being read any more except the rest of the lineup.
+      await time.advance(3000);
+      expect(controller.view().guide!.partialLineup).toBe(true);
+      if (away === 'behind a channel') controller.setGuideCovered(true);
+      else close();
+      await time.advance(1000);
+      finish();
+      await time.settle();
+      await time.advance(1000);
+      if (away === 'behind a channel') controller.setGuideCovered(false);
+      else close = controller.open('guide', false);
+      await waitForGuidePublication(time, () => controller.view().guide?.channels.length === 100);
+      expect(controller.view().guide!.partialLineup).toBeFalsy();
+    } finally { finish(); close(); leaveApp(); controller.dispose(); }
+  });
+}
+
 test('Android TV can load Right runway while the opening lineup still has pages outstanding', async () => {
   const time = clock();
   const channels = Array.from({ length: 100 }, (_, i) => ({

@@ -121,8 +121,9 @@ export function guideAiringSuccessor(channel: GuideChannel, previous: GuideProgr
   return now && now !== previous.id ? channel.programmes.find(programme => programme.id === now) : undefined;
 }
 
-/** A replayed programme stays the place to return to after it ends; a live channel moves on. */
-export type GuidePlaybackPlace = Pick<GuideSelection, 'channel' | 'programme'> & { replay?: boolean };
+/** A replayed programme stays the place to return to after it ends; a live channel moves on.
+ * `flicked`: another channel than the one opened from the guide, so the guide lands on it at now. */
+export type GuidePlaybackPlace = Pick<GuideSelection, 'channel' | 'programme'> & { replay?: boolean; flicked?: boolean };
 
 /** Restore on the tuned channel even when its original programme leaves the listings window. */
 export function playbackGuideSelection(rows: readonly GuideChannel[], place: GuidePlaybackPlace, minute: number) {

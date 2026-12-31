@@ -131,6 +131,7 @@ interface PressProps {
   containedFocus?: boolean;
   /** The control Up leads to, where the page names one. */
   nextFocusUp?: number;
+  nextFocusDown?: number;
   /** Touch reach past the drawn edge (a phone's 36pt control in its 44pt target). */
   hitSlop?: number | { top?: number; bottom?: number; left?: number; right?: number };
 }
@@ -216,7 +217,7 @@ export function Press(props: PressProps) {
   return (
     <AnimatedPressable
       ref={attachTarget}
-      nextFocusDown={!props.containedFocus && navigation && directsDown ? nextDown : undefined}
+      nextFocusDown={!props.containedFocus && navigation && directsDown ? nextDown : props.nextFocusDown}
       nextFocusUp={!props.containedFocus && navigation && onKey ? node : props.nextFocusUp}
       nextFocusLeft={!props.containedFocus && navigation && onKey ? node : undefined}
       nextFocusRight={!props.containedFocus && navigation && onKey ? node : undefined}

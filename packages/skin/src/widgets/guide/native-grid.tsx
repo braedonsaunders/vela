@@ -404,6 +404,11 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     restoreAfterPlayback(place) {
       // A touch activation already updated the native cursor. Leave its scroll position alone.
       if (touch) return true;
+      if (place.flicked && index.has(place.channel)) {
+        time.current = Math.max(0, props.liveView().guide?.nowMinute ?? model.nowMinute);
+        enter(place.channel, time.current, true, liveLeft(time.current));
+        return true;
+      }
       const target = nativeGuidePlaybackTarget(Surface.retainWhileCovered === true || web, place.channel,
         { channel: nativeChannel.current, minute: time.current });
       if (target.retainPosition) {

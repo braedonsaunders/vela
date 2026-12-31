@@ -492,6 +492,16 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     controller.watch(channelId, Surface?.retainWhileCovered, promote,
       sideways && controller.guidePreviewEnabled ? 'sideways' : undefined);
   }, [controller, Surface, sharedPicture, phonePicture, sideways]);
+  /** Channels flicked past in full screen take the guide along: it comes back on the one still playing. */
+  const followWatched = () => {
+    const place = returnFromPlayback.current;
+    const watched = controller.watchedChannel;
+    if (!place || place.replay || !watched || watched === place.channel) return;
+    const channel = guideRowById(rows, watched);
+    if (!channel) return;
+    returnFromPlayback.current = { channel: watched, programme: channel.nowId, flicked: true };
+    select(channel, programmeAt(channel, Math.max(0, model.nowMinute)) ?? null);
+  };
   const watchPreview = useCallback(() => {
     const playing = controller.view().tile;
     if (!tvPromote || playing.fullscreen || playing.state !== 'playing' || !playing.channelId) return false;
@@ -773,7 +783,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       moveFromSelection={showGrid ? key => grid.current?.moveFromSelection?.(key) : undefined}
       escape={escape} top={toNavigation} rewind={rewind}>
     <GuideReturnFocus key={gridInstance} shown={visible} grid={grid} place={returnFromPlayback}
-      landOpening={landOpening} landNow={() => {
+      followWatched={followWatched} landOpening={landOpening} landNow={() => {
         controller.chooseDay(0);
         grid.current?.jumpNow(highlighted.channel);
       }} />
@@ -1157,8 +1167,9 @@ function PhoneGuideToolbar({ look, side, mode, onMode, touch, showGrid, expanded
 }
 
 /** Route and foreground changes share the return policy for every mounted grid. */
-function GuideReturnFocus({ shown, grid, place, landOpening, landNow }: {
+function GuideReturnFocus({ shown, grid, place, followWatched, landOpening, landNow }: {
   shown: boolean;
+  followWatched(): void;
   grid: React.RefObject<GridHandle | null>;
   place: React.RefObject<GuidePlaybackPlace | null>;
   landOpening(): boolean;
@@ -1169,8 +1180,8 @@ function GuideReturnFocus({ shown, grid, place, landOpening, landNow }: {
   const routeVisible = shown && !covered;
   const visible = routeVisible && foreground;
   const [visit] = useState(() => guideReturnClock(visible));
-  const land = useRef({ landOpening, landNow });
-  land.current = { landOpening, landNow };
+  const land = useRef({ followWatched, landOpening, landNow });
+  land.current = { followWatched, landOpening, landNow };
   useEffect(() => {
     if (!routeVisible) grid.current?.leaveGrid();
   }, [grid, routeVisible]);
@@ -1179,6 +1190,7 @@ function GuideReturnFocus({ shown, grid, place, landOpening, landNow }: {
     if (!visible) return;
     let frame: number | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    if (returning) land.current.followWatched();
     if (returning) frame = requestAnimationFrame(() => {
       if (land.current.landOpening()) return;
       if (returning === 'stale' && grid.current) {

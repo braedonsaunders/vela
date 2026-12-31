@@ -260,6 +260,8 @@ export class LiveController {
   private inputRestTimer?: ReturnType<typeof setTimeout>;
   private guideRest?: { done: Promise<void>; release(): void };
   private openingLineupReady = false;
+  /** Counts the lineups this guide has started over from; a read that finishes for an older one says nothing about this one. */
+  private lineupEpoch = 0;
   private openingTuneOrder: readonly string[] | undefined;
   private retainedIds: string[] = [];
   private unavailableTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1420,6 +1422,9 @@ export class LiveController {
 
   recentWatchChannels(): readonly string[] { return this.recentWatch; }
 
+  /** The channel last on show full screen: the one opened from the guide, or the one flicked to from there. */
+  get watchedChannel(): string | undefined { return this.recentWatch[0]; }
+
   openWatchGuide(): void { this.options.openGuide?.(); }
 
   pickWatchChannel(id: string, playing: string): void {
@@ -1652,6 +1657,7 @@ export class LiveController {
     this.tvViewport = undefined;
     this.tvVerticalPage = undefined;
     this.openingLineupReady = false;
+    this.lineupEpoch++;
     this.openingTuneOrder = undefined;
     this.completed.clear();
     this.viewportCompleted.clear();
@@ -1876,9 +1882,13 @@ export class LiveController {
       ? useOpeningRows && this.guide?.partialLineup ? base
         : openingChannel ? [openingChannel] : []
       : undefined;
+    const lineupEpoch = this.lineupEpoch;
     const onLineupReady = opening && useOpeningRows ? () => {
-      if (cancelled() || this.openingLineupReady) return;
+      // The rows this read was for may be off screen, or the guide behind a channel, by the time the whole
+      // lineup is here. It is the same lineup all the same, and nothing asks for it a second time.
+      if (this.disposed || this.lineupEpoch !== lineupEpoch || this.openingLineupReady) return;
       this.openingLineupReady = true;
+      this.fetchQueued = true;
       this.scheduleFetch(0);
     } : undefined;
     const openingRows = !foreground && readingGuide && !this.guide ? this.rememberedOpening(openingChannel) : undefined;

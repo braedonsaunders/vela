@@ -602,7 +602,8 @@ function SharedGuideGrid(props: GridProps) {
     restoreAfterPlayback(place) {
       if (!props.active || !landed.current || nativeReady && !canvasWidth ||
           scrollable && (!positioned || !scrollLayoutReady)) return false;
-      const target = playbackGuideSelection(rows, place, focusMinute.current >= 0 ? focusMinute.current : landing.minute);
+      const target = playbackGuideSelection(rows, place, place.flicked && model.nowMinute >= 0 ? model.nowMinute
+        : focusMinute.current >= 0 ? focusMinute.current : landing.minute);
       if (!target) return true;
       clearDirection();
       if (scrollable) scrollTo(currentX() / scale, false);

@@ -80,3 +80,32 @@ for (const tv of [false, true]) test(`${tv ? 'a web TV remote' : 'a keyboard'} k
   await expect.poll(path, { timeout: 45_000 }).toBe('/vela/watch/channel-5');
   expect(opened).not.toContain('/vela/watch/channel-4');
 });
+
+test('the guide comes back on the channel flicked to in full screen', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  const path = () => new URL(page.url()).pathname;
+  const focusedChannel = () => page.evaluate(() =>
+    document.activeElement?.closest('[data-channel]')?.getAttribute('data-channel') ?? document.activeElement?.getAttribute('data-testid') ?? '');
+  await app.open('/vela/live');
+  const rail = page.getByTestId('guide-rail-channel-1');
+  await rail.waitFor();
+  await expect.poll(async () => {
+    await rail.focus();
+    return rail.evaluate(node => new Promise<boolean>(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve(node === document.activeElement)))));
+  }).toBe(true);
+  await page.keyboard.press('Enter');
+  await expect.poll(path, { timeout: 45_000 }).toBe('/vela/watch/channel-1');
+  await waitForVideoPlayback(browser, screen);
+  await browser.mouse.move(2, 2);
+  await expect.poll(() => page.locator('[data-player-focus-zone][inert]').count(), { timeout: 45_000 }).toBe(2);
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(path, { interval: 30 }).toBe('/vela/watch/channel-2');
+  await page.waitForTimeout(900);
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(path, { interval: 30 }).toBe('/vela/watch/channel-3');
+  await page.goBack();
+  await expect.poll(path).toBe('/vela/live');
+  await expect.poll(focusedChannel).toMatch(/channel-3\b/);
+});
