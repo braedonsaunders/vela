@@ -117,6 +117,7 @@ func key(_ plan: VelaPlan) -> String { plan.sourceKey(plan.selectedPath!) }
         precondition(clock.origin(of: window, elapsed: 8) == 3604)
         window.edge = nil
         precondition(clock.origin(of: window, elapsed: 8) == nil)
+        precondition(clock.now(elapsed: 8) == 7208)
         // A programme from its start and a channel without rewind keep the engine's own count.
         for other in [VelaPlanLive(mode: "startOver", liveEdgeSeconds: 7200, windowStartSeconds: 0, edgeAt: running.edgeAt, timeshift: .init()),
                       VelaPlanLive(mode: "adaptive", liveEdgeSeconds: 7200, windowStartSeconds: 3600, edgeAt: running.edgeAt, timeshift: nil),

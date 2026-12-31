@@ -51,6 +51,9 @@ final class PlaybackSession {
     private var timeline = MediaTimeline()
     /// When the plan's live edge was current (system uptime).
     private var broadcastRead = 0.0
+    /// Whether the engine has said where it is on a broadcast; until then the picture counts as live.
+    private var broadcastPlaced = false
+    private var broadcastSettled = false
     /// The external subtitle added to this load's engine and selected.
     private var sidecar = SidecarSubtitle()
     private var lastCommand = -1
@@ -502,7 +505,10 @@ final class PlaybackSession {
         state.receivedMediaBytes = nil
         // Until the engine's clock arrives, the title position the item starts at (not zero).
         let startPosition = position ?? plan.positionSeconds
-        if !plan.isLive { state.position = startPosition }
+        broadcastPlaced = false
+        broadcastSettled = false
+        if let clock = BroadcastClock(plan.live) { state.position = clock.now(elapsed: broadcastElapsed) }
+        else if !plan.isLive { state.position = startPosition }
         pendingSeek = nil
         pendingLiveStart = plan.explicitLiveStart(firstLoad: loadedLiveSession != plan.sessionId, recoveryPosition: position)
         if plan.isLive { loadedLiveSession = plan.sessionId }
@@ -678,7 +684,7 @@ final class PlaybackSession {
     private func propertyChanged(_ name: String, _ value: Any?) {
         let hadFrame = state.hasFrame
         if name == "live-window", let window = value as? LiveWindowReading { settleBroadcast(window) }
-        state.update(name, timeline.titleProperty(name, value))
+        if name != "time-pos" || placesBroadcast(value as? Double) { state.update(name, timeline.titleProperty(name, value)) }
         keepAwake(!ambient && (state.phase == .playing || state.phase == .buffering || state.phase == .loading))
         if name == "track-list" {
             applyTracks()
@@ -699,13 +705,26 @@ final class PlaybackSession {
         updateNowPlaying()
     }
 
+    private var broadcastElapsed: Double { ProcessInfo.processInfo.systemUptime - broadcastRead }
+
+    /// An engine's clock reads zero until it has joined the broadcast: that is no place on it.
+    private func placesBroadcast(_ seconds: Double?) -> Bool {
+        guard !broadcastPlaced, let clock = BroadcastClock(plan?.live) else { return true }
+        guard let seconds, seconds > 0.1 else { return false }
+        broadcastPlaced = true
+        // It joins at the live edge: that is its place until its window says it exactly.
+        if !broadcastSettled { timeline = MediaTimeline(origin: clock.now(elapsed: broadcastElapsed) - seconds) }
+        return true
+    }
+
     /// Places the engine's clock on the broadcast's. Small differences between readings leave it as it is.
     private func settleBroadcast(_ window: LiveWindowReading) {
-        guard let origin = BroadcastClock(plan?.live)?.origin(of: window, elapsed: ProcessInfo.processInfo.systemUptime - broadcastRead),
-              abs(origin - timeline.origin) > 5 else { return }
+        guard let origin = BroadcastClock(plan?.live)?.origin(of: window, elapsed: broadcastElapsed) else { return }
+        broadcastSettled = true
+        guard abs(origin - timeline.origin) > 5 else { return }
         let moved = origin - timeline.origin
         timeline = MediaTimeline(origin: origin)
-        state.position += moved
+        if broadcastPlaced { state.position += moved }
         state.localSeekRanges = state.localSeekRanges.map { ($0.lowerBound + moved)..<($0.upperBound + moved) }
     }
 

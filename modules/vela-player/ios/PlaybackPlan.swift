@@ -350,6 +350,9 @@ struct BroadcastClock {
         self.start = start
     }
 
+    /// The live edge `elapsed` seconds after the plan came.
+    func now(elapsed: Double) -> Double { edge + max(0, elapsed) }
+
     /// The playlist's own time says it exactly. Without one, the newest piece the engine has is the newest
     /// there was `elapsed` seconds after the plan came.
     func origin(of window: LiveWindowReading, elapsed: Double) -> Double? {

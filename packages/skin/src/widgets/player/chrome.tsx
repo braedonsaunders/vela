@@ -677,6 +677,14 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   };
 
   const timelineFacts = { blocked, live: live.live, liveSeekable: !!live.window?.seekable, duration: view.duration };
+  // A TV system's own focus reaches the timeline from beside it. On the web the nearest control is measured
+  // from the middle of so wide a bar, which the row above it wins.
+  const enterTimeline = () => {
+    if (isTvFocus()) return false;
+    const bar = globalThis.document?.querySelector<HTMLElement>(`[data-testid="${SCRUBBER_TEST_ID}"]`);
+    bar?.focus();
+    return !!bar;
+  };
   const wake = (focus?: Reveal) => {
     if (focus) setReveal(focus);
     if (keepsStageOnReveal(focus, {
@@ -881,7 +889,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
         idle.wake();
       }
       return tuned;
-    }, timelineOnReveal(timelineFacts)),
+    }, timelineOnReveal(timelineFacts) ? enterTimeline : undefined),
     liveCanZap: live.live && !live.archive && live.canZap && !failed,
     liveDialled: () => live.dialled,
     liveCommit: () => live.commitDial(),

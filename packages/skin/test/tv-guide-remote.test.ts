@@ -91,8 +91,8 @@ test('Live picture keys tune or reveal without toggling and the timeline keeps i
   expect(tvLivePlayerAction('down', 'timeline')).toBe('controls');
   expect(tvLivePlayerAction('up', 'controls')).toBe('row');
   // On a channel that can rewind the timeline lies between the row and the buttons.
-  expect(tvLivePlayerAction('up', 'controls', true)).toBeUndefined();
-  expect(tvLivePlayerAction('down', 'row', true)).toBeUndefined();
+  expect(tvLivePlayerAction('up', 'controls', true)).toBe('timeline');
+  expect(tvLivePlayerAction('down', 'row', true)).toBe('timeline');
   expect(tvLivePlayerAction('left', 'timeline')).toBeUndefined();
   expect(tvLivePlayerAction('right', 'timeline')).toBeUndefined();
   expect(tvLivePanelKey(null, 'left')).toBe('channels');

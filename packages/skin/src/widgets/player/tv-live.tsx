@@ -70,7 +70,7 @@ export function useTvLivePlayer(channel: string, enabled: boolean) {
     returnFocus.current = undefined;
   }, [active]);
   function key(key: LiveKey, focus: string | null | undefined, visible: boolean, controls: ReadonlySet<string>,
-    show: () => void, tune: (key: string) => boolean, timeline: boolean) {
+    show: () => void, tune: (key: string) => boolean, timeline?: () => boolean) {
     if (!active || panelRef.current) return false;
     const id = focus || nativeFocus.current;
     const where = !visible || id === PICTURE_TEST_ID ? 'picture'
@@ -80,7 +80,7 @@ export function useTvLivePlayer(channel: string, enabled: boolean) {
     // The timeline lies between them, so each keeps the place it is left from.
     if (id && key === 'up' && where === 'controls') controlsFocus.current = id;
     if (id && key === 'down' && (where === 'row' || where === 'row-start')) rowFocus.current = id;
-    switch (tvLivePlayerAction(key, where, timeline)) {
+    switch (tvLivePlayerAction(key, where, !!timeline)) {
       case 'show': show(); return true;
       case 'channels':
         returnFocus.current = id && id !== 'none' ? id : visible ? 'player-toggle' : PICTURE_TEST_ID;
@@ -91,6 +91,7 @@ export function useTvLivePlayer(channel: string, enabled: boolean) {
         return true;
       case 'previous': return tune('ChannelUp');
       case 'next': return tune('ChannelDown');
+      case 'timeline': return timeline?.() ?? false;
       case 'row':
         return focusPlayerButton(rowFocus.current) || focusPlayerButton(ROW_ENTRY) || focusPlayerButton(TO_GUIDE);
       case 'controls':
