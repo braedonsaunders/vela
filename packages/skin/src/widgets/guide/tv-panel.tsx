@@ -40,7 +40,7 @@ export function TvLivePanel({ look, rows, title, initialFocus, selected, still, 
   useLayoutEffect(() => holdBack(() => { latest.current(); return true; }), []);
   return (
     <Animated.View entering={still ? undefined : SlideInLeft.duration(180)} testID="live-tv-panel"
-      style={[styles.panel, { paddingLeft: inset, width: inset + width, backgroundColor: background, borderColor: look.edge }]}>
+      style={[styles.panel, { paddingLeft: inset, paddingRight: 8, width: inset + width, backgroundColor: background, borderColor: look.edge }]}>
       <Line look={look} size={25} weight={700} style={styles.heading}>{title}</Line>
       {NativeList ? <NativeList style={styles.list} rows={rows} look={palette}
         autoFocus trap still={still} selected={selected} initialFocus={initialFocus}
