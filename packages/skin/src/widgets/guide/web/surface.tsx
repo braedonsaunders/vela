@@ -95,7 +95,12 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
 
   function scrollChanged() {
     const nextLeft = scroll.scrollLeft * scrollDirection(), nextTop = scroll.scrollTop;
-    if (!read().active || root.clientHeight === 0 || nextLeft === left && nextTop === scrollTop) return;
+    if (root.clientHeight === 0 || nextLeft === left && nextTop === scrollTop) return;
+    if (!read().active) {
+      // Safari can report the viewer's last scroll only once the page they opened covers the guide.
+      if (nativeScroll) { left = nextLeft; scrollTop = nextTop; engine.scroll(left, scrollTop); }
+      return;
+    }
     if (!nativeScroll) {
       // A focus or layout update can nudge the browser's scroll offset. A
       // keyboard step, including one waiting for listings, owns it until
