@@ -258,8 +258,12 @@ export function entry(item: RowEntry, images?: Images, artWidth = 2560): Card {
   }
   if (item.kind === 'channel') {
     const { id, name, rating, artwork } = item.channel;
-    const art = pictures(artwork, images, artWidth, backdropWidth);
-    return plainCard(id, item.kind, name, rating ?? '', art, item.receiptToken);
+    const channelArt = pictures(artwork, images, artWidth, backdropWidth);
+    if (!channelArt.logo) {
+      const logoWidth = Math.min(800, Math.ceil(artWidth / 3));
+      channelArt.logo = art(artwork, 'channel', logoWidth, Math.ceil(logoWidth / 2), images)?.url ?? '';
+    }
+    return plainCard(id, item.kind, name, rating ?? '', channelArt, item.receiptToken);
   }
   if (item.kind === 'person') {
     const model = plainCard(item.person.id, 'person', item.person.name, '', pictures([], images, artWidth), item.receiptToken);

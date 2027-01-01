@@ -34,12 +34,18 @@ test('Home Networks select a measured wordmark and request a density-sized image
 test('On Now channel entries preserve each artwork slot and accept older artwork', () => {
   const model = entry({ id: 'entry', kind: 'channel', receiptToken: '', channel: {
     id: 'station', number: '1', name: 'Station', kind: 'tv', favorite: false,
-    artwork: [art('poster'), art('backdrop', 'contain'), art('thumb', 'cover')],
+    artwork: [art('poster'), art('backdrop', 'contain'), art('thumb', 'cover'), art('channel', 'contain')],
   } });
   expect(model).toMatchObject({
-    poster: '/poster', backdrop: '/backdrop', backdropFit: 'contain', thumbnail: '/thumb', thumbnailFit: 'cover',
+    poster: '/poster', backdrop: '/backdrop', backdropFit: 'contain', thumbnail: '/thumb', thumbnailFit: 'cover', logo: '/channel',
   });
   expect(model.posterFit).toBeUndefined();
+
+  const explicitLogo = entry({ id: 'entry', kind: 'channel', receiptToken: '', channel: {
+    id: 'station', number: '1', name: 'Station', kind: 'tv', favorite: false,
+    artwork: [art('logo'), art('channel')],
+  } });
+  expect(explicitLogo.logo).toBe('/logo');
 });
 
 test('a landscape fallback carries the fit of the artwork actually selected', () => {
