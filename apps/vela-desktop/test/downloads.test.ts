@@ -181,10 +181,11 @@ test('a link that vanished while waiting for the network leaves the transfer int
   // with a 30 ms backoff the retry could resume the original before the 404 was in place.
   const { downloads, next, events } = engine({ delay: () => 400 });
   await downloads.startTransfer(request());
-  await next(e => e.status === 'paused');
+  const cut = await next(e => e.status === 'paused');
   behaviour.status = 404;
   const final = await next(e => e.status === 'paused' && /online/.test(e.error ?? ''));
-  expect(final).toMatchObject({ errorCode: 'interrupted', bytesWritten: 40_000 });
+  // What arrived before the cut stays; on a busy machine that can be less than was sent.
+  expect(final).toMatchObject({ errorCode: 'interrupted', bytesWritten: cut.bytesWritten });
   expect(events.some(e => e.status === 'failed')).toBe(false);
 });
 

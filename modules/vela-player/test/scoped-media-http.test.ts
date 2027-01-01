@@ -233,3 +233,34 @@ appleTest('AVFoundation loads authenticated progressive audio through the scoped
   expect(cdn.length).toBeGreaterThan(0);
   for (const hit of cdn) expect(hit.headers.get('x-plex-token')).toBeNull();
 });
+
+/** One connection per answer: the first says 13 bytes and closes after five. */
+async function cutRead(second: string) {
+  const requests: string[] = [];
+  const cutting = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data(socket, data) {
+    requests.push(data.toString());
+    if (requests.length > 1) { socket.end(second); return; }
+    socket.write('HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\nETag: "a"\r\nContent-Range: bytes 0-12/13\r\nContent-Length: 13\r\n\r\nmedia');
+    setTimeout(() => socket.end(), 100);
+  } } });
+  const at = `http://127.0.0.1:${cutting.port}`;
+  const child = Bun.spawn([binary, at, `${at}/grant/film`, 'cut'], { stdout: 'pipe', stderr: 'pipe' });
+  const limit = setTimeout(() => child.kill(), 4_000), started = performance.now();
+  try {
+    return { output: (await new Response(child.stdout).text()).trim(), requests, milliseconds: performance.now() - started };
+  } finally { clearTimeout(limit); child.kill(); cutting.stop(true); }
+}
+
+appleTest('a film body that breaks off is asked for again at once instead of being taken for a lost file', async () => {
+  const { output, requests, milliseconds } = await cutRead(
+    'HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\nETag: "a"\r\nContent-Range: bytes 0-12/13\r\nContent-Length: 13\r\nConnection: close\r\n\r\nmedia payload');
+  expect(output).toBe('13 lost=false media payload');
+  expect(requests.length).toBe(2);
+  expect(requests[1]).toMatch(/range: bytes=0-/i);
+  expect(milliseconds).toBeLessThan(900);
+});
+
+appleTest('a film that is gone after its body broke off asks for a fresh plan', async () => {
+  const { output } = await cutRead('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+  expect(output).toStartWith('-1 lost=true');
+});

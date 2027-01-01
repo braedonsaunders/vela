@@ -3,6 +3,7 @@ import ExpoModulesCore
 public final class VelaCollectionModule: Module {
     public func definition() -> ModuleDefinition {
         Name("VelaCollection")
+        OnCreate { DispatchQueue.main.async { CollectionPlace.forget() } }
         #if os(tvOS)
         Constant("homeScroll") { true }
         View(VelaHomeFocusScope.self) {}

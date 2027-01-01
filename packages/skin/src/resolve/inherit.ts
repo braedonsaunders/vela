@@ -1,4 +1,4 @@
-import { groupedSearch, searchControls, searchFilterProgress, searchPaging, searchScope } from './vela-base/search';
+import { groupedSearch, searchPaging } from './vela-base/search';
 // Route-level inheritance (docs/skin-schema.md, renderer 15): every document draws on top of the
 // Vela base (base.ts), the built-in routes and slots in the document's own `ui` look. A slot or
 // route the document defines replaces the base's; templates, motion, keyframes, fonts, tokens and
@@ -248,15 +248,9 @@ export function withBase(doc: SkinDocument, base: SkinDocument): InheritedDocume
   const routes = { ...base.routes, ...doc.routes };
   delete routes.home;
   const search = routes.search ?? base.routes?.search;
-  // The scope and the results are each a direct child of the route: on Apple TV each is then a
-  // focus band of its own, so Down from the centred scope enters the results even when their cards
-  // end left of it (tvOS moves only to what lies in line within a band).
   if (search) routes.search = {
     type: 'box', style: { display: 'flex', 'flex-direction': 'column', gap: '18px' },
     children: ([
-      searchScope,
-      searchControls,
-      searchFilterProgress,
       groupedSearch,
       {
         type: 'box', when: [{ test: 'search.allServers', not: true }],

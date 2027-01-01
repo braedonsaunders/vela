@@ -146,6 +146,11 @@ export function liveDestinations(liveLibraries: readonly string[]): string[] {
   return ['live:', ...liveLibraries.map(id => `library:${id}`)];
 }
 
+/** Where the guide leaves to in the top bar: its Live TV destination, else More (which holds it), else Home. */
+export function guideWayOut(liveLibraries: readonly string[]): string[] {
+  return [...liveDestinations(liveLibraries), 'only:more', 'toggle:more', 'home:'];
+}
+
 /** Whether the guide is scrolled deep enough to offer Back to top: more than a screenful down. */
 export function deepInGuide(offset: number, viewport: number): boolean {
   return viewport > 0 && offset > viewport;

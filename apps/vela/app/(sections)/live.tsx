@@ -1,18 +1,21 @@
 // The Live TV route: the channel guide in the active document's shell. While this screen is the
-// focused route the guide holds Live TV open (clock, listings and the one preview tile); pushing
-// full watch over it or leaving releases the tile. A search hand-off (`?ch=&prog=&at=`) opens
-// the guide on that programme's day, channel and time.
+// focused route the guide holds Live TV open. On touch, a covering route keeps the current
+// preview until the viewer leaves the section. A search hand-off (`?ch=&prog=&at=`) opens the
+// guide on that programme's day, channel and time.
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { Platform, Text, View, type TextStyle } from 'react-native';
+import { Dimensions, Platform, Text, View, type TextStyle } from 'react-native';
 import { guideFocus, msg } from '@vela/core';
 import { useReturnFocus } from '@vela/skin';
 import { TrackedHost } from '@vela/skin/src/host';
 import { Guide, useLiveContext, useLiveSurface, type GuideFocus } from '@vela/skin/src/widgets/guide';
+import { usePhoneGuidePicture } from '@vela/skin/src/widgets/guide/phone-picture';
+import { guidePhoneOrientation, type GuidePhoneOrientation } from '@vela/skin/src/widgets/guide/phone-layout';
+import { guideRotationAction } from '@vela/skin/src/widgets/guide/phone-activation';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { useVela } from '../../src/vela';
 import { router } from '../../src/router';
-import { useSectionFocus } from '../../src/section-focus';
+import { SectionCurrentContext, useSectionFocus } from '../../src/section-focus';
 
 const backToHome = () => router.dismissTo('/');
 
@@ -31,11 +34,18 @@ export function LiveSection({ params }: { params?: LiveParams }) {
   const acknowledgesReveal = live?.GuideSurface?.acknowledgesReveal === true;
   const host = vela.host('live', 'live');
   const active = useSectionFocus() ?? false;
+  const currentSection = useContext(SectionCurrentContext);
   useReturnFocus(active);
   const held = useGuideHeld();
   const opened = useRef(false);
   if (active && !held && vela.viewerReady) opened.current = true;
-  const retainListings = retain && opened.current && vela.viewerReady && !held;
+  const retainPreview = host?.primaryInput === 'touch' && currentSection && opened.current && vela.viewerReady && !held;
+  const retainListings = (retain || retainPreview) && opened.current && vela.viewerReady && !held;
+  useLayoutEffect(() => {
+    if (!retainPreview || !live) return;
+    live.controller.retainGuidePreview(true);
+    return () => live.controller.retainGuidePreview(false);
+  }, [live?.controller, retainPreview]);
   useLayoutEffect(() => {
     if (!retainListings) return;
     if (active && acknowledgesReveal) live?.controller.revealGuide();
@@ -43,8 +53,23 @@ export function LiveSection({ params }: { params?: LiveParams }) {
   }, [active, acknowledgesReveal, live?.controller, retainListings]);
   // Fetch listings while the page resolves its skin. Only the ready page owns the preview.
   const listingsActive = active && vela.viewerReady && !held;
+  const orientation = guidePhoneOrientation(host?.env, Dimensions.get('screen'));
+  const picture = usePhoneGuidePicture();
+  const previousOrientation = useRef<GuidePhoneOrientation>(undefined);
+  const controller = live?.controller;
+  useLayoutEffect(() => {
+    const previous = previousOrientation.current;
+    previousOrientation.current = listingsActive && interactive ? orientation : undefined;
+    if (!listingsActive || !interactive || !controller || !picture) return;
+    const tile = controller.view().tile;
+    if (guideRotationAction(previous, orientation, controller.guidePreviewEnabled, tile) === 'promote'
+      && picture.promote(tile.channelId, true)) {
+      controller.watch(tile.channelId, retain, true, 'rotation');
+    }
+  }, [controller, interactive, listingsActive, orientation, picture, retain]);
   useLiveSurface('guide', listingsActive || retainListings, false);
-  useLiveSurface('guide', listingsActive && interactive && !!host && host.env.landscapePhone !== true);
+  useLiveSurface('guide', interactive && !!host && orientation !== 'sideways' && (retainPreview ||
+    listingsActive && (host.env.phoneLayout || host.env.landscapePhone !== true)));
   const focus = useHandOff(ch, prog, at);
   if (!host || held) return <View style={{ flex: 1 }} />;
   // The page's own heading: the guide's programme titles are the headings below it.

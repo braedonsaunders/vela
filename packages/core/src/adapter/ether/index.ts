@@ -22,6 +22,7 @@ import type {
   DeviceGrantSignIn,
   DiscMenus,
   EventStream,
+  LiveReminders,
   FallbackCommand,
   HistoryRecap,
   Interactions,
@@ -100,9 +101,20 @@ function playableSuccessor(value: unknown): Successor | null | undefined {
 /** Ether speaks the v0 protocol natively, so it offers every capability Vela knows. */
 const DESCRIBE_REUSE_MS = 5000;
 
+/** Preserve known statuses and ignore values introduced by a newer server. */
+function parseChannelPage<T extends V.Page<V.Channel>>(page: T): T {
+  let items: V.Channel[] | undefined;
+  for (const [index, channel] of page.items.entries()) {
+    if (channel.failing === undefined || channel.failing === 'recently' || channel.failing === 'for_a_day') continue;
+    const { failing: _unknown, ...known } = channel;
+    (items ??= page.items.slice())[index] = known;
+  }
+  return items ? { ...page, items } : page;
+}
+
 export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, WebCodeSignIn, DeviceGrantSignIn,
   QuickConnectSignIn, ClientDeclaration, DescriptiveSearch, AiSearch, TrailerPreviews, Interactions,
-  AudioFallback, TrackChanges, PathSwitching, ProactiveFallback, LiveTv, LibraryLive, LibraryJumpIndex, LibraryJumpKeys, EventStream, Appearance, Versions,
+  AudioFallback, TrackChanges, PathSwitching, ProactiveFallback, LiveTv, LibraryLive, LibraryJumpIndex, LibraryJumpKeys, EventStream, LiveReminders, Appearance, Versions,
   Multiview, TileReplan, LiveRecordings, SubtitleSearch, ViewerCalendar, ViewerWatchlist, PluginScreens, HistoryRecap, PlaylistImports, LibraryDuplicates, UnloadStop, MediaDownloads, OfflineProgress {
   sendDiagnostics(report: V.DiagnosticReport): Promise<V.DiagnosticReceipt> {
     return this.http.request('POST', '/diagnostics', report);
@@ -572,8 +584,9 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   /** The viewer-level server event stream; its first event is the current appearance. */
-  streamViewerEvents(onEvent: EventHandler, signal?: AbortSignal, lineup = false): Promise<void> {
-    return this.http.stream(lineup ? '/events?lineup=1' : '/events', {}, onEvent, signal);
+  streamViewerEvents(onEvent: EventHandler, signal?: AbortSignal, lineup = false, reminders = false): Promise<void> {
+    const options = query({ ...(lineup && { lineup: 1 }), ...(reminders && { reminders: 1 }) });
+    return this.http.stream(`/events${options}`, {}, onEvent, signal);
   }
 
   // Catalogue
@@ -1226,7 +1239,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   // Live TV
 
   channels(cursor?: string, limit?: number, signal?: AbortSignal) {
-    return this.http.request<V.Page<V.Channel>>('GET', `/live/channels${query({ cursor, limit })}`, undefined, { ...CACHED, signal });
+    return this.http.request<V.Page<V.Channel>>('GET', `/live/channels${query({ cursor, limit })}`, undefined, { ...CACHED, signal }).then(parseChannelPage);
   }
 
   async guideLineup(first?: (channels: V.Channel[]) => void, prefix?: (channels: readonly V.Channel[]) => void,
@@ -1234,7 +1247,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     const limit = this.lineupBatchLimit;
     if (!limit) return null;
     return readLineupPages(cursor => this.http.request<ChannelPage>(
-      'GET', `/live/channels${query({ compact: 1, limit, cursor })}`, undefined, CACHED), first, prefix, beforePage, revision);
+      'GET', `/live/channels${query({ compact: 1, limit, cursor })}`, undefined, CACHED).then(parseChannelPage), first, prefix, beforePage, revision);
   }
 
   guide(guideQuery: V.GuideQuery) {
@@ -1306,6 +1319,26 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   endMultiview(groupId: string, request: V.Mutation) {
     return this.http.request<unknown>('DELETE', `/multiview/${segment(groupId)}`, request);
+  }
+
+  listReminders(window: V.ReminderWindow, signal?: AbortSignal) {
+    return this.http.request<V.ReminderList>('GET', `/live/reminders${query(window)}`, undefined, { signal });
+  }
+
+  saveReminderPreferences(preferences: Partial<V.ReminderPreferences>) {
+    return this.http.request<V.ReminderPreferenceResult>('PATCH', '/live/reminders', preferences);
+  }
+
+  markReminder(programmeId: string, mode?: V.ReminderMode) {
+    return this.http.request<V.ReminderMarked>('PUT', `/live/reminders/${segment(programmeId)}`, mode && { mode });
+  }
+
+  removeReminder(programmeId: string) {
+    return this.http.request<V.ReminderRemoved>('DELETE', `/live/reminders/${segment(programmeId)}`);
+  }
+
+  answerReminder(id: string, answer: V.ReminderAnswer, revision: number) {
+    return this.http.request<V.ReminderAnswerResult>('POST', `/live/reminders/${segment(id)}/answer`, { answer, revision });
   }
 
   liveRecordings(window: V.LiveRecordingsQuery, signal?: AbortSignal) {

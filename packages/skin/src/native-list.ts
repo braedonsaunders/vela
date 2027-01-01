@@ -1,3 +1,5 @@
+import type { GuideChannelFailure } from './widgets/guide/channel-failure';
+import type { GuideChannelStar } from './widgets/guide/channel-star';
 import { createContext, useContext, type ComponentType } from 'react';
 import type { ViewProps } from 'react-native';
 
@@ -13,6 +15,7 @@ export interface ListRow {
   image?: string;
   checked?: boolean;
   marked?: boolean;
+  status?: Pick<GuideChannelFailure, 'label' | 'text' | 'sign' | 'fill' | 'ink' | 'pill' | 'minSize' | 'tileFraction' | 'inset'>;
   warning?: boolean;
   pending?: boolean;
   disabled?: boolean;
@@ -41,6 +44,7 @@ export interface ListLook {
   titleSize: number;
   titleWeight?: string;
   titleLines?: number;
+  nameMotion?: { rest: number; pause: number; minimum: number; speed: number };
   detailSize?: number;
   padding?: number;
   gap?: number;
@@ -49,6 +53,7 @@ export interface ListLook {
   imageWidth?: number;
   imageHeight?: number;
   imageRadius?: number;
+  logoStar?: GuideChannelStar;
   centred?: boolean;
   check?: 'leading' | 'trailing';
 }
@@ -94,6 +99,8 @@ export interface NativeListProps extends ViewProps {
   onRowMenu?(event: ListEvent): void;
   onRowAction?(event: ListEvent & { action: 'album' | 'favorite' }): void;
   onClose?(): void;
+  onSide?(direction: 'left' | 'right'): void;
+  immediateFocus?: boolean;
   onWindow?(window: ListWindow): void;
 }
 

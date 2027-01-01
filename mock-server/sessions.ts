@@ -2,7 +2,7 @@ import { mockAdaptiveLadder } from './adaptive-rungs';
 import { cloneJson } from '@vela/protocol/clone-json';
 import type { AudioShaping, LiveEventRef, PlaybackPlan, PlaybackRequest, PlayerObservation, SessionCommand, SessionEvent, SessionSnapshot } from '@vela/protocol/types';
 import { faults, mediaRoot, fixtureDurationSeconds, originalFixture } from './media';
-import { liveWindow, liveFaults, plutoWindow, videoOnlyLive, liveHandoffPathId } from './live';
+import { liveWindow, liveFaults, plutoWindow, takeoverWindow, videoOnlyLive, liveHandoffPathId } from './live';
 import { refreshLive } from './catch-up';
 import { imageSubtitleFixture, imageSubtitleTrack } from './image-subtitles';
 import { mseFixture } from './mse';
@@ -181,7 +181,7 @@ export function originalLost(s: Session, versionUnavailable = false): boolean {
 }
 const playingOf = (plan: PlaybackPlan) => ({ ...(plan.playingVersionId !== undefined ? { playingVersionId: plan.playingVersionId } : {}), ...(plan.playingLabel !== undefined ? { playingLabel: plan.playingLabel } : {}) });
 export function snapshot(s: Session): SessionSnapshot {
-  const live = s.plan.live && (s.plan.paths[0]?.sourceId === 'synthetic-pluto' ? plutoWindow() : liveWindow());
+  const live = s.plan.live && (s.plan.paths[0]?.sourceId === 'synthetic-pluto' ? plutoWindow() : s.plan.paths[0]?.sourceId === 'synthetic-takeover' ? takeoverWindow() : liveWindow());
   const coverage = s.publication;
   const publishedRanges = s.plan.publishedSeek
     ? coverage?.path === s.plan.selectedPathId && coverage.source === s.plan.sourceGeneration && coverage.seek === s.plan.seekGeneration ? coverage.publishedRanges : []
@@ -340,6 +340,10 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
       plan.selectedPathId = liveHandoffPathId;
       plan.audioTracks = [tracks[0]!];
       plan.selectedAudioTrackId = tracks[0]!.id;
+    } else if (liveFaults.takeoverSeconds) {
+      plan.live = takeoverWindow(true);
+      plan.positionSeconds = plan.live.liveEdgeSeconds ?? 0;
+      plan.paths[0] = { ...plan.paths[0]!, readiness: 'ready', sourceId: 'synthetic-takeover', timelineId: 'synthetic-takeover', url: `${base}/live/takeover/index.m3u8`, qualities: [] };
     } else if (liveFaults.pluto) {
       plan.live = plutoWindow();
       plan.positionSeconds = plan.live.liveEdgeSeconds ?? 0;

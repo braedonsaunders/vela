@@ -25,7 +25,7 @@ for (const direction of ['ltr', 'rtl'] as const) {
     const rail2 = grid.getByTestId('guide-rail-channel-2');
     await page.keyboard.press('Home');
     await expect.poll(current).toBe('guide-rail-channel-1');
-    expect(await rail1.ariaSnapshot()).toBe('- button "Watch World News"');
+    expect(await rail1.ariaSnapshot()).toBe('- button "Watch World News, Favourite"');
     await page.keyboard.press('ArrowDown');
     await expect.poll(current).toBe('guide-rail-channel-2');
     await page.keyboard.press('ArrowUp');

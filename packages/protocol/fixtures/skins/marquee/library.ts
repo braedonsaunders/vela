@@ -4,8 +4,7 @@ import { sans, gutter, gutterSmall, is, set, unset, glyph, round, secondary, lab
 import { block, progress, tri, card, spinner, posterArt, watched } from './cards';
 import { empty } from './home';
 
-// Browsing a library: a sticky toolbar (name, poster size, grid or list; type, sort,
-// direction, genre, watch status and favourites), then the titles in server order.
+// Browsing a library: a sticky toolbar of one row, then the titles in server order.
 export const gridCard: Node = {
   ...card,
   style: { ...card.style, width: '100%' },
@@ -25,7 +24,6 @@ const libraryGridSmall = (rowGap: string): Style => ({
   'row-gap': rowGap,
   padding: '16px 14px',
 });
-// A dropdown: the platform's select drawn as a flat label; the select draws its own chevron.
 const viewButton = (list: boolean): Node => {
   const lit: Condition = { test: 'flag:list', not: !list };
   return {
@@ -35,10 +33,13 @@ const viewButton = (list: boolean): Node => {
     a11y: { pressed: [lit] },
     ...round(36),
     style: { ...round(36).style, color: '$ink-dim' },
-    states: [{ when: [lit], style: { ...round(36).style, color: '$amber' } }],
+    // A phone has room for the other view only.
+    states: [{ when: [lit, { test: 'env.width', is: 'lt', value: '640' }], style: { display: 'none' } },
+      { when: [lit], style: { ...round(36).style, color: '$amber' } }],
     children: [glyph(list ? 'rows' : 'grid', 20)],
   } as Node;
 };
+// One row: the views, search, filters and sort, then grid or list. The sidebar names the library.
 const libraryToolbar: Node = {
   type: 'box',
   style: {
@@ -46,55 +47,32 @@ const libraryToolbar: Node = {
     top: '0px',
     'z-index': '5',
     display: 'flex',
-    'flex-direction': 'column',
+    'flex-direction': 'row',
+    'align-items': 'center',
     'background-color': '$page',
     'border-style': 'solid',
     'border-width': '0px',
     'border-bottom-width': '1px',
     'border-bottom-color': '$line',
     'flex-shrink': '0',
+    'padding-right': gutter['padding-right'],
   } as Style,
+  small: { 'padding-right': gutterSmall['padding-right'] } as Style,
   children: [
+    { type: 'text', text: '{library.name}', role: 'heading', level: 1, style: { position: 'absolute', width: '1px', height: '1px', opacity: '0' } },
+    { type: 'box', style: { flex: '1', 'min-width': '0px' }, children: [{ type: 'use', template: 'velaLibraryViews' }] },
+    spinner(18, {
+      when: [set('env.libraryLoading'), { test: 'library.itemCount', is: 'gt', value: '0' }],
+    }),
     {
       type: 'box',
-      style: {
-        display: 'flex',
-        'flex-direction': 'row',
-        'align-items': 'center',
-        gap: '14px',
-        'min-height': '56px',
-        ...gutter,
-      },
-      small: { gap: '8px', 'min-height': '48px', ...gutterSmall },
-      children: [
-        {
-          type: 'text',
-          text: '{library.name}',
-          role: 'heading',
-          level: 1,
-          style: {
-            'font-size': '20px',
-            'font-weight': '700',
-            ...oneLine,
-            'min-width': '0px',
-            'flex-shrink': '0',
-          },
-          small: { 'font-size': '18px', 'flex-shrink': '1' },
-        },
-        spinner(18, {
-          when: [set('env.libraryLoading'), { test: 'library.itemCount', is: 'gt', value: '0' }],
-        }),
-        { type: 'box', style: { flex: '1' } },
-        {
-          type: 'box',
-          role: 'group',
-          label: '{s:view}',
-          style: { display: 'flex', 'flex-direction': 'row', gap: '2px' },
-          children: [viewButton(false), viewButton(true)],
-        },
-      ],
+      role: 'group',
+      label: '{s:view}',
+      // The shared toolbar ends in the page gutter; the switch belongs beside its last button.
+      style: { display: 'flex', 'flex-direction': 'row', gap: '2px', 'flex-shrink': '0', 'margin-left': '-28px' },
+      small: { 'margin-left': '-6px' },
+      children: [viewButton(false), viewButton(true)],
     },
-    { type: 'use', template: 'velaLibraryViews' },
   ],
 };
 // The list view: one title per row with columns.

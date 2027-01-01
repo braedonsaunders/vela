@@ -3,7 +3,7 @@ import { Platform, View } from 'react-native';
 import { focusOn, hasOpenEscapeScope, type Focusable } from '../../escape';
 import { holdBack } from '../../menu-key';
 import { isTvFormFactor } from '../../tv-focus';
-import { LIBRARY_BACK_HOLD, libraryBackStep } from './back-step';
+import { LIBRARY_BACK_HOLD, libraryBackStep, libraryTabChoice } from './back-step';
 
 /** True inside a library toolbar drawn outside the scrolling titles (render-box pins a ten-foot
  * library's sticky toolbar; the gallery draws its header above its timeline). Only such a strip takes
@@ -35,6 +35,8 @@ export const LibraryBackContext = createContext<{
   subscribe(listener: () => void): () => void;
 } | null>(null);
 
+export const LibraryTabChoiceContext = createContext<ReturnType<typeof libraryTabChoice> | null>(null);
+
 /** A library card's own focus and blur, for its Back to the selected tab; undefined outside a ten-foot library. */
 export function useLibraryCard(card: boolean): { focus(node: Focusable | null, nativeNode?: Focusable | null): void; blur(): void } | undefined {
   const region = useContext(LibraryBackContext);
@@ -56,6 +58,7 @@ export function LibraryBackRegion({ active, children }: { active: boolean; child
   const tenFoot = isTvFormFactor();
   const enabled = active && tenFoot;
   const ref = useRef<ComponentRef<typeof View>>(null);
+  const [choice] = useState(() => libraryTabChoice());
   const [step] = useState(() => libraryBackStep<Focusable, LibraryCard>(onBack => holdBack(onBack, LIBRARY_BACK_HOLD), node => {
     if (!node.requestTVFocus && !node.focus) return false;
     focusOn(node);
@@ -86,20 +89,35 @@ export function LibraryBackRegion({ active, children }: { active: boolean; child
       if (source.closest('input, textarea, [contenteditable="true"]') || hasOpenEscapeScope()) return;
       if (step.back()) event.preventDefault();
     };
-    // Down from the selected tab returns to the card Back left or enters the grid at its
-    // first visible card, regardless of which column happens to align with the tab.
+    // Enter the first visible row and remember its toolbar opener independently of Back.
+    let entry: { opener: HTMLElement; card: HTMLElement } | undefined;
     const onArrow = (event: KeyboardEvent) => {
-      if (event.key !== 'ArrowDown' || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const activeTab = region.ownerDocument.activeElement;
-      if (!activeTab?.matches('[role="tab"][aria-selected="true"]') || !region.contains(activeTab) || hasOpenEscapeScope()) return;
-      const returning = activeTab === step.selected() as unknown ? step.returning() : undefined;
-      const card = returning
-        ? returning.node as unknown as HTMLElement | null
-        : Array.from(region.querySelectorAll<HTMLElement>('[data-vela-library-grid-card]'))
-          .find(element => element.tabIndex >= 0 && inSight(element));
+      if ((event.key !== 'ArrowDown' && event.key !== 'ArrowUp') || event.defaultPrevented || event.isComposing
+        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || hasOpenEscapeScope()) return;
+      const active = region.ownerDocument.activeElement;
+      if (!(active instanceof HTMLElement) || !region.contains(active)) return;
+      const cards = () => Array.from(region.querySelectorAll<HTMLElement>('[data-vela-library-grid-card]'))
+        .filter(element => element.tabIndex >= 0 && inSight(element));
+      if (event.key === 'ArrowUp') {
+        if (!entry || !inSight(entry.opener) || !active.matches('[data-vela-library-grid-card]')) return;
+        const row = active.closest('[data-vela-grid-row]');
+        const fromEntry = row ? row === entry.card.closest('[data-vela-grid-row]')
+          : inSight(entry.card) && Math.abs(active.getBoundingClientRect().top - entry.card.getBoundingClientRect().top) <= 1;
+        if (!fromEntry && row?.getAttribute('data-vela-grid-row') !== '0') return;
+        entry.opener.focus({ preventScroll: true });
+        if (region.ownerDocument.activeElement === entry.opener) event.preventDefault();
+        return;
+      }
+      const toolbar = active.closest('[data-testid="library-toolbar"]');
+      if (!toolbar && !active.matches('[role="tab"][aria-selected="true"]')) return;
+      const returning = active === step.selected() as unknown ? step.returning() : undefined;
+      const card = returning ? returning.node as unknown as HTMLElement | null : cards()[0];
       if (!card?.isConnected || !region.contains(card) || !inSight(card)) return;
       card.focus({ preventScroll: true });
-      if (region.ownerDocument.activeElement === card) event.preventDefault();
+      if (region.ownerDocument.activeElement === card) {
+        entry = { opener: active, card };
+        event.preventDefault();
+      }
     };
     // Give control key handlers and document's Escape scopes first refusal.
     window.addEventListener('keydown', onKeyDown);
@@ -110,9 +128,9 @@ export function LibraryBackRegion({ active, children }: { active: boolean; child
     };
   }, [enabled, step]);
 
-  return <LibraryBackContext.Provider value={tenFoot ? step : null}>
+  return <LibraryBackContext.Provider value={tenFoot ? step : null}><LibraryTabChoiceContext.Provider value={tenFoot ? choice : null}>
     <View ref={ref} collapsable={false} style={{ flex: 1 }}>{children}</View>
-  </LibraryBackContext.Provider>;
+  </LibraryTabChoiceContext.Provider></LibraryBackContext.Provider>;
 }
 
 /** Drawn, enabled and at least partly inside every box that clips it, the titles' scroll view among

@@ -216,7 +216,17 @@ async function create({ window, emit }) {
       if (Date.now()-loadedAt > 10000 && p['track-list']?.some(t => t.type === 'video') && !p['video-out-params']) throw new Error('Native video output unavailable');
       const landing = liveStartup?.landing;
       if (landing && p['time-pos'] != null) liveStartup.clockOrigin ??= liveClockOrigin(landing, p['time-pos']);
+      // A channel without a dated playlist starts its clock over when it is opened again: count on from there.
+      else if (liveStartup?.continues && p['time-pos'] != null) liveStartup.clockOrigin ??= liveStartup.at - p['time-pos'];
       const offset = liveStartup?.clockOrigin ?? (plan.paths.find(p => p.id === plan.selectedPathId)?.timelineOriginSeconds || 0);
+      // Another encoder carries the channel on. mpv has played the first one to its end (keep-open paused it
+      // there), and decodes the next only as a new file.
+      if (liveStartup?.ended && p['eof-reached']) {
+        await load(plan.paths.find(path => path.id === plan.selectedPathId), (p['time-pos'] || 0) + offset);
+        liveStartup.continues = true;
+        await cmd('set_property', 'pause', false);
+        return;
+      }
       if (landing && !liveStartup.placed && p['time-pos'] != null) {
         const relative = landing.position - offset;
         if (landing.position > landing.segmentStart && Math.abs(p['time-pos'] - relative) > 0.1) {
@@ -349,6 +359,23 @@ async function create({ window, emit }) {
     if (!proxy) throw new Error('Media outside access grant');
     return proxy.register(address, startup);
   }
+  /** Opens the plan's stream; a live one at `at`, when it goes on from a position it had reached. */
+  async function load(selected, at) {
+    // The demuxer reads these when it opens: live's bounded timeshift buffer, Start over from its first segment.
+    const timeshifted = isTimeshifted(plan);
+    liveStartup = selected.transport === 'hls' && isLive(plan) && !isStartOver(plan)
+      ? { key: ++liveStartupId, live: plan.live, timeshifted, encoders: new Map(), at,
+        requested: at ?? requestedLiveStart(plan, loadedLiveSession !== plan.sessionId) } : undefined;
+    for (const [name, value] of demuxerOptions(plan, !!liveStartup && timeshifted)) await cmd('set_property', name, value).catch(() => {});
+    clearLoad();
+    const result = await cmd('loadfile', mediaSource(selected.url, liveStartup), 'replace');
+    if (isLive(plan)) loadedLiveSession = plan.sessionId;
+    expectedEntry = Number.isSafeInteger(result?.playlist_entry_id) ? result.playlist_entry_id : null;
+    loadedStrategy = selected.kind;
+    appliedSubtitle=undefined; appliedAudio=undefined; loadedAt=Date.now(); facts=null;
+    liveBehind=false; liveSeek=null; subtitleWindow=undefined; appliedDelay=undefined;
+    await cmd('set_property','speed',1);
+  }
   let latestProps;
   const apply = async props => {
       if (props.preview || props.session) throw new Error('Browser fallback required');
@@ -392,18 +419,8 @@ async function create({ window, emit }) {
       const retry = source === key && isLive(plan) && c?.type === 'retry' && c.id > lastCommand && Number.isFinite(c.position);
       const loading = retry || source !== key || moved?.target === null;
       if (loading) {
-        // The demuxer reads these when it opens: live's bounded timeshift buffer, Start over from its first segment.
-        liveStartup = selected.transport === 'hls' && isTimeshifted(plan)
-          ? { key: ++liveStartupId, live: plan.live, requested: retry ? c.position : requestedLiveStart(plan, loadedLiveSession !== plan.sessionId) } : undefined;
-        for (const [name, value] of demuxerOptions(plan, !!liveStartup)) await cmd('set_property', name, value).catch(() => {});
-        clearLoad();
-        const result = await cmd('loadfile', mediaSource(selected.url, liveStartup), 'replace');
-        if (isLive(plan)) loadedLiveSession = plan.sessionId;
-        expectedEntry = Number.isSafeInteger(result?.playlist_entry_id) ? result.playlist_entry_id : null;
-        loadedStrategy = selected.kind;
-        source=key; localSource=local; appliedSubtitle=undefined; appliedAudio=undefined; loadedAt=Date.now(); facts=null;
-        liveBehind=false; liveSeek=null; subtitleWindow=undefined; appliedDelay=undefined;
-        await cmd('set_property','speed',1);
+        await load(selected, retry ? c.position : undefined);
+        source=key; localSource=local;
       }
       if (retry || seek !== seekKey) {
         const target = Math.max(0,(retry ? c.position : plan.positionSeconds)-(selected.timelineOriginSeconds || 0));

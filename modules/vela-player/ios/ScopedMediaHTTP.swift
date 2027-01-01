@@ -28,6 +28,22 @@ func mediaRetryWait(attempt: Int, elapsed: TimeInterval, retryAfter: TimeInterva
     return wait <= mediaReadRetryBudget - elapsed ? wait : nil
 }
 
+/// A file body that broke off is asked for again at once, then after short pauses. Giving up means
+/// that the file was lost. Same rule as `ReadOutage` in web/engine/read-retry.ts.
+func mediaCutWait(attempt: Int, elapsed: TimeInterval) -> TimeInterval? {
+    let delays: [TimeInterval] = [0, 0.25, 0.5, 1]
+    return elapsed < 20 ? delays[min(attempt, delays.count - 1)] : nil
+}
+
+let mediaCutError = "VelaMediaCut"
+
+/// The failures that asking again can cure.
+func transientMediaRead(_ failure: NSError) -> Bool {
+    failure.domain == mediaCutError || (failure.domain == "VelaMediaHTTP"
+        ? transientMediaHTTPStatus(failure.code)
+        : failure.domain == NSURLErrorDomain && [-1001, -1004, -1005, -1009].contains(failure.code))
+}
+
 func mediaRetryAfter(_ value: String?, now: Date = Date()) -> TimeInterval? {
     guard let raw = value?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
     if raw.utf8.allSatisfy({ (48...57).contains($0) }) { return Double(raw) ?? .infinity }
@@ -136,6 +152,8 @@ final class ScopedMediaRequest: @unchecked Sendable {
     private var droppedHeaders: Bool
     private let auxiliary: Bool
     private let followsCrossOriginRedirects: Bool
+    /// The strong tag of the file whose missing bytes are asked for again.
+    private let revision: String?
     private var http: HTTPURLResponse?
     private var body = Data()
     private var totalSize: Int64?
@@ -144,7 +162,8 @@ final class ScopedMediaRequest: @unchecked Sendable {
     private var failure: Error?
 
     init(url: URL, access: VelaMediaAuth?, offset: Int64?, count: Int, received: ReceivedBytes? = nil,
-         auxiliary: Bool = false, followsCrossOriginRedirects: Bool = true) {
+         auxiliary: Bool = false, followsCrossOriginRedirects: Bool = true, revision: String? = nil) {
+        self.revision = revision
         self.auxiliary = auxiliary
         self.followsCrossOriginRedirects = followsCrossOriginRedirects
         droppedHeaders = access?.headers(for: url).isEmpty != false
@@ -160,6 +179,7 @@ final class ScopedMediaRequest: @unchecked Sendable {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         for (name, value) in access?.headers(for: url) ?? [:] { request.setValue(value, forHTTPHeaderField: name) }
         if let offset { request.setValue("bytes=\(offset)-\(offset + Int64(count) - 1)", forHTTPHeaderField: "Range") }
+        if let revision { request.setValue(revision, forHTTPHeaderField: "If-Range") }
         let task = transport.task(for: request, operation: self)
         lock.lock()
         self.task = task
@@ -175,10 +195,6 @@ final class ScopedMediaRequest: @unchecked Sendable {
         defer { lock.unlock() }
         if let failure { throw failure }
         if cancelled { throw URLError(.cancelled) }
-        if originalResponseTruncated(expectedLength: expectedLength, receivedLength: body.count) {
-            received?.markOriginalLost()
-            throw NSError(domain: "VelaOriginalLost", code: 1)
-        }
         guard let http else { throw URLError(.badServerResponse) }
         return ScopedMediaResponse(data: body, totalSize: totalSize, subtitleComplete: subtitleComplete, http: http)
     }
@@ -279,9 +295,10 @@ final class ScopedMediaRequest: @unchecked Sendable {
 
     fileprivate func complete(_ error: Error?) {
         lock.lock()
-        if failure == nil, originalResponseTruncated(expectedLength: expectedLength, receivedLength: body.count) {
-            received?.markOriginalLost()
-            failure = NSError(domain: "VelaOriginalLost", code: 1)
+        // A seek cancels a half-read body too; that says nothing about the file.
+        if failure == nil, !cancelled, (error as? URLError)?.code != .cancelled,
+           originalResponseTruncated(expectedLength: expectedLength, receivedLength: body.count) {
+            failure = NSError(domain: mediaCutError, code: 1)
         } else if failure == nil { failure = error }
         lock.unlock()
         finished.signal()
@@ -303,6 +320,8 @@ final class ScopedMediaByteReader: @unchecked Sendable {
     private var totalSize: Int64?
     private var cache = Data()
     private var cacheStart: Int64 = 0
+    // Only the reading thread uses the tag.
+    private var revision: String?
     private let live: Bool
     private let transport: ScopedMediaHTTP
     var discImageProbeEnabled: Bool { false }
@@ -319,16 +338,29 @@ final class ScopedMediaByteReader: @unchecked Sendable {
     private func fetch(at offset: Int64, count: Int, epoch: UInt64) throws -> ScopedMediaResponse {
         let began = ProcessInfo.processInfo.systemUptime
         var attempt = 0
+        var cut = false
         while true {
-            do { return try fetchOnce(at: offset, count: count, epoch: epoch) }
-            catch {
+            do {
+                let response = try fetchOnce(at: offset, count: count, epoch: epoch, revision: attempt > 0 ? revision : nil)
+                if let tag = response.http.value(forHTTPHeaderField: "ETag") { revision = tag.hasPrefix("W/") ? nil : tag }
+                return response
+            } catch {
                 let failure = error as NSError
-                let transient = failure.domain == "VelaMediaHTTP"
-                    ? transientMediaHTTPStatus(failure.code)
-                    : failure.domain == NSURLErrorDomain && [-1001, -1004, -1005, -1009].contains(failure.code)
-                guard transient, let wait = mediaRetryWait(attempt: attempt,
-                    elapsed: ProcessInfo.processInfo.systemUptime - began,
-                    retryAfter: failure.userInfo["retryAfter"] as? TimeInterval, live: live) else { throw error }
+                if failure.domain == mediaCutError, !live { cut = true }
+                let elapsed = ProcessInfo.processInfo.systemUptime - began
+                guard transientMediaRead(failure) else {
+                    // The answer to the missing bytes shows another file, or none.
+                    if cut, failure.domain == "VelaMediaHTTP" { received?.markOriginalLost() }
+                    throw error
+                }
+                // A connection that drops before its answer is asked again at once, too.
+                let dropped = failure.domain == NSURLErrorDomain && failure.code == -1005 && attempt == 0
+                guard let wait = cut || dropped ? mediaCutWait(attempt: attempt, elapsed: elapsed)
+                    : mediaRetryWait(attempt: attempt, elapsed: elapsed,
+                                     retryAfter: failure.userInfo["retryAfter"] as? TimeInterval, live: live) else {
+                    if cut { received?.markOriginalLost() }
+                    throw error
+                }
                 attempt += 1
                 let until = ProcessInfo.processInfo.systemUptime + wait
                 repeat {
@@ -342,8 +374,9 @@ final class ScopedMediaByteReader: @unchecked Sendable {
         }
     }
 
-    private func fetchOnce(at offset: Int64, count: Int, epoch: UInt64) throws -> ScopedMediaResponse {
-        let request = ScopedMediaRequest(url: url, access: access, offset: offset, count: count, received: received)
+    private func fetchOnce(at offset: Int64, count: Int, epoch: UInt64, revision: String?) throws -> ScopedMediaResponse {
+        let request = ScopedMediaRequest(url: url, access: access, offset: offset, count: count, received: received,
+                                         revision: revision)
         lock.lock()
         guard !closed && !interrupted && epoch == cancellationEpoch else { lock.unlock(); throw URLError(.cancelled) }
         operation = request

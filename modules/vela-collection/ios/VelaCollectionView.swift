@@ -94,6 +94,7 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     var offsets: [String: CGFloat] = [:]
     var remembered: [String: Int] = [:]
     private(set) weak var currentCard: CollectionCell?
+    private var returningTop: CGFloat?, returningUntil: CFTimeInterval = 0
 
     private let parser = DispatchQueue(label: "app.ether.vela.collection.transport", qos: .userInitiated)
     private let instance = UUID().uuidString
@@ -179,13 +180,18 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     override func mountChildComponentView(_ childComponentView: UIView, index: Int) {
         guard index == 0 else { return }
         header?.removeFromSuperview()
+        header?.layer.zPosition = 0
         header = childComponentView
+        // Drawn under the cards: a page's art reaches below its header, and lay over the first row.
+        // Touches still find its controls first, by the order of the views.
+        childComponentView.layer.zPosition = -1
         scroller.addSubview(childComponentView)
         setNeedsLayout()
     }
 
     override func unmountChildComponentView(_ childComponentView: UIView, index: Int) {
         if header === childComponentView { header = nil; setNeedsLayout() }
+        childComponentView.layer.zPosition = 0
         childComponentView.removeFromSuperview()
     }
 
@@ -200,8 +206,20 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
             configure(reset: false)
             if model?.horizontal == true && oldSize.width == 0 { single.restoreOffset() }
         }
+        returnToTop()
         applyPending()
         scheduleRange()
+    }
+
+    /// The page's header and cards arrive over a few layouts; hold on until there is room for the old place.
+    private func returnToTop() {
+        guard let top = returningTop, model != nil, !bounds.isEmpty else { return }
+        // The viewer's own scrolling wins, and a page that came back shorter stays where it ends.
+        guard CACurrentMediaTime() < returningUntil, !scroller.isTracking, !scroller.isDecelerating else { returningTop = nil; return }
+        scroller.layoutIfNeeded()
+        let limit = max(0, scroller.contentSize.height - scroller.bounds.height)
+        scroller.setContentOffset(CGPoint(x: scroller.contentOffset.x, y: min(top, limit)), animated: false)
+        if limit >= top { returningTop = nil }
     }
 
     override func didMoveToWindow() {
@@ -212,6 +230,10 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
             #if os(tvOS)
             stopGlide()
             #endif
+            if let model {
+                CollectionPlace.keep(CollectionPlace(serial: serial, offsets: offsets, remembered: remembered,
+                    top: returningTop ?? (model.horizontal == true ? 0 : scroller.contentOffset.y)), for: model.generation)
+            }
             focusReport?.cancel()
             focusReport = nil
             reportedFocus = nil
@@ -273,6 +295,7 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
             serial = 0
             pending = nil
             lastScroll = nil
+            returningTop = nil
         }
         if reset { ranges.removeAll() }
         self.model = model
@@ -289,8 +312,15 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
                 ranges[id] = nil
             }
         }
+        if previous == nil, let place = CollectionPlace.take(model.generation) {
+            offsets = place.offsets
+            remembered = place.remembered
+            serial = place.serial
+            if place.top > 0 { returningTop = place.top; returningUntil = CACurrentMediaTime() + 2 }
+        }
         configure(reset: reset || repaint)
         if reset, model.horizontal != true { scroller.setContentOffset(.zero, animated: false) }
+        returnToTop()
         scheduleRange()
     }
 
@@ -390,6 +420,7 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     private func applyPending() {
         guard let move = pending, let model, !bounds.isEmpty, window != nil else { return }
         pending = nil
+        returningTop = nil
         if let offset = move.offset, model.horizontal == true {
             single.layoutIfNeeded()
             let limit = max(0, single.contentSize.width - single.bounds.width)

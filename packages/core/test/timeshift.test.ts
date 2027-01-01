@@ -29,6 +29,12 @@ describe('guide eligibility', () => {
     expect(programmeCatchUp(programme(NOW - 10 * MINUTE, NOW + 20 * MINUTE), 7, NOW, both)).toBe('startOver');
   });
 
+  test('time the server filled in has nothing to replay, whatever the channel archives', () => {
+    const filled = { ...programme(NOW - 2 * HOUR, NOW - HOUR), guideGap: true };
+    expect(programmeCatchUp(filled, 7, NOW, both)).toBeNull();
+    expect(programmeCatchUp({ ...filled, catchUp: true }, 7, NOW, both)).toBeNull();
+  });
+
   test('upcoming programmes and channels without an archive are not replayable', () => {
     expect(programmeCatchUp(programme(NOW + MINUTE, NOW + HOUR), 7, NOW, both)).toBeNull();
     expect(programmeCatchUp(programme(NOW - 2 * HOUR, NOW - HOUR), undefined, NOW, both)).toBeNull();
@@ -97,6 +103,13 @@ describe('the rewind window', () => {
     expect(paused.delayed).toBe(true);
     const evicted = timeshiftWindow({ live, receivedAt: NOW, now: NOW + 40 * MINUTE, position: 120 })!;
     expect(evicted.position).toBe(evicted.start);
+  });
+
+  test('a channel that is still opening is at live, whatever its position says', () => {
+    for (const engine of [undefined, { edgeSeconds: 1900, windowStartSeconds: 100, canCatchUp: true, edgeMovedAt: NOW }]) {
+      const window = timeshiftWindow({ live, receivedAt: NOW, now: NOW + 60_000, position: 0, engine, joining: true })!;
+      expect(window).toMatchObject({ edge: 1960, position: 1960, behind: 0, delayed: false, seekable: true });
+    }
   });
 
   test("the engine's own window wins: it shares the playhead's timeline", () => {

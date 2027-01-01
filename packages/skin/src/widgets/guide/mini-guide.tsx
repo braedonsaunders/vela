@@ -6,6 +6,8 @@ import Animated, { FadeInLeft, FadeOutLeft } from 'react-native-reanimated';
 import { guideClockChannel, guideClockEpoch, guideClockRows, guideRowIndex, msg, type GuideChannel } from '@vela/core';
 import { useLiveContext, useLiveView } from './live';
 import { useGuideLook, type GuideLook } from './look';
+import { guideChannelFailure, guideChannelFailureLabel } from './channel-failure';
+import { ChannelFailureBadge } from './channel-failure-badge';
 import { Line, LogoTile, Press, Progress } from './parts';
 
 /** Drawn by the player chrome over live watch; it shows itself only while a channel is being dialled. */
@@ -32,13 +34,16 @@ export function MiniGuide({ playingId, small, still }: { playingId: string; smal
       style={{ gap: 8, width: small ? '100%' : 400 }}
     >
       {NativeList ? <NativeList
-        rows={around.map(c => ({
-          id: c.id, title: c.name, kind: 'channel', leading: c.number, image: c.id === view.watchZap ? c.logo || undefined : undefined,
-          detail: c.now || (!c.listingsLoaded ? '' : c.listed ? msg('live.nothingNow') : msg('live.noListings')),
-          extra: c.id === view.watchZap ? c.nextLabel : undefined, disabled: c.id !== view.watchZap,
-          label: msg('ui.watchChannel', { channel: c.name }), marked: c.id === playingId,
-          progress: c.id === view.watchZap && c.nowId ? c.nowProgress / 100 : undefined,
-        }))}
+        rows={around.map(c => {
+          const status = guideChannelFailure(c.failing, look.channelFailures);
+          return {
+            id: c.id, title: c.name, kind: 'channel', leading: c.number, image: c.id === view.watchZap ? c.logo || undefined : undefined,
+            detail: c.now || (!c.listingsLoaded ? '' : c.listed ? msg('live.nothingNow') : msg('live.noListings')),
+            extra: c.id === view.watchZap ? c.nextLabel : undefined, disabled: c.id !== view.watchZap, status,
+            label: guideChannelFailureLabel(msg('ui.watchChannel', { channel: c.name }), status), marked: c.id === playingId,
+            progress: c.id === view.watchZap && c.nowId ? c.nowProgress / 100 : undefined,
+          };
+        })}
         selected={view.watchZap} still={still}
         style={{ height: around.length * 80 * Math.max(1, fontScale) }}
         look={{ height: 80, inset: 4, radius: 14, padding: 14, gap: 12, imageWidth: 88, imageHeight: 54, imageRadius: 10,
@@ -86,6 +91,7 @@ function Neighbour({ look, channel: c }: { look: GuideLook; channel: GuideChanne
       <Line look={look} size={13} weight={600} color={look.inkSecondary} style={{ flex: 1, minWidth: 0 }}>
         {c.name}
       </Line>
+      <ChannelFailureBadge look={look} failing={c.failing} />
       <Line look={look} size={12} color={look.inkQuiet} style={{ maxWidth: '50%' }}>
         {c.now || (c.listingsLoaded ? msg('live.noListings') : '')}
       </Line>
@@ -107,7 +113,7 @@ function DialledCard({
   const now = c.now || (!c.listingsLoaded ? '' : c.listed ? msg('live.nothingNow') : msg('live.noListings'));
   return (
     <Press
-      label={msg('ui.watchChannel', { channel: c.name })}
+      label={guideChannelFailureLabel(msg('ui.watchChannel', { channel: c.name }), guideChannelFailure(c.failing, look.channelFailures))}
       onPress={onPress}
       style={({ focused }) => ({
         flexDirection: 'row',
@@ -124,7 +130,8 @@ function DialledCard({
           : `0px 24px 70px ${look.shadow}`,
       })}
     >
-      <LogoTile look={look} logo={c.logo} name={c.name} width={88} height={54} radius={10} size={16} />
+      <LogoTile look={look} logo={c.logo} name={c.name} width={88} height={54} radius={10} size={16}
+        failure={guideChannelFailure(c.failing, look.channelFailures)} />
       <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Line look={look} size={12} weight={650} color={look.accent} tabular>
@@ -133,6 +140,7 @@ function DialledCard({
           <Line look={look} size={13} weight={600} color={look.inkSecondary} style={{ flexShrink: 1 }}>
             {c.name}
           </Line>
+          <ChannelFailureBadge look={look} failing={c.failing} />
           {playing ? (
             <Line
               look={look}

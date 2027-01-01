@@ -34,7 +34,7 @@ export function guideProgrammeKey(programme: Pick<V.Programme, 'id' | 'channelId
 /** Why a programme cannot play from the archive, for the programme panel's note. */
 export type CatchUpRefusal = 'no-archive' | 'too-old' | 'upcoming';
 
-type Timed = Pick<V.Programme, 'start' | 'end' | 'catchUp' | 'startOver'>;
+type Timed = Pick<V.Programme, 'start' | 'end' | 'catchUp' | 'startOver' | 'guideGap'>;
 
 /**
  * The A4 rule, recomputed with the caller's clock because guide pages are cached for minutes and a
@@ -43,7 +43,7 @@ type Timed = Pick<V.Programme, 'start' | 'end' | 'catchUp' | 'startOver'>;
  * Without archive depth, a cached Start over flag can carry forward when the programme ends.
  */
 export function programmeCatchUp(programme: Timed, archiveDays: number | undefined, now: number, offer: CatchUpOffer): CatchUpKind | null {
-  if (!offer.archive) return null;
+  if (!offer.archive || programme.guideGap) return null;
   const start = Date.parse(programme.start), end = Date.parse(programme.end);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || start > now) return null;
   const ended = end <= now;
@@ -93,6 +93,8 @@ export interface WindowInput {
   now: number;
   position: number;
   engine?: EngineWindow | null;
+  /** The channel opens at live and has no picture yet: whatever its position says, it is not behind. */
+  joining?: boolean;
 }
 
 /** A live session's rewind window, in the timeline playback positions use. */
@@ -122,7 +124,7 @@ export const LIVE_SLACK_SECONDS = 15;
  * a timeline); otherwise the plan's, with the edge grown by the time since the plan arrived and a
  * bounded window's start following it. Start over never loses its beginning.
  */
-export function timeshiftWindow({ live, receivedAt, now, position, engine }: WindowInput): TimeshiftWindow | null {
+export function timeshiftWindow({ live, receivedAt, now, position: playhead, engine, joining }: WindowInput): TimeshiftWindow | null {
   const startOver = live.mode === 'startOver';
   const issuedEdgeAt = Date.parse(live.edgeAt ?? '');
   const hasClock = Number.isFinite(issuedEdgeAt);
@@ -140,6 +142,7 @@ export function timeshiftWindow({ live, receivedAt, now, position, engine }: Win
     if (!startOver && max && max > 0) start = Math.max(start, edge - max * 60);
   }
   if (!(edge >= start)) return null;
+  const position = joining ? edge : playhead;
   const at = Math.min(edge, Math.max(start, position));
   const behind = Math.max(0, edge - position);
   const seekable = startOver || (!!live.timeshift && edge - start > LIVE_SLACK_SECONDS * 2);
@@ -148,7 +151,7 @@ export function timeshiftWindow({ live, receivedAt, now, position, engine }: Win
   // and neither does a plan alone: then the picture is behind once it trails the grown edge by more
   // than the stream's latency. Without a rewind window the engine's report is all there is.
   const fresh = engine?.edgeSeconds != null && (engine.edgeMovedAt === undefined || now - engine.edgeMovedAt <= EDGE_STALE_MS);
-  const delayed = !seekable ? !!engine?.canCatchUp : fresh ? !!engine!.canCatchUp : behind > LIVE_SLACK_SECONDS * 2;
+  const delayed = joining ? false : !seekable ? !!engine?.canCatchUp : fresh ? !!engine!.canCatchUp : behind > LIVE_SLACK_SECONDS * 2;
   const edgeAt = hasClock && live.liveEdgeSeconds !== undefined
     ? issuedEdgeAt + (edge - live.liveEdgeSeconds) * 1000 : now;
   return { start, edge, edgeAt, position: at, behind, delayed, seekable, startOver };

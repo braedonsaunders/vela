@@ -69,17 +69,17 @@ async function cloud<T>(path: string, device: PlexDevice, method = 'GET', accoun
   }
   return handle(await fetch(url.href, init));
 }
-export function createPlexPin(device: PlexDevice, strong = false): Promise<PlexPin> {
+export function createPlexPin(device: PlexDevice, strong = false, options?: CloudOptions): Promise<PlexPin> {
   // Short PINs can be entered on plex.tv/link on another device; browser authorization uses a
   // strong PIN that is never typed by the viewer.
-  return cloud(`/api/v2/pins?strong=${strong}`, device, 'POST');
+  return cloud(`/api/v2/pins?strong=${strong}`, device, 'POST', undefined, undefined, options);
 }
 export function plexAuthUrl(clientIdentifier: string, code: string): string {
   const query = new URLSearchParams({ clientID: clientIdentifier, code, 'context[device][product]': 'Vela' });
   return `https://app.plex.tv/auth/#!?${query}`;
 }
-export function pollPlexPin(device: PlexDevice, pin: Pick<PlexPin, 'id' | 'code'>): Promise<PlexPin> {
-  return cloud(`/api/v2/pins/${encodeURIComponent(pin.id)}?code=${encodeURIComponent(pin.code)}`, device);
+export function pollPlexPin(device: PlexDevice, pin: Pick<PlexPin, 'id' | 'code'>, options?: CloudOptions): Promise<PlexPin> {
+  return cloud(`/api/v2/pins/${encodeURIComponent(pin.id)}?code=${encodeURIComponent(pin.code)}`, device, 'GET', undefined, undefined, options);
 }
 export async function discoverPlexServers(device: PlexDevice, accountToken: string, options?: CloudOptions): Promise<PlexResource[]> {
   const resources = await cloud<(PlexResource & { provides: string })[]>('/api/v2/resources?includeHttps=1&includeRelay=1', device, 'GET', accountToken, undefined, options);

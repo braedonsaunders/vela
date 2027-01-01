@@ -23,6 +23,7 @@ import { initialPreviews, Previews, type PreviewState } from './previews';
 import { initialPlaylists, Playlists, type PlaylistsState } from './playlists';
 import { initialMusic, Music, type MusicState } from './music';
 import { Receipts } from './receipts';
+import { Reminders, initialReminders, type RemindersState } from './reminders';
 import { initialSearch, Search, SEARCH_INTERVAL_MS, type SearchState } from './search';
 import { Media, type ChildrenModel } from './media';
 import { Audio, initialAudio, type AudioState } from './audio';
@@ -35,7 +36,7 @@ import { GuideViews, initialGuideViews, type GuideViewsState } from './guide-vie
 import { PlexRelocator } from './plex-relocate';
 import { Diagnostics } from './diagnostics';
 import { Session } from './session';
-import { ownerFeatures, type OwnerFeatures } from './owner-features';
+import { ownerFeatures, sameOwnerFeatures, type OwnerFeatures } from './owner-features';
 import { initialWatchlist, type WatchlistState } from './watchlist';
 import { idle, StateBox, type Loadable } from './state';
 
@@ -72,6 +73,7 @@ export interface VelaState {
   /** Plugin screens and surfaces: documents, pages, actions in flight and alerts (records live in `screens.records`). */
   screens: ScreensState;
   appearance: Loadable<AppearanceModel>;
+  reminders: RemindersState;
   /** The trailer preview playing now. */
   previews: PreviewState;
   /** This device's player settings: the streaming cap on each network, and the picture's fit. */
@@ -124,6 +126,7 @@ export interface Vela {
   live: Live;
   screens: Screens;
   appearance: Appearance;
+  reminders: Reminders;
   receipts: Receipts;
   previews: Previews;
   playlists: Playlists;
@@ -164,6 +167,7 @@ const initialState: VelaState = {
   live: initialLive,
   screens: initialScreens,
   appearance: idle(),
+  reminders: initialReminders,
   previews: initialPreviews,
   playerSettings: initialPlayerSettings,
   seriesTracks: initialSeriesTracks,
@@ -182,12 +186,7 @@ export function createVela(options: VelaOptions): Vela {
   const secretsAvailable = options.secrets.canStore;
   const box = new StateBox<VelaState>(secretsAvailable === undefined ? initialState
     : { ...initialState, auth: { ...initialState.auth, secretsAvailable } });
-  const session = new Session(options, next => box.update('ownerFeatures', current =>
-    next.favoritesAllowed === current.favoritesAllowed && next.playlistsAvailable === current.playlistsAvailable
-      && next.calendarAvailable === current.calendarAvailable && next.watchlistAvailable === current.watchlistAvailable
-      && next.clientDiagnostics?.available === current.clientDiagnostics?.available
-      && next.clientDiagnostics?.maxBytes === current.clientDiagnostics?.maxBytes
-      && next.clientDiagnostics?.minIntervalSeconds === current.clientDiagnostics?.minIntervalSeconds ? current : next));
+  const session = new Session(options, next => box.update('ownerFeatures', current => sameOwnerFeatures(current, next) ? current : next));
   session.setRelocator(new PlexRelocator(box, session));
   let artWidth = bucket(options.artWidth);
   const width = () => artWidth;
@@ -235,8 +234,9 @@ export function createVela(options: VelaOptions): Vela {
     options.playbackPreferences,
     diagnostics.ring,
   );
+  const reminders = new Reminders(box, session);
   const screens = new Screens(box, session, options.rendererVersion);
-  const appearance = new Appearance(box, session, options.rendererVersion, options.page?.origin, undefined,
+  const appearance = new Appearance(box, session, options.rendererVersion, options.page?.origin, undefined, reminders,
     () => screens.wakeOpeningRetries());
   const audio = new Audio(box, session, playback);
   const receipts = new Receipts(session);
@@ -295,6 +295,7 @@ export function createVela(options: VelaOptions): Vela {
     live: new Live(box, session, playback),
     screens,
     appearance,
+    reminders,
     receipts,
     previews,
     media: new Media(box, session, width, () => void home.refreshProgress()),

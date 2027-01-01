@@ -481,7 +481,7 @@ test('webOS Back from a grid whose letter strip shows every letter walks the too
     'Search this library', 'Filters', 'Sort: Title, Ascending']);
 });
 
-test('webOS Back from a grid with two filters reaches Clear all along the toolbar and back, keeping the grid', async ({ app, browser, screen }) => {
+test('webOS keeps active filters in the panel and returns Up to the toolbar control', async ({ app, browser, screen }) => {
   // 720p, so the filtered titles still scroll under the pinned toolbar.
   await browser.setViewport({ width: 1280, height: 720 });
   await app.open('/vela/');
@@ -489,14 +489,29 @@ test('webOS Back from a grid with two filters reaches Clear all along the toolba
   await signInRemote(page);
   await app.open('/vela/library/movies?view=library&played=false&year=2012');
   await waitForLaunchDismissal(screen);
-  await expect.poll(() => page.getByRole('button', { name: 'Clear all', exact: true }).filter({ visible: true }).count()).toBe(1);
+  const filters = page.getByTestId('library-filters').filter({ visible: true });
+  await expect.poll(() => filters.getAttribute('aria-label')).toBe('Filters, 2 active');
+  const clear = page.getByRole('button', { name: 'Clear all', exact: true });
+  expect(await clear.count()).toBe(0);
   const first = await page.locator('[data-vela-library-grid] [data-testid^="title-"]').filter({ visible: true }).first().getAttribute('data-testid');
   const start = await keptCard(page, first!, 1);
   expect(start.scrollTop).toBeGreaterThan(0);
   // Active filters and Jump never show together (library-query.ts jumpIndexEligible).
   await backAlongToolbar(page, start, [...LIBRARY_TABS, 'Search this library', 'Filters, 2 active',
-    'Sort: Recommended order, Ascending', 'Remove Unwatched', 'Remove 2012', 'Clear all']);
+    'Sort: Recommended order, Ascending']);
   expect(await page.getByTestId('library-jump').count()).toBe(0);
+
+  await filters.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => page.evaluate(() => document.activeElement?.hasAttribute('data-vela-library-grid-card'))).toBe(true);
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => filters.evaluate(node => node === document.activeElement)).toBe(true);
+  await page.keyboard.press('Enter');
+  await clear.waitFor();
+  await page.getByRole('button', { name: 'Remove Unwatched', exact: true }).click();
+  await expect.poll(() => filters.getAttribute('aria-label')).toBe('Filters, 1 active');
+  await clear.click();
+  await expect.poll(() => filters.getAttribute('aria-label')).toBe('Filters');
 });
 
 /** Picks a skin from the profile menu's Appearance list. */
@@ -543,13 +558,13 @@ async function scrolledMovies(page: Page, screen: Parameters<typeof waitForLaunc
 }
 
 /** Filters the library on show to Unwatched, and Favourites too, through the Filters panel. */
-async function filterMovies(page: Page, screen: Parameters<typeof waitForLaunchDismissal>[0], favourites: boolean) {
+async function filterMovies(page: Page, favourites: boolean) {
   await page.getByTestId('library-filters').filter({ visible: true }).click();
   await page.getByRole('radio', { name: 'Unwatched', exact: true }).click();
   if (favourites) await page.getByRole('checkbox', { name: /Favou?rites/ }).click();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(screen.getByRole('button', 'Remove Unwatched')).toBeVisible();
-  if (favourites) await expect(screen.getByRole('button', /Remove Favou?rites/)).toBeVisible();
+  await expect.poll(() => page.getByTestId('library-filters').filter({ visible: true }).getAttribute('aria-label'))
+    .toBe(`Filters, ${favourites ? 2 : 1} active`);
 }
 
 for (const [skin, empty] of [['Lounge', 'Nothing here with these filters'], ['Cinematic', 'Nothing matches these filters']] as const) {
@@ -566,7 +581,7 @@ test(`webOS ${skin} shows its empty message after a scrolled library filters dow
   });
   await signInRemote(page);
   await scrolledMovies(page, screen, skin);
-  await filterMovies(page, screen, true);
+  await filterMovies(page, true);
   await expect.poll(() => inTitles(page, empty), { message: 'the empty message in sight' })
     .toEqual({ found: true, inside: true, scrollTop: 0 });
   await app.screenshot(`${skin.toLowerCase()}-filtered-empty`);
@@ -598,7 +613,7 @@ test(`webOS ${skin} starts a scrolled library's results at the top once a filter
   const page = runningBrowserPage(new URL(await browser.url()).origin);
   await signInRemote(page);
   await scrolledMovies(page, screen, skin);
-  await filterMovies(page, screen, false);
+  await filterMovies(page, false);
   // Many titles are left, so the old offset would still fit: the first row shows instead.
   await expect.poll(async () => {
     const { scrollTop, shown } = await firstCard(page);
@@ -633,7 +648,7 @@ test(`webOS ${skin} shows the only result whole after a scrolled library filters
   await signInRemote(page);
   await scrolledMovies(page, screen, skin);
   // The mock has one unwatched favourite.
-  await filterMovies(page, screen, true);
+  await filterMovies(page, true);
   await expect.poll(() => page.locator('[data-vela-library-grid] [data-testid^="title-"]').filter({ visible: true }).count()).toBe(1);
   await expect.poll(async () => {
     const { scrollTop, shown } = await firstCard(page);
@@ -979,14 +994,20 @@ test('TV direction gives the reader first refusal of a page turn', async ({ app,
   await expect(hint).not.toHaveText(openingPosition!);
 });
 
-test('TV Plex sign-in displays the short device code without opening a window', async ({ app, browser, screen }) => {
+test('TV Plex sign-in displays the short device code and approval QR without opening a window', async ({ app, browser, screen }) => {
   await app.open('/vela/');
   const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await page.setViewportSize({ width: 1920, height: 1080 });
   const pins: string[] = [];
   await page.route('https://plex.tv/api/v2/pins**', async route => {
     const url = new URL(route.request().url());
-    if (route.request().method() === 'POST') pins.push(url.searchParams.get('strong') ?? '');
-    await route.fulfill({ json: { id: 123, code: 'V4LA', expiresIn: 60, authToken: null } });
+    const creating = route.request().method() === 'POST';
+    const strong = creating ? url.searchParams.get('strong') === 'true' : url.pathname.endsWith('/124');
+    if (creating) pins.push(String(strong));
+    await route.fulfill({ json: {
+      id: strong ? 124 : 123, code: strong ? 'MOCK-STRONG-PLEX-APPROVAL' : 'V4LA',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(), authToken: null,
+    } });
   });
   await page.addInitScript(() => {
     Object.assign(window, { popupCalls: 0 });
@@ -994,7 +1015,17 @@ test('TV Plex sign-in displays the short device code without opening a window', 
   });
   await connectRemote(page);
   await page.getByRole('button', { name: 'Continue with Plex' }).click();
-  await expect.poll(() => pins).toEqual(['false']);
+  await expect.poll(() => [...pins].sort()).toEqual(['false', 'true']);
+  const qr = page.getByTestId('plex-approval-qr').locator('svg');
+  await expect(screen.getByTestId('plex-approval-qr')).toBeVisible();
+  await expect(screen.getByText('Scan with your phone, or enter the code at plex.tv/link')).toBeVisible();
+  expect(await qr.locator('..').getAttribute('aria-label')).toBe('Plex approval QR code');
+  expect(await qr.locator('rect').getAttribute('fill')).toBe('#fff');
+  expect((await qr.locator('path').getAttribute('d'))?.length ?? 0).toBeGreaterThan(0);
+  const bounds = await qr.boundingBox();
+  const codeBounds = await page.getByTestId('plex-code').boundingBox();
+  expect(bounds?.width).toBe(340);
+  expect((codeBounds?.x ?? Infinity) + (codeBounds?.width ?? 0)).toBeLessThan(bounds?.x ?? 0);
   await expect(screen.getByTestId('plex-code')).toHaveAttribute('aria-label', 'V4LA');
   expect(await page.evaluate(() => (window as typeof window & { popupCalls: number }).popupCalls)).toBe(0);
   await waitForPaint(page.getByTestId('plex-code').getByText('A', { exact: true }));
@@ -1117,7 +1148,7 @@ test('Down keeps player volume, menu navigation and idle wake on browser web', a
     await tabTo(page, page.getByTestId('player-more-button'));
     await page.keyboard.press('Enter');
     const menu = page.getByTestId('player-menu');
-    await expect(screen.getByTestId('player-audio-button')).toBeFocused();
+    await expect(screen.getByTestId('player-start-over')).toBeFocused();
     expect(await page.locator('#player-info-entry').count()).toBe(0);
     await tabTo(page, menu.getByTestId('player-start-over'));
     await page.keyboard.press('ArrowDown');

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Viewport } from '../src/css';
-import { barBleeds, watchFrames, watchPictureBounds } from '../src/widgets/player/fold-layout';
+import { barBleeds, watchFrames, watchPictureBounds, watchPictureFrame } from '../src/widgets/player/fold-layout';
 
 // The iPhone Duo's inner display upright (669×951 pt): the Dynamic Island's 82 pt at the top, the
 // home indicator's 34 at the bottom, and iOS's division across the middle when partly open.
@@ -94,4 +94,13 @@ test('the bars\' fades reach the screen\'s edges past the safe-area insets', () 
   // A tabletop's controls start at the fold, not at the top inset: the top fade stays in its half.
   const tabletop = watchFrames({ ...upright, fold: { posture: 'tabletop', division: across } }).chrome;
   expect(barBleeds(tabletop, upright.insets.top, true, 34).top).toEqual({ left: -0, right: -0 });
+});
+
+test('an in-app PiP window fills with the same picture and Watch restores its fold geometry on return', () => {
+  const tabletop: Viewport = { ...upright, fold: { posture: 'tabletop', division: across } };
+  const watch = watchPictureFrame(tabletop);
+  expect(watch.top).toBe(82);
+  expect(watchPictureFrame(tabletop, true)).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+  expect(watchPictureFrame({ ...phone, width: 750 }, true)).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+  expect(watchPictureFrame(tabletop, false)).toEqual(watch);
 });

@@ -78,7 +78,8 @@ internal class PlayerController(
   private var pendingLiveStart: Double? = null
   private var wantsPlay = true
   private var guideMotion = false
-  private val holdingGuidePicture get() = guideMotion && ambient && report.muted && state.hasFrame
+  /** With or without sound: a TV preview is heard by default, and the box needs the bandwidth either way. */
+  private val holdingGuidePicture get() = guideMotion && ambient && state.hasFrame
   private val playWhenAllowed get() = wantsPlay && !holdingGuidePicture
   val retainingGuideFrame get() = holdingGuidePicture
   private var preroll = false
@@ -86,12 +87,15 @@ internal class PlayerController(
   private var awaitingDisplayFacts = false
   private val displaySwitch = DisplaySwitchAudioMonitor(context, main)
   private var loggedOutput = false
+  var promotePreview = false
+
   /** A preview: no display matching, no screen-on, no observations. */
   var ambient = false
     set(value) {
       if (value && !field) clearPlaybackDisplay()
       if (value) MediaSessionHub.release(this)
       if (!value) guideMotion = false
+      if (promotePreview && field != value) (engine as? Media3Engine)?.setAudioFocus(!value)
       field = value
       report.ambient = value
       updateDefaultMute()
@@ -132,6 +136,22 @@ internal class PlayerController(
     if (report.holdingGuidePicture == hold) return
     report.holdingGuidePicture = hold
     engine?.play(playWhenAllowed)
+  }
+
+  private var previewPictureInPicture = false
+
+  fun setPreviewPictureInPicture(enabled: Boolean) {
+    previewPictureInPicture = enabled
+    updatePictureInPicture()
+  }
+
+  private fun updatePictureInPicture() {
+    val previewEligible = ambient && promotePreview && previewPictureInPicture
+    if (engine == null || !ownsDisplay && !previewEligible) {
+      host.pictureInPicture(null)
+      return
+    }
+    host.pictureInPicture(!state.paused && state.failure == null && (ownsDisplay || state.hasFrame))
   }
 
   /** Whether this view may set the display's mode: full watch only, never a preview or a tile. */
@@ -384,6 +404,7 @@ internal class PlayerController(
   fun enterForeground() {
     foreground = true
     engine?.setForeground(true)
+    updatePictureInPicture()
   }
 
   fun release() {
@@ -413,12 +434,12 @@ internal class PlayerController(
     loggedOutput = false
     report.bindSource(plan, path)
     report.backend = if (path.isOriginalFile) "media3-original" else "media3-${path.transport}"
-    val client = Media3Engine(context, ambient, plan.live, tile != null, output,
+    val client = Media3Engine(context, ambient && !promotePreview, plan.live, tile != null, output,
       lowLatency = plan.lowLatencySeconds != null, displaySwitchActive = displaySwitch::active,
-      tunneledPlayback = tunneledPlayback, initialShaping = audioShaping, continuation = continuation, canRejectVideoTrial = {
+      tunneledPlayback = tunneledPlayback, initialShaping = audioShaping, continuation = continuation, opensAsPreview = ambient, canRejectVideoTrial = {
         !recovering && readRetry == null && this.plan?.let(recovery::canRejectTrial) == true
       })
-    if (preroll) client.setAudioFocus(false)
+    if (preroll || ambient && promotePreview) client.setAudioFocus(false)
     client.onNoisyPause = { if (engine === client) wantsPlay = false }
     engine = client
     state = client.state
@@ -435,7 +456,7 @@ internal class PlayerController(
         host.assTrackSelected(client.assTrackSelected)
         videoChanged()
         host.keepScreenOn(!ambient && state.phase == PlayerState.Phase.PLAYING)
-        if (ownsDisplay) host.pictureInPicture(!state.paused && state.failure == null)
+        updatePictureInPicture()
         if (!state.seeking && awaitedSeek == null) pendingSeek = null
         startOverPlacement()
         if (state.phase == PlayerState.Phase.ENDED && streamedOriginalEndedEarly(path, url, state.position, plan.durationSeconds)) {
@@ -456,8 +477,8 @@ internal class PlayerController(
           if (readRetryStarted == 0L) readRetryStarted = now
           val wait = mediaRetryWait(readRetryAttempt++, now - readRetryStarted, retryAfterMs, plan.live)
           if (wait != null) {
-            val position = state.position
-            readRetryPosition = position
+            val position = state.place
+            readRetryPosition = state.position
             state.failure = null
             state.loaded = false
             state.reconnecting = true
@@ -558,12 +579,14 @@ internal class PlayerController(
   }
 
   private fun clearPlaybackDisplay() {
-    if (ownsDisplay && displayFacts != null) host.preferDisplay(null)
+    if (ownsDisplay && !promotePreview && displayFacts != null) host.preferDisplay(null)
     displayFacts = null
     displaySwitch.clear()
   }
 
   private fun preferPlaybackDisplay() {
+    // The guide and Watch share the display's current mode as well as the decoder.
+    if (promotePreview) return
     host.preferDisplay(displayFacts, displaySwitch::requested)
   }
 
@@ -946,7 +969,7 @@ internal class PlayerController(
     val plan = plan ?: return null
     val path = plan.selectedPath ?: return null
     val url = path.url?.let(MediaAccessStore::resolve) ?: return null
-    if (engine != null && ownsDisplay && state.failure == null) start(plan, path, url, activeSource, pendingSeek ?: state.position)
+    if (engine != null && ownsDisplay && state.failure == null) start(plan, path, url, activeSource, pendingSeek ?: state.place)
     return null
   }
 
@@ -967,7 +990,7 @@ internal class PlayerController(
     val url = path.url?.let(MediaAccessStore::resolve) ?: return
     activeSource = ""
     state.failure = null
-    start(plan, path, url, plan.sourceKey(path), position ?: pendingSeek ?: state.position)
+    start(plan, path, url, plan.sourceKey(path), position ?: pendingSeek ?: state.place)
   }
 
   private companion object {

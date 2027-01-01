@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { backHolds } from '../src/back-holds';
-import { LIBRARY_BACK_HOLD, libraryBackStep } from '../src/widgets/library/back-step';
+import { LIBRARY_BACK_HOLD, libraryBackStep, libraryTabChoice } from '../src/widgets/library/back-step';
 import { letterBackOwner } from '../src/widgets/library/jump-model';
 
 function frames() {
@@ -353,4 +353,22 @@ test('the letter strip takes Back from the moment a letter has focus, ahead of t
   strip.own(false);
   expect(back?.()).toBe(true);
   expect(taken).toEqual(['strip', 'pop']);
+});
+
+test('the tab that replaces the pressed one takes the remote, until the viewer moves off it', () => {
+  let now = 0;
+  const choice = libraryTabChoice(() => now, 6000);
+  expect(choice.takes('library')).toBe(false);
+  choice.choose('library');
+  // The strip can be drawn twice: once while the view loads, once with it.
+  expect(choice.takes('library')).toBe(true);
+  expect(choice.takes('library')).toBe(true);
+  expect(choice.takes('collections')).toBe(false);
+  choice.left('recommended');
+  expect(choice.takes('library')).toBe(true);
+  choice.left('library');
+  expect(choice.takes('library')).toBe(false);
+  choice.choose('library');
+  now = 6000;
+  expect(choice.takes('library')).toBe(false);
 });

@@ -1,3 +1,4 @@
+import type { GuideChannelFailure } from '../channel-failure';
 import { restoredGuideRow } from '@vela/core';
 import type { NativeGuideProps } from '../native-grid';
 import type { RowDrawing } from '../drawing';
@@ -16,7 +17,7 @@ export type Row = {
   unavailable: Range[];
   listed: boolean;
   progress: number | null;
-  favourite: boolean;
+  favourite?: boolean;
 };
 const MINUTE = 60_000;
 const HOLD = 125;
@@ -30,7 +31,7 @@ const sameRanges = (a: readonly Range[], b: readonly Range[]) =>
   a.length === b.length && a.every((range, i) => range.from === b[i]!.from && range.to === b[i]!.to);
 const sameCell = (a: Cell, b: Cell) => a.id === b.id && a.from === b.from && a.to === b.to &&
   a.airing === b.airing && a.elapsed === b.elapsed && a.title === b.title && a.detail === b.detail &&
-  a.tone === b.tone && a.label === b.label && a.ended === b.ended && a.replay === b.replay && a.recording === b.recording;
+  a.tone === b.tone && a.label === b.label && a.ended === b.ended && a.replay === b.replay && a.recording === b.recording && a.reminder === b.reminder;
 
 function include(ranges: Range[], from: number, to: number) {
   if (to <= from) return;
@@ -102,12 +103,14 @@ export function mergeRow(previous: Row | undefined, row: Data['rows'][number], d
   }
   const listed = confirm ? Boolean(source.listed) : previous?.listed ?? Boolean(incoming.length);
   const progress = source.android?.progress == null ? null : source.android.progress / 100;
-  const favourite = source.android?.favourite ?? false;
+  const favourite = source.android?.favourite;
   if (previous && previous.listed === listed && previous.progress === progress && previous.favourite === favourite &&
       sameRanges(previous.coverage, coverage) && sameRanges(previous.unavailable, unavailable) &&
       previous.cells.length === cells.length && previous.cells.every((cell, i) => sameCell(cell, cells[i]!))) return previous;
   return { cells, ends: cells.map(cell => end = Math.max(end, cell.to)), coverage, unavailable, listed, progress, favourite };
 }
+
+const channelIndexes = new WeakMap<Readonly<NativeGuideProps['channels']>, Map<string, number>>();
 
 export class GuideEngine {
   data: Data | undefined;
@@ -133,7 +136,7 @@ export class GuideEngine {
 
   get origin() { return (this.data?.startsAt ?? 0) / MINUTE; }
   get rail() { return this.data?.rail ?? 0; }
-  get ruler() { return Math.round((this.data?.android?.ruler ?? 44) * Math.max(1, this.textScale)); }
+  get ruler() { return Math.round((this.data?.web?.ruler ?? this.data?.android?.ruler ?? 44) * Math.max(1, this.textScale)); }
   get rowHeight() { return Math.round((this.data?.row ?? 1) * Math.max(1, this.textScale)); }
   get scale() { return this.data?.scale ?? 1; }
   get timeline() { return Math.max(0, this.width - this.rail); }
@@ -152,7 +155,12 @@ export class GuideEngine {
     const first = Math.floor(this.y / this.rowHeight);
     const selectedOnScreen = oldIndex >= first && oldIndex * this.rowHeight < this.y + this.body;
     this.channels = channels;
-    this.lineup = new Map(channels.map((channel, index) => [channel.id, index]));
+    let indexed = channelIndexes.get(channels);
+    if (!indexed) {
+      indexed = new Map(channels.map((channel, index) => [channel.id, index]));
+      channelIndexes.set(channels, indexed);
+    }
+    this.lineup = indexed;
     const indexOf = (id: string) => this.lineup.get(id);
     this.index = Math.max(0, restoredGuideRow(previous, oldIndex, channels.length, indexOf));
     const anchor = selectedOnScreen ? oldIndex : first;
@@ -231,7 +239,7 @@ export class GuideEngine {
         this.x = command.left === undefined
           ? this.minute * this.scale - this.timeline / 3
           : (command.left + delta) * this.scale;
-        this.y = Math.max(0, this.index - 1) * this.rowHeight;
+        this.y = Math.max(0, command.topRow ?? this.index - 1) * this.rowHeight;
         this.positioned = true;
         this.openingAiring = command.openOnAiring === true;
       } else if (command.restoreSelection) {
@@ -267,6 +275,16 @@ export class GuideEngine {
       }
     }
     this.openingAiring = false;
+  }
+
+  channelFailure(channel: Channel): GuideChannelFailure | undefined {
+    const { failing } = channel;
+    const statuses = this.data?.channelFailures;
+    return failing && statuses && Object.hasOwn(statuses, failing) ? statuses[failing] : undefined;
+  }
+
+  favourite(channel: Channel, row = this.rows.get(channel.id)): boolean {
+    return row?.favourite ?? channel.favourite;
   }
 
   private boundMinute(minute: number) { return clamp(minute, Math.max(0, (this.data?.minutes ?? 0) - 0.01)); }

@@ -2,7 +2,8 @@ import { isTvFormFactor } from '@vela/skin/src/tv-focus';
 import { searchServers } from '@vela/core';
 // The view state a document reads (env) for one route, from the store's state and the app's own
 // view state. A value the store has not read yet is honest about it: loading, or absent.
-import { Platform } from 'react-native';
+import { Dimensions, Platform } from 'react-native';
+import { primaryInput } from './data/platform';
 import { isLandscapePhone } from '@vela/skin/src/widgets/guide/geometry';
 import { detailDateDisplay, homeHiddenLibraries, manageableLibraries, viewerLibraryOrder, type Card, type VelaState } from '@vela/core';
 import { aboutOf, searchView, type About, type Env, type RouteName } from '@vela/skin';
@@ -12,7 +13,7 @@ import { screenDestinationId, withScreens } from './plugin-screens';
 import { CALENDAR_DESTINATION, canManageLibraries, memoHomeForNavigation, navigationOf } from './navigation';
 import type { ViewState } from './view-state';
 import { sameDestinations, sameFields } from './env-identity';
-import { appRenderTier } from './render-tier';
+import { appHasDisplayHinge, appRenderTier } from './render-tier';
 
 export const ROUTE_CACHE_LIMIT = 32;
 
@@ -65,6 +66,10 @@ export function environment({ state, view, live, route, entry, library, width, h
     section: route === 'library' ? entry : route === 'live' ? 'live' : route === 'calendar' ? CALENDAR_DESTINATION : route === 'screen' ? screenDestinationId(entry) : route === 'search' ? 'search' : 'home',
     query: route === 'home' ? '' : state.search.query,
     small: !isTvFormFactor() && width < 640,
+    phoneLayout: !isTvFormFactor() && primaryInput() === 'touch' &&
+      !(Platform.OS === 'ios' && Platform.isPad) &&
+      (appHasDisplayHinge() || Math.min(Dimensions.get('screen').width, Dimensions.get('screen').height) < 600 &&
+        (width < 640 || isLandscapePhone(width, height ?? 0))),
     landscapePhone: isLandscapePhone(width, height ?? 0, isTvFormFactor() || (Platform.OS === 'ios' && Platform.isPad)),
     shortLandscape: !isTvFormFactor() && width < 1600 && height !== undefined && width > height && height < 500,
     tv: width >= 1600 || isTvFormFactor(),

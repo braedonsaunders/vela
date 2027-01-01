@@ -61,6 +61,10 @@ export interface Shortcuts {
   liveKey?(key: string): boolean;
   /** The current watch is a live channel with channel tuning available. */
   liveCanZap?: boolean;
+  /** A channel panel or a notice over the picture has the remote. */
+  livePanelOpen?: boolean;
+  closeLivePanel?(): void;
+  tvLiveKey?(key: 'up' | 'down' | 'left' | 'right' | 'select', focus?: string): boolean;
   /** A channel is dialled (mini guide showing): Select commits it and Back cancels it
    * in the same press, instead of entering the bar or hiding it. */
   liveDialled?(): boolean;
@@ -85,6 +89,10 @@ export interface Shortcuts {
   remote?: PlayerRemote;
 }
 
+const TV_LIVE_KEY: Record<string, Parameters<NonNullable<Shortcuts['tvLiveKey']>>[0]> = {
+  Enter: 'select', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
+};
+
 function typing(target: EventTarget | null): boolean {
   const element = target as { tagName?: string; isContentEditable?: boolean } | null;
   return !!element && (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || !!element.isContentEditable);
@@ -95,6 +103,9 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
   latest.current = shortcuts;
   const handoff = useRef<StepHandoff | null>(null);
   const heldArrows = useRef(new Map<string, TimelinePress>());
+  // A TV host moves its focus as an arrow goes down and reports the press as it comes up: where the
+  // press began is noted at the start, or one press would count from the place it had just moved to.
+  const pressedFrom = useRef(new Map<string, string>());
   const { active, visible, menuOpen, infoOpen, stepBlocked } = shortcuts;
   useLayoutEffect(() => {
     if (active === false) timeline.current?.finishHold?.();
@@ -133,6 +144,30 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     const onKeyCapture = (event: KeyboardEvent) => {
       const s = latest.current;
       if (s.active === false || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
+      if (s.livePanelOpen) return;
+      const liveKey = TV_LIVE_KEY[event.key];
+      const wasFlipping = s.channelFlip?.active;
+      const active = document.activeElement;
+      const target = active?.getAttribute('data-testid') ?? undefined;
+      // Pinned stats keep their link to the transport row ahead of the live channel row.
+      if (s.visible && s.statsShown && !wasFlipping && !s.menuOpen && !s.infoOpen && !event.shiftKey && isTvFormFactor()) {
+        const fromRow = target && s.rowControls?.has(target);
+        if ((liveKey === 'up' && (target === STATS_CLOSE || (fromRow && focusPlayerButton(STATS_CLOSE))))
+          || (liveKey === 'down' && target === STATS_CLOSE && focusPlayerButton('player-toggle'))) {
+          s.activity?.();
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          return;
+        }
+      }
+      if (!s.menuOpen && !s.infoOpen && !event.shiftKey && liveKey &&
+          (event.repeat ? wakingKeys.has(event.code || event.key) : s.tvLiveKey?.(liveKey, target))) {
+        wakingKeys.add(event.code || event.key);
+        if (event.key === 'Enter' && (!s.visible || wasFlipping)) enterControls();
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
       if (s.infoOpen) {
         if (event.key.toLowerCase() === 'i') {
           event.preventDefault();
@@ -187,12 +222,13 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     const onKey = (event: KeyboardEvent) => {
       const s = latest.current;
       if (s.active === false || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
-      if (s.infoOpen) return;
+      if (s.infoOpen || s.livePanelOpen) return;
       s.activity?.();
       // The keyboard shares the remote's rule: Up/Down (and Page/Channel keys) tunes, and every
       // other key ends the flip. A web TV's Left, Right and Enter enter the bar (onKeyCapture).
       const zapKey = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'ChannelUp', 'ChannelDown'].includes(event.key);
       const hidden = !s.visible || revealing === event;
+      const wasFlipping = s.channelFlip?.active;
       if (zapKey && !event.shiftKey && (s.channelFlip?.active || hidden) && !s.menuOpen && s.liveKey?.(event.key)) {
         // A tuning press that brought the bar up starts the flip, as on the remote.
         if (hidden && s.liveCanZap) setChannelFlip(s, true);
@@ -214,22 +250,16 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
         s.closeMenu();
         return;
       }
+      if (event.key === 'Escape' && isTvFormFactor() && s.liveCanZap && s.visible &&
+          (wasFlipping || document.activeElement?.closest('[data-player-focus-zone], [data-testid="player-live-channel-row"]'))) {
+        event.preventDefault();
+        s.hideControls();
+        return;
+      }
       if (event.key === 'Escape' && isTvFormFactor() && s.backAction === 'exit') {
         event.preventDefault();
         s.close();
         return;
-      }
-      // A web TV links the picture and transport row to the X. Stop at the top so a
-      // repeated Up cannot change volume or tune another channel. Other controls keep their keys.
-      if (s.visible && s.statsShown && !event.shiftKey && isTvFormFactor()) {
-        const active = document.activeElement;
-        const id = active?.getAttribute('data-testid');
-        const fromBelow = active === document.body || (id && s.rowControls?.has(id));
-        if ((event.key === 'ArrowUp' && (id === STATS_CLOSE || (fromBelow && focusPlayerButton(STATS_CLOSE))))
-          || (event.key === 'ArrowDown' && id === STATS_CLOSE && focusPlayerButton('player-toggle'))) {
-          event.preventDefault();
-          return;
-        }
       }
       if (event.key === 'ArrowDown' && !event.shiftKey && s.visible && !s.menuOpen && isTvFormFactor()) {
         const button = document.activeElement;
@@ -354,12 +384,13 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
 
   // The native menu dialog handles its own Back once presented. Hold it at the
   // route too, including while the chrome is still positioning that dialog.
-  const holdsBack = shortcuts.backAction !== 'exit';
+  const holdsBack = shortcuts.backAction !== 'exit' || shortcuts.livePanelOpen === true;
   useLayoutEffect(() => {
     if (!holdsBack) return;
     return holdBack(delivery => {
       const s = latest.current;
       if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-back', action: s.backAction, identified: delivery.identified });
+      if (s.livePanelOpen) { s.closeLivePanel?.(); return true; }
       // A dialled channel takes this Back: the dial is cancelled and nothing else
       // happens in the same press (no bar hiding, no leaving, the flip stays).
       if (s.liveDialled?.() && s.liveCancel) { s.liveCancel(); return true; }
@@ -437,6 +468,7 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
         takeBackSteps();
         return;
       }
+      if (fact.phase === 'began') pressedFrom.current.set(fact.type, fact.origin);
       if (!owns()) return;
       // The window opens at the scope's Menu end; the claim's fact for that press may come before or after
       // it (back-steps.ts takes a hand-off begun first as early).
@@ -483,7 +515,18 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       }
       return;
     }
+    // Play/Pause has no meaning in a panel or a notice, so it stays the player's.
+    if (actions.livePanelOpen && event.eventType !== 'playPause') { pressedFrom.current.clear(); return; }
     const press = playerRemotePress(event);
+    const key = event.eventType;
+    if (key === 'left' || key === 'right' || key === 'up' || key === 'down' || key === 'select') {
+      if (!press) { if (!event.repeatCount && event.focus !== undefined) pressedFrom.current.set(key, event.focus); }
+      else {
+        const from = pressedFrom.current.get(key) ?? event.focus;
+        pressedFrom.current.delete(key);
+        if (!actions.menuOpen && !actions.infoOpen && actions.tvLiveKey?.(key, from)) return;
+      }
+    }
     if (press && fromViewer(event)) actions.activity?.();
     // A side press that reaches a focused timeline is already in the bar: it ends
     // the flip and keeps its usual timeline step (routeTimelineArrow below).

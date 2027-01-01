@@ -19,7 +19,7 @@ test('restart inherits secondary dimensions and interaction styles without depen
   const template = { ...secondary, when: [{ read: () => 'false', is: 'set', value: '', not: false }] } as RNode;
   const found = secondaryPlayAction({ ...secondary, press: undefined, children: [template] });
   const restart = restartAction(secondary, found, 'film|||0', 'Restart');
-  expect(restart.base.style).toMatchObject({ height: '58px', 'border-radius': '9999px', border: '1px solid white' });
+  expect(restart.base.style).toMatchObject({ height: '58px', 'border-radius': '30px', border: '1px solid white' });
   expect(restart.base.hover).toEqual(secondary.base.hover);
   expect(restart.when).toEqual([]);
   expect(restart.press).toEqual({ action: 'play', arg: 'film|||0' });
@@ -36,6 +36,11 @@ test('fallback primary labels with resume/play conditions produce only one resta
   const primary = { ...secondary, children: [...secondary.children, ...secondary.children] };
   const restart = restartAction(primary, undefined, 'film|||0', 'Restart');
   expect(restart.children).toHaveLength(1);
+});
+
+test('restart has square corners beside a square primary action', () => {
+  const square = { ...secondary, base: { style: { ...secondary.base.style, 'border-radius': '2px' } } };
+  for (const compact of [true, false]) expect(restartAction(square, secondary, 'film|||0', 'Restart', compact).base.style['border-radius']).toBe('2px');
 });
 
 test('a compact restart is a labelled 44px mark with no words', () => {
@@ -140,7 +145,7 @@ test('absent and interactive nested templates preserve the default Restart', asy
     expect(doc.heroRestart).toBeUndefined();
     for (const compact of [true, false]) {
       const button = restartAction(secondary, secondary, 'film|||0', 'Restart', compact, doc.heroRestart);
-      expect(button.base.style['border-radius']).toBe('9999px');
+      expect(button.base.style['border-radius']).toBe(compact ? '9999px' : '30px');
       expect(button.children[0]?.kind).toBe(compact ? 'icon' : 'text');
     }
   }

@@ -8,8 +8,24 @@ import { requireOptionalNativeModule } from 'expo-modules-core';
 import { viewerGuideView, type ArchiveRange, type Vela as Store } from '@vela/core';
 import { sampleUIFrames } from '@vela/player';
 import { LiveController, liveSource } from '@vela/skin/src/widgets/guide';
-import { preferences } from './data/preferences';
-import { notePreviewActivity } from './preview-activity';
+import { isTvFormFactor } from '@vela/skin/src/tv-focus';
+import { quietPlayback } from '@vela/skin/src/quiet-playback';
+import { readPreviewMute } from '@vela/skin/src/widgets/guide/tile';
+import { preferences, readPreference } from './data/preferences';
+import { notePreviewActivity, notePreviewSound } from './preview-activity';
+
+const PREVIEW_SOUND = 'guide-preview-audio';
+
+function listening(store: Store): boolean {
+  const phase = store.getState().audio.phase;
+  return phase === 'playing' || phase === 'buffering' || phase === 'loading';
+}
+
+function browserSoundAllowed(): boolean {
+  // Sticky activation covers a tune that completes after the original gesture.
+  // The web player also handles a browser rejecting the eventual play request.
+  return typeof navigator !== 'undefined' && navigator.userActivation?.hasBeenActive !== false;
+}
 
 const androidTv = Platform.OS === 'android' && Platform.isTV;
 const nativeGuide = Platform.OS === 'ios' || Platform.OS === 'android' ? requireOptionalNativeModule<{
@@ -25,13 +41,15 @@ const openingLineup = Platform.OS === 'ios' || androidTv ? nativeGuide : null;
 // names the same programme again after Go live.
 let playbackRequest = 0;
 
-function openWatch(channelId: string, inPlace: boolean): void {
+function openWatch(channelId: string, inPlace: boolean, promote?: boolean, origin?: import('@vela/skin/src/widgets/guide/phone-activation').GuideWatchOrigin): void {
   const target = { pathname: '/watch/[id]' as const, params: { id: channelId, kind: 'channel' } };
   if (inPlace) router.setParams({
     ...target.params, channelId: undefined, from: undefined, startAt: undefined, durationSeconds: undefined,
     playbackRequest: String(++playbackRequest),
   });
-  else router.push(target);
+  else router.push({ ...target, params: { ...target.params,
+    ...(promote && { guidePicture: '1' }), ...(origin && { guideWatch: origin }),
+  } });
 }
 
 function openCatchUp(channelId: string, programmeId: string, from: 'start' | undefined, inPlace: boolean, range?: ArchiveRange): void {
@@ -62,6 +80,15 @@ export function useLiveController(store: Store, session: number | null, offered?
     if (session === null || withheld) return;
     let made: LiveController | null = null;
     let current = true;
+    let unsubscribeAudio: (() => void) | undefined;
+    let unsubscribeSound: (() => void) | undefined;
+    let choice: boolean | null | undefined;
+    // Start alongside controller discovery. If storage is still pending at playback,
+    // the first picture can start silently and the choice applies at the next tune.
+    void readPreference(PREVIEW_SOUND).then(readPreviewMute, () => null).then(value => {
+      choice = value;
+      if (current) made?.restorePreviewMute(value);
+    });
     store.live.access().then(
       access => {
         if (!current) return;
@@ -76,6 +103,15 @@ export function useLiveController(store: Store, session: number | null, offered?
           images: access.images,
           previewMode: access.previewMode,
           memory: preferences,
+          previewAudio: {
+            defaultMuted: !isTvFormFactor() || quietPlayback(),
+            choice,
+            save: muted => {
+              try { preferences.set(PREVIEW_SOUND, muted ? 'muted' : 'audible'); } catch { /* Retain the choice in memory. */ }
+            },
+            pauseListening: () => store.audio.pause(),
+            ...(Platform.OS === 'web' && { canAutoplaySound: browserSoundAllowed }),
+          },
           ...(openingLineup ? { openingMemory: {
             read: () => openingLineup.readScopedOpeningLineup?.(access.scope) ?? openingLineup.readOpeningLineup?.() ?? null,
             clear: () => {
@@ -92,9 +128,18 @@ export function useLiveController(store: Store, session: number | null, offered?
           onGuideView: change => store.guideViews.remember(change),
           onActivity: notePreviewActivity,
           openWatch,
+          openGuide: () => router.navigate('/live'),
           catchUp: access.catchUp,
           ...(access.catchUp.archive ? { openCatchUp } : {}),
           ...(access.recordings ? { recordings: access.recordings } : {}),
+        });
+        const updateListening = () => made?.setListening(listening(store));
+        updateListening();
+        unsubscribeAudio = store.subscribe(updateListening);
+        const controller = made;
+        unsubscribeSound = controller.subscribe(() => {
+          const { tile } = controller.view();
+          notePreviewSound(!tile.fullscreen && !tile.muted && tile.state === 'playing');
         });
         setEntry({ session, controller: made });
       },
@@ -102,6 +147,9 @@ export function useLiveController(store: Store, session: number | null, offered?
     );
     return () => {
       current = false;
+      unsubscribeAudio?.();
+      unsubscribeSound?.();
+      notePreviewSound(false);
       made?.dispose();
       setEntry(null);
     };

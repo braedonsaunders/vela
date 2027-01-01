@@ -1,9 +1,9 @@
 // Settings, from the profile menu: the viewer's playback choices that the player menus also offer,
 // one screen on every device. The host gives it its place (safe area, Back); everything drawn here
 // takes the active document's look.
-import { msg, type LaunchSettings, type LiveTvEntry } from '@vela/core';
+import { guideScaleOf, msg, viewerGuideView, type GuideScale, type LaunchSettings, type LiveTvEntry, type ReminderPreferences } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
-import { useEffect, useRef, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, View, type LayoutChangeEvent } from 'react-native';
 import { Chip, FocusGroup } from '../blocks/sound/controls';
 import { RoundButton } from '../blocks/media/parts';
@@ -15,9 +15,10 @@ import { rowFocusDestination, type RowDirection } from '../web-row-navigation';
 import { Heading, Pill, Words } from './common/controls';
 import { useLook } from './common/look';
 import { AndroidUpdateRow, type UpdateControls } from './android-update';
+import { reminderSettingRows } from './reminder-settings';
 import { playbackSettingsGroups, type DisplayMatchingSettings, type SettingRow } from './playback-settings';
 
-export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize, displayMatching, upscaling, launch, liveTv, startupRows, problemReport, update }: {
+export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize, displayMatching, upscaling, automaticPiP, launch, liveTv, startupRows, problemReport, update }: {
   active?: boolean;
   interfaceSize?: { value: TvInterfaceSize; set(value: TvInterfaceSize): void };
   onBack(): void;
@@ -29,15 +30,36 @@ export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize,
   startupRows?: readonly SettingRow[];
   displayMatching?: DisplayMatchingSettings;
   upscaling?: SettingRow;
+  automaticPiP?: SettingRow;
   keyboard?: { enabled: boolean; setEnabled(enabled: boolean): void };
 }) {
   const vela = useVela();
   const settings = useVelaState(state => state.playerSettings);
+  const guideScale = useVelaState(state => guideScaleOf(viewerGuideView(state)));
+  const reminderAvailable = useVelaState(state => state.ownerFeatures.liveRemindersAvailable === true && state.auth.phase === 'signed-in');
+  const reminderPreferences = useVelaState(state => state.reminders.preferences);
+  const reminderConnected = useVelaState(state => state.reminders.connected);
+  const viewerRevision = useVelaState(state => state.auth.revision);
+  const [reminderError, setReminderError] = useState<number>();
+  const pendingReminder = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (active && reminderAvailable) return vela.reminders.watchPreferences();
+  }, [vela, active, reminderAvailable, viewerRevision]);
+  const saveReminder = (change: Partial<ReminderPreferences>) => {
+    if (pendingReminder.current === viewerRevision) return;
+    pendingReminder.current = viewerRevision;
+    setReminderError(undefined);
+    void vela.reminders.preferences(change).catch(() => {
+      if (vela.getState().auth.revision === viewerRevision) setReminderError(viewerRevision);
+    }).finally(() => {
+      if (pendingReminder.current === viewerRevision) pendingReminder.current = undefined;
+    });
+  };
   const { box } = useLook();
   const { viewport } = useHost();
   const scale = isTvFormFactor() ? tvCanvasScale(viewport.height) * tvInterfaceMultiplier(viewport.tvInterfaceSize) : 1;
   const size = (points: number) => points * scale;
-  const groups = playbackSettingsGroups(settings, vela.playerSettings, isTvFocus(), displayMatching, upscaling);
+  const groups = playbackSettingsGroups(settings, vela.playerSettings, isTvFocus(), displayMatching, upscaling, automaticPiP);
   groups.unshift({
     id: 'startup',
     title: msg('ui.startup'),
@@ -58,6 +80,18 @@ export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize,
       ...(startupRows ?? []),
     ],
   });
+  if (liveTv) {
+    const choices: GuideScale[] = ['automatic', 'wider', 'closer'];
+    groups.splice(1, 0, {
+      id: 'live-tv', title: msg('ui.live'),
+      rows: [{ id: 'guide-scale', name: msg('live.guideScale'), current: guideScale, enabled: true,
+        choices: choices.map(value => ({ value, label: msg(`live.guideScale.${value}`) })),
+        pick: value => {
+          const scale = choices.find(choice => choice === value);
+          if (scale) vela.guideViews.remember({ scale, zoom: undefined });
+        } }],
+    });
+  }
   if (interfaceSize) {
     const sizes = Object.keys(TV_INTERFACE_SCALES) as TvInterfaceSize[];
     groups.splice(1, 0, {
@@ -69,6 +103,12 @@ export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize,
       }],
     });
   }
+  if (reminderAvailable) groups.splice(1, 0, {
+    id: 'live-reminders',
+    title: msg('liveReminder.settings'),
+    rows: reminderSettingRows(reminderPreferences, reminderConnected && !!reminderPreferences, saveReminder),
+    note: msg(reminderError === viewerRevision ? 'liveReminder.settingsFailed' : 'liveReminder.settingsNote'),
+  });
   const controls = useRef<ComponentRef<typeof View>>(null);
   const page = useRef<ComponentRef<typeof ScrollView>>(null);
   const offset = useRef(0);

@@ -1,18 +1,17 @@
 import { useSheetLength } from '../../sheet-styles';
-import { createContext, useContext, type RefObject } from 'react';
+import { createContext, useContext, type Ref } from 'react';
 import { Keyboard, Text, View, type TextStyle } from 'react-native';
 import { msg } from '@vela/core';
 import { FocusPressable as Pressable } from '../../focus';
 import { useHost } from '../../host';
 import type { Focusable } from '../../escape';
 import { resolveUi } from '../../resolve/ui';
-import { titleSuggestions } from './title-suggestions';
 
 export const SearchHistory = createContext<{ recent: string[]; remember(query: string): void } | null>(null);
 export const useSearchHistory = () => useContext(SearchHistory);
 
 export function VelaKeyboardButton({ control, onPress, labelStyle }: {
-  control: RefObject<Focusable | null>;
+  control: Ref<Focusable>;
   onPress(): void;
   labelStyle: TextStyle;
 }) {
@@ -26,8 +25,7 @@ export function VelaKeyboardButton({ control, onPress, labelStyle }: {
   );
 }
 
-export function SearchChoices({ text, onPick, labelStyle }: {
-  text: string;
+export function RecentSearches({ onPick, labelStyle }: {
   onPick(text: string): void;
   labelStyle: TextStyle;
 }) {
@@ -35,12 +33,11 @@ export function SearchChoices({ text, onPick, labelStyle }: {
   const host = useHost();
   const ui = resolveUi(host.doc.document.ui);
   const history = useSearchHistory();
-  const recent = !text.trim();
-  const choices = recent ? history?.recent.slice(0, 4) : titleSuggestions(text, host.env.search, host.env.episodeSpoilers);
+  const choices = history?.recent.slice(0, 4);
   if (!choices?.length) return null;
   return (
-    <View style={{ gap: sheetPx(6), marginTop: sheetPx(12) }} testID={recent ? 'recent-searches' : 'title-suggestions'}>
-      <Text style={[labelStyle, { color: ui.inkSecondary }]}>{msg(recent ? 'listening.recentSearches' : 'ui.titleSuggestions')}</Text>
+    <View style={{ gap: sheetPx(6), marginTop: sheetPx(12) }} testID="recent-searches">
+      <Text style={[labelStyle, { color: ui.inkSecondary }]}>{msg('listening.recentSearches')}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: sheetPx(8) }}>
         {choices.map(title => (
           <Pressable key={title} accessibilityRole="button" onPress={() => {

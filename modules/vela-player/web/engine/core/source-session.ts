@@ -5,7 +5,7 @@ import { MatroskaSubtitleStream } from './demux/subtitle-stream';
 import type { CoreLiveOptions, CoreSource, CoreContext } from './runtime-state';
 import { closeSourceSession, failCore } from './lifecycle';
 import { checkCoreEnded } from './live-session';
-import { publishCoreState } from './telemetry';
+import { playbackStarved, publishCoreState } from './telemetry';
 import { startDecodeEpoch } from './decode-epoch';
 
 export function openFileSource(
@@ -112,7 +112,8 @@ export async function openSourceSession(
   const allowed = context.dependencies.mediaRequests?.allows.bind(context.dependencies.mediaRequests);
   let source: CoreSource;
   if (input.kind === 'file') {
-    const reader = new RangeReader(input.url, context.dependencies.mediaRequests?.fetch, allowed);
+    const reader = new RangeReader(input.url, context.dependencies.mediaRequests?.fetch, allowed,
+      () => playbackStarved(context));
     source = {
       kind: 'file',
       abort,

@@ -4,18 +4,25 @@ import SDWebImage
 import SDWebImageSVGCoder
 import UIKit
 
+private func listColour(_ value: Int64) -> UIColor {
+    let n = UInt32(truncatingIfNeeded: value)
+    return UIColor(red: CGFloat((n >> 16) & 255) / 255, green: CGFloat((n >> 8) & 255) / 255,
+                   blue: CGFloat(n & 255) / 255, alpha: CGFloat(n >> 24) / 255)
+}
+
 struct ListPalette {
     let raw: [String: Any]
     private let colours: [String: CGColor]
+    let logoStar: ListLogoStar?
     init(_ raw: [String: Any]) {
         self.raw = raw
-        colours = ["ink", "secondary", "accent", "warning", "focus", "focusInk", "focusEdge", "selected",
+        let resolved: [String: CGColor] = ["ink", "secondary", "accent", "warning", "focus", "focusInk", "focusEdge", "selected",
                    "background", "separator", "imageBackground"].reduce(into: [:]) { result, key in
             guard let number = raw[key] as? NSNumber else { return }
-            let n = UInt32(truncatingIfNeeded: number.int64Value)
-            result[key] = UIColor(red: CGFloat((n >> 16) & 255) / 255, green: CGFloat((n >> 8) & 255) / 255,
-                                  blue: CGFloat(n & 255) / 255, alpha: CGFloat(n >> 24) / 255).cgColor
+            result[key] = listColour(number.int64Value).cgColor
         }
+        colours = resolved
+        logoStar = ListLogoStar(raw["logoStar"] as? [String: Any], accent: resolved["accent"])
     }
     func size(_ key: String, _ fallback: CGFloat = 0) -> CGFloat { CGFloat((raw[key] as? NSNumber)?.doubleValue ?? Double(fallback)) }
     func colour(_ key: String) -> CGColor? { colours[key] }
@@ -24,11 +31,47 @@ struct ListPalette {
     var checkLeading: Bool { raw["check"] as? String == "leading" }
 }
 
+struct ListLogoStar {
+    let side: CGFloat, inset: CGFloat
+    let image: CGImage?
+
+    init?(_ spec: [String: Any]?, accent: CGColor?) {
+        guard let spec, let accent, let size = spec["size"] as? NSNumber,
+              let inset = spec["inset"] as? NSNumber, let stroke = spec["stroke"] as? NSNumber,
+              let edge = spec["edge"] as? NSNumber, let points = spec["points"] as? [NSNumber],
+              size.doubleValue > 0, points.count >= 6, points.count.isMultiple(of: 2) else { return nil }
+        let side = CGFloat(size.doubleValue)
+        self.side = side
+        self.inset = CGFloat(inset.doubleValue)
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: points[0].doubleValue, y: points[1].doubleValue))
+        for i in stride(from: 2, to: points.count, by: 2) {
+            path.addLine(to: CGPoint(x: points[i].doubleValue, y: points[i + 1].doubleValue))
+        }
+        path.closeSubpath()
+        let colour = UInt32(truncatingIfNeeded: edge.int64Value)
+        let outline = UIColor(red: CGFloat((colour >> 16) & 255) / 255, green: CGFloat((colour >> 8) & 255) / 255,
+                              blue: CGFloat(colour & 255) / 255, alpha: CGFloat(colour >> 24) / 255)
+        image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { renderer in
+            let context = renderer.cgContext
+            context.setStrokeColor(outline.cgColor)
+            context.setLineWidth(CGFloat(stroke.doubleValue))
+            context.setLineJoin(.round)
+            context.addPath(path)
+            context.strokePath()
+            context.setFillColor(accent)
+            context.addPath(path)
+            context.fillPath()
+        }.cgImage
+    }
+}
+
 // The cell composes Core Animation layers. Text/layout and image requests are set on binding
 // or geometry changes. The focus update paints the existing layers in place.
 final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private let fill = CALayer(), imageSurface = CALayer(), picture = CALayer()
-    private let iconSurface = CALayer(), iconMask = CALayer()
+    private let iconSurface = CALayer(), iconMask = CALayer(), star = CALayer()
+    private let statusBadge = UILabel(), statusSign = UILabel()
     private let progress = CALayer(), elapsed = CALayer(), separator = CALayer()
     private let labels = (0..<11).map { _ in CATextLayer() }
     private var inks: [CGColor?] = Array(repeating: nil, count: 11)
@@ -50,6 +93,11 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private(set) var rtl = false
     private(set) var fontScale: CGFloat = 1
     private var lit = false
+    private var nameLayer: CATextLayer?
+    private var nameFont: UIFont?
+    private var nameWork: DispatchWorkItem?
+    private let nameClip = CALayer()
+    private let nameMoving = CATextLayer()
     private var pendingLayout = true
     private var lastSize = CGSize.zero
     private final class Face {
@@ -83,6 +131,13 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
             layer.truncationMode = .end
             contentView.layer.addSublayer(layer)
         }
+        contentView.layer.addSublayer(star)
+        for badge in [statusBadge, statusSign] {
+            badge.textAlignment = .center
+            badge.clipsToBounds = true
+            badge.isAccessibilityElement = false
+            contentView.addSubview(badge)
+        }
         isAccessibilityElement = true
         #if os(iOS)
         accessoryTap.delegate = self
@@ -95,6 +150,7 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     override func prepareForReuse() {
         super.prepareForReuse()
         cancelImage()
+        stopName()
         row = nil
         iconKey = nil
         iconMask.contents = nil
@@ -175,7 +231,8 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         fill.frame = bounds.insetBy(dx: 0, dy: inset)
-        fill.cornerRadius = palette.size("radius")
+        // A fully round skin asks for a radius far above half the row, and a layer draws nothing at all then.
+        fill.cornerRadius = min(palette.size("radius"), max(0, min(fill.frame.width, fill.frame.height)) / 2)
         separator.backgroundColor = palette.colour("separator")
         separator.frame = CGRect(x: 0, y: height - 1, width: width, height: 1)
 
@@ -212,9 +269,10 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
             if chosen || row.pending == true { text(row.pending == true ? "◌" : "✓", start, w, height / 2, titleFont, "accent") }
             start += w + gap
         }
+        let logoMarked = row.kind == "channel" && palette.logoStar != nil
         let tail: String? = !palette.checkLeading && row.pending == true ? "◌"
-            : chosen && !palette.checkLeading && row.kind != "track" ? "✓" : row.trailing ?? (row.marked == true ? "★" : nil)
-        if row.marked == true, row.trailing != nil, row.favoriteAction == nil {
+            : chosen && !palette.checkLeading && row.kind != "track" ? "✓" : row.trailing ?? (row.marked == true && !logoMarked ? "★" : nil)
+        if row.marked == true, !logoMarked, row.trailing != nil, row.favoriteAction == nil {
             end -= 14
             text(row.kind == "track" ? "♥" : "★", end, 14, height / 2, detailFont, "accent")
             end -= gap
@@ -255,7 +313,7 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         if imageWidth > 0 && (row.kind == "channel" || row.image != nil) {
             let h = min(height, palette.size("imageHeight"))
             imageSurface.frame = CGRect(x: x(start, imageWidth), y: (height - h) / 2, width: imageWidth, height: h)
-            imageSurface.cornerRadius = palette.size("imageRadius")
+            imageSurface.cornerRadius = min(palette.size("imageRadius"), min(imageWidth, h) / 2)
             imageSurface.backgroundColor = palette.colour("imageBackground")
             picture.frame = imageSurface.bounds
             imageSurface.isHidden = false
@@ -269,12 +327,52 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
             imageSurface.isHidden = true
         }
 
+        if logoMarked, row.marked == true, !imageSurface.isHidden, let artwork = palette.logoStar {
+            let tile = imageSurface.frame
+            star.contents = artwork.image
+            star.frame = CGRect(x: tile.maxX - artwork.inset - artwork.side, y: tile.minY + artwork.inset,
+                                width: artwork.side, height: artwork.side)
+        } else {
+            star.contents = nil
+        }
+
+        statusBadge.isHidden = row.status == nil
+        statusSign.isHidden = row.status == nil || imageSurface.isHidden
+        if let status = row.status {
+            let ink = listColour(status.ink ?? 0), fill = listColour(status.fill ?? 0)
+            let size = (status.pill?.size ?? 9) * fontScale
+            statusBadge.text = status.text ?? "\(status.sign) \(status.label)"
+            statusBadge.font = font(size: size, weight: String(status.pill?.weight ?? 750)).ui
+            statusBadge.textColor = ink
+            statusBadge.backgroundColor = fill
+            let w = min(max(0, (end - start) * 0.58 + gap), ceil(statusBadge.intrinsicContentSize.width) + (status.pill?.paddingX ?? 7) * 2)
+            let h = ceil(statusBadge.font.lineHeight) + (status.pill?.paddingY ?? 2) * 2
+            statusBadge.layer.cornerRadius = min(status.pill?.radius ?? 6, h / 2)
+            end -= w
+            statusBadge.frame = CGRect(x: x(end, w), y: (height - h) / 2, width: w, height: h)
+            end -= 6
+            if !statusSign.isHidden {
+                let tile = imageSurface.frame, inset = status.inset ?? 3
+                let side = max(status.minSize ?? 12, tile.height * (status.tileFraction ?? 1.0 / 3))
+                statusSign.frame = CGRect(x: tile.minX + inset, y: tile.minY + inset, width: side, height: side)
+                statusSign.text = status.sign
+                statusSign.font = .systemFont(ofSize: side * 0.75, weight: .heavy)
+                statusSign.textColor = ink
+                statusSign.backgroundColor = fill
+                statusSign.layer.cornerRadius = side / 2
+                statusSign.layer.borderColor = ink.cgColor
+                statusSign.layer.borderWidth = 1
+            }
+        }
         let name = row.kind == "channel" ? row.leading.map { "\($0) · \(row.title)" } ?? row.title : row.title
         let lines = 1 + (row.detail?.isEmpty == false ? 1 : 0) + (row.extra?.isEmpty == false ? 1 : 0)
         let step = max(titleFont.ui.lineHeight, detailFont.ui.lineHeight)
         let y = height / 2 - CGFloat(lines - 1) * step / 2
         let available = end - start
+        let nameIndex = count
         text(name, start, available, y, titleFont, row.warning == true ? "warning" : row.kind == "heading" ? "secondary" : "ink", lines: palette.size("titleLines", 1))
+        nameLayer = count > nameIndex ? labels[nameIndex] : nil
+        nameFont = titleFont.ui
         text(row.detail, start, available, y + step, detailFont, "secondary")
         text(row.extra, start, available, y + CGFloat(lines - 1) * step, detailFont, "secondary")
         for i in count..<labels.count { labels[i].isHidden = true }
@@ -290,6 +388,7 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         }
         paintFocus()
         CATransaction.commit()
+        restName()
         if visible { loadImage() }
     }
 
@@ -322,11 +421,68 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     }
 
     func highlight(_ value: Bool) {
+        let changed = lit != value
         lit = value
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         paintFocus()
         CATransaction.commit()
+        if changed { if value { restName() } else { stopName() } }
+    }
+
+    private func stopName() {
+        nameWork?.cancel(); nameWork = nil
+        nameMoving.removeAllAnimations()
+        nameClip.removeFromSuperlayer()
+        nameLayer?.isHidden = false
+    }
+
+    private func restName() {
+        stopName()
+        guard lit, !UIAccessibility.isReduceMotionEnabled,
+              let motion = palette.raw["nameMotion"] as? [String: NSNumber],
+              let rest = motion["rest"]?.doubleValue else { return }
+        let work = DispatchWorkItem { [weak self] in self?.animateName(motion) }
+        nameWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + rest / 1000, execute: work)
+    }
+
+    private func animateName(_ motion: [String: NSNumber]) {
+        guard lit, window != nil, !UIAccessibility.isReduceMotionEnabled, let source = nameLayer,
+              let text = source.string as? String, let font = nameFont,
+              let speed = motion["speed"]?.doubleValue, speed > 0 else { return }
+        let width = ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        let overflow = width - source.frame.width
+        guard overflow > 0 else { return }
+        let travel = max((motion["minimum"]?.doubleValue ?? 0) / 1000, Double(overflow) / speed)
+        let pause = (motion["pause"]?.doubleValue ?? 0) / 1000
+        let total = travel * 2 + pause
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        nameClip.frame = source.frame
+        nameClip.masksToBounds = true
+        nameMoving.frame = CGRect(x: rtl ? -overflow : 0, y: 0, width: width, height: source.frame.height)
+        nameMoving.string = text
+        nameMoving.font = source.font
+        nameMoving.fontSize = source.fontSize
+        nameMoving.contentsScale = source.contentsScale
+        nameMoving.alignmentMode = source.alignmentMode
+        nameMoving.foregroundColor = source.foregroundColor
+        nameClip.addSublayer(nameMoving)
+        contentView.layer.addSublayer(nameClip)
+        source.isHidden = true
+        CATransaction.commit()
+        let shift = rtl ? overflow : -overflow
+        let animation = CAKeyframeAnimation(keyPath: "transform.translation.x")
+        animation.values = [0, shift, shift, 0]
+        animation.keyTimes = [0, NSNumber(value: travel / total), NSNumber(value: (travel + pause) / total), 1]
+        let ease = CAMediaTimingFunction(controlPoints: 0.35, 0, 0.65, 1)
+        animation.timingFunctions = [ease, CAMediaTimingFunction(name: .linear), ease]
+        animation.duration = total
+        nameMoving.add(animation, forKey: "listName")
+        let finish = DispatchWorkItem { [weak self] in self?.stopName() }
+        nameWork = finish
+        DispatchQueue.main.asyncAfter(deadline: .now() + total, execute: finish)
     }
 
     private func paintFocus() {

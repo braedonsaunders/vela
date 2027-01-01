@@ -55,5 +55,8 @@ test('guide name glides only if the two-line rail block truncates', () => {
     first: 'BBC News', second: 'International', overflow: false,
   });
   expect(guideNameLines('BBC News International HD', 13, measure).overflow).toBe(true);
-  expect(guideNameLines('ABCDEFGHIJKLMNOP', 8, measure).overflow).toBe(false);
+  expect(guideNameLines('ABCDEFGHIJKLMNOP', 8, measure)).toEqual({
+    first: 'ABCDEFGHIJKLMNOP', second: '', overflow: true,
+  });
+  expect(guideNameLines('Coastal Living', 6, measure)).toEqual({ first: 'Coastal', second: 'Living', overflow: true });
 });

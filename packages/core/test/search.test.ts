@@ -154,6 +154,17 @@ describe('Search typing', () => {
     expect(cache.get('a')).toEqual([]);
   });
 
+  test('an answer older than a moment is not drawn again, and using it does not keep it young', () => {
+    const cache = new SearchCache<string[]>(2, 30_000);
+    cache.set('a', ['delisted']);
+    cache.set('none', []);
+    jest.advanceTimersByTime(20_000);
+    expect(cache.get('a')).toEqual(['delisted']);
+    jest.advanceTimersByTime(10_000);
+    expect(cache.get('a')).toBeUndefined();
+    expect(cache.get('none')).toBeUndefined();
+  });
+
   test('a changed filter searches at once', async () => {
     const calls: Request[] = [];
     const { search } = harness({ search: async r => { calls.push(r); return answer(r, []); } }, false,

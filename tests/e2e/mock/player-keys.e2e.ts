@@ -316,9 +316,9 @@ for (const [openerId, returnId] of [
     expect(await wideButton!.evaluate(el => document.activeElement === el)).toBe(true);
     await page.keyboard.press('Tab');
     await expect(screen.getByTestId('player-info-close')).toBeFocused();
-    await page.setViewportSize({ width: 640, height: 640 });
-    await expect(screen.getByTestId('player-phone-controls')).toBeVisible();
-    expect(await wideButton!.evaluate(el => el.isConnected)).toBe(false);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(screen.getByTestId('player-sleep-button')).toHaveCount(0);
+    expect(await wideButton!.evaluate(el => el.isConnected)).toBe(openerId === 'player-cc-button');
     await page.keyboard.press('Escape');
     await expect(screen.getByRole('dialog', 'Playback info')).toBeHidden();
     await expect(screen.getByTestId(returnId)).toBeFocused();

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import { setLocale } from '../src/i18n';
 import { VelaError } from '../src/adapter/errors';
 import { advanceGuideClock, guideFocus, liveIdentity, loadGuide, loadGuideRunway, sameGuideClockDay, type GuideApi } from '../src/live/guide';
-import { guideClockProgramme, guideClockRows, guideClockSnapshot, guideProgrammeAt } from '../src/live/guide-clock';
+import { guideClockProgramme, guideClockReplay, guideClockRows, guideClockSnapshot, guideProgrammeAt } from '../src/live/guide-clock';
 import type * as V from '../src/wire';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -74,15 +74,19 @@ test('the current listings read can start while the visible window is still pagi
   expect(guideClockRows(await loaded)[0]!.programmes.map(p => p.id)).toEqual(['first', 'second']);
 });
 
-test('whether a programme has a series reaches the guide, before and after the clock moves', async () => {
+test('what the server says about recording a programme reaches the guide, before and after the clock moves', async () => {
   const { api } = fakeApi([channel(1)], [
     programme('c1', 'film', NOW + HOUR, NOW + 2 * HOUR, { seriesEligible: false }),
-    programme('c1', 'show', NOW + 2 * HOUR, NOW + 3 * HOUR),
+    programme('c1', 'event:c1:cup', NOW + 2 * HOUR, NOW + 3 * HOUR, { seriesEligible: false, guideGap: true }),
+    programme('c1', 'show', NOW + 3 * HOUR, NOW + 4 * HOUR),
   ]);
-  const { programmes } = (await loadGuide(api, 0, NOW, scope())).channels[0]!;
-  const facts = (list: typeof programmes) => ['film', 'show'].map(id => list.find(p => p.id === id)?.seriesEligible);
-  expect(facts(programmes)).toEqual([false, true]);
-  expect(facts(programmes.map(p => guideClockProgramme(p, NOW + MINUTE)))).toEqual([false, true]);
+  const model = await loadGuide(api, 0, NOW, scope());
+  const facts = (list: typeof model.channels[number]['programmes']) =>
+    ['film', 'event:c1:cup', 'show'].map(id => list.find(p => p.id === id)).map(p => [p?.seriesEligible, p?.guideGap === true]);
+  const expected = [[false, false], [false, true], [true, false]];
+  expect(facts(model.channels[0]!.programmes)).toEqual(expected);
+  expect(facts(model.channels[0]!.programmes.map(p => guideClockProgramme(p, NOW + MINUTE)))).toEqual(expected);
+  for (const p of model.channels[0]!.programmes) for (const at of [NOW, NOW + MINUTE, NOW + 6 * HOUR]) expect(guideClockReplay(p, at)).toBe(guideClockProgramme(p, at).replay);
 });
 
 for (const status of [404, 503]) {

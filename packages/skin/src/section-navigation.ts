@@ -41,10 +41,13 @@ export function sectionNavigation(shell: RNode | undefined, env: Env): { axis: S
   return { axis: nav ? 'y' : 'x', liveFirst: !!nav && firstLink(nav) === 'live' };
 }
 
-/** Header controls that can send Down into the current section without activating a link. */
-export function entersSectionBody(action: Action | undefined, arg: string): boolean {
-  return action === 'home' || action === 'library' || action === 'live'
-    || (action === 'only' && arg === 'more');
+/** Header controls that send Down into the current section: every one the bar always shows. The section is
+ * one closed block around the bar to a TV's focus search, so a control that names no way in is a dead end.
+ * One whose own menu is open keeps Down for the menu. */
+export function entersSectionBody(action: Action | undefined, arg: string, open = false): boolean {
+  if (open) return false;
+  return action === 'home' || action === 'library' || action === 'live' || action === 'search'
+    || (action === 'only' && arg === 'more') || (action === 'toggle' && arg === 'menu');
 }
 
 /** At the top of Home, enter the visible hero without revealing a remembered shelf card. */

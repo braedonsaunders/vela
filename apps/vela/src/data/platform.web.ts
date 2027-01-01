@@ -12,7 +12,7 @@ import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { config, DEVELOPMENT_SERVER } from './config';
 import { consoleURL, pageServerOrigin, parseWebHandoff } from '@vela/core';
 import { secrets } from './secrets';
-import { webAppHost } from './web-app-host';
+import { webAppHost, webPlexForeground } from './web-app-host';
 import type { PrimaryInput } from '@vela/skin/src/host';
 import { notePreviewActivity } from '../preview-activity';
 import { webDownloads } from './downloads-web';
@@ -20,7 +20,7 @@ import { webDownloads } from './downloads-web';
 export const rootBackLeavesApp = false;
 export const exitConfirmationRequired = false;
 export const sectionBackNeedsHomeFallback = false;
-setTvHostFacts({ ...(webAppHost()?.tv ?? { tvFocus: 'none', tvKeyboard: false }), modalFocus: 'document' });
+setTvHostFacts({ backPressPhases: true, ...(webAppHost()?.tv ?? { tvFocus: 'none', tvKeyboard: false }), modalFocus: 'document' });
 // Web and Windows: no press facts; a player focus request focuses the element and is granted.
 setPlayerFocusHost({ requestFocus: preferFocus });
 if (typeof window !== 'undefined') {
@@ -152,6 +152,7 @@ export function platform(): VelaPlatform {
     audio: VelaPlayer.audioCapabilities(),
     downloads: webDownloads(),
     page: host ? undefined : { origin: location.origin, webCode: link.code, webCodeItem, consoleUrl: link.consoleUrl },
+    onPlexForeground: desktop ? undefined : webPlexForeground(host, document),
     beginExternalAuth: host?.externalAuthPopup === false ? undefined : () => {
       // WebView desktop shells hand a requested window to the system browser. Ordinary browsers
       // must create the popup during the press, before the PIN request awaits the network.

@@ -24,11 +24,14 @@ export function focusedRouteKey(state: RouteTree | undefined): string | undefine
   return route?.state ? focusedRouteKey(route.state) : route?.key;
 }
 
-/** Reset the app stack to a new sections navigator, whose first screen is Home. */
+/** Reset the app stack to Home. */
 export function homeReset(state: NavigationState | undefined, minimumSequence: number) {
-  // Expo Router puts the app stack inside its own root navigator.
-  const stack = state?.routes[state.index]?.state as NavigationState | undefined;
-  if (!stack?.routeNames?.includes('(sections)')) return undefined;
+  // Expo Router puts the app stack inside its own root navigator, with Home the first screen of its
+  // sections. On Vega the root navigator is the app stack, with Home as a screen of its own.
+  const nested = state?.routes[state.index]?.state as NavigationState | undefined;
+  const stack = nested?.routeNames?.includes('(sections)') ? nested : state;
+  const home = ['(sections)', '/'].find(name => stack?.routeNames?.includes(name));
+  if (!stack || !home) return undefined;
   return {
     type: 'RESET',
     target: stack.key,
@@ -36,7 +39,7 @@ export function homeReset(state: NavigationState | undefined, minimumSequence: n
       ...stack,
       index: 0,
       routeKeySeq: Math.max(stack.routeKeySeq, minimumSequence),
-      routes: [{ name: '(sections)' }],
+      routes: [{ name: home }],
     },
   };
 }

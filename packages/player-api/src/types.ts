@@ -165,7 +165,12 @@ export interface VelaPlayerProps {
   onSessionRefresh?: (event: { sessionId: string; reason?: 'original_lost'; positionSeconds?: number; sourceGeneration?: number; refusedRevision?: number }) => void;
   /** The activity's picture-in-picture window (Android phones and tablets) opened or closed; `closed` when the
    * viewer dismissed it, which pauses playback as leaving the app does. */
-  onPictureInPicture?: (event: { active: boolean; closed: boolean }) => void;
+  onPictureInPicture?: (event: {
+    active: boolean;
+    closed: boolean;
+    /** The app's own viewport becomes the PiP window, so its chrome must clear the picture. */
+    resizesWindow?: boolean;
+  }) => void;
 }
 
 export interface ImageSubtitleWindowScope {
@@ -233,6 +238,8 @@ export interface VelaPlayerModule {
   hdrOutput?(): Promise<HDROutputState | null>;
   /** Active output in physical pixels. Null if the host cannot measure its HDR capability. */
   playbackDisplay?(): Promise<{ width: number; height: number; hdrSupported: boolean; hdrActive: boolean; matchDynamicRange: boolean } | null>;
+  /** Device-local automatic PiP setting. Null input reads it. A null result means unsupported. */
+  automaticPictureInPicturePreference?(enabled: boolean | null): Promise<boolean | null>;
   /** The current item's Apple scaler preference. Null means the item has no supported input. */
   videoUpscalingPreference?(enabled: boolean | null): Promise<boolean | null>;
   onVideoUpscalingChanged?(listener: () => void): () => void;

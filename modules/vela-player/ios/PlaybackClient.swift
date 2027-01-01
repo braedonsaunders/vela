@@ -792,9 +792,14 @@ final class PlaybackClient {
             guard let first = ranges.first, let last = ranges.last else { break }
             let offset = item.recommendedTimeOffsetFromLive
             let latency = offset.isNumeric && offset.seconds > 0 ? offset.seconds : 6
+            let now = item.currentTime().seconds
+            // To the half second, so that its noise alone is no news.
+            let zero = item.currentDate().flatMap { date in
+                now.isFinite ? Date(timeIntervalSince1970: ((date.timeIntervalSince1970 - now) * 2).rounded() / 2) : nil
+            }
             // AVPlayer's recommendation is three target durations.
             reading = LiveWindowReading(start: first.start.seconds, edge: CMTimeRangeGetEnd(last).seconds,
-                                        latency: latency, segment: max(2, latency / 3), source: "seekable")
+                                        latency: latency, segment: max(2, latency / 3), source: "seekable", zero: zero)
         case .loopback, .software:
             guard engine.liveEdgeTime > 0 else { break }
             let target = engine.liveTargetDurationSeconds

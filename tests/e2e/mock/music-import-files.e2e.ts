@@ -19,7 +19,7 @@ test('two files picked together show separate automatic and review results', asy
   const tracks = [...json.tracks, ...Array.from({ length: 98 }, () => ({ track: 'Paper Boats', artist: 'The Hollow Lanterns' }))];
   const csv = await readFile(new URL('Corner Booth.csv', folder));
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('radio', { name: 'Choose files…', exact: true }).click();
+  await page.getByRole('button', { name: 'Choose files…', exact: true }).click();
   const picker = await chooser;
   expect(picker.isMultiple()).toBe(true);
   await picker.setFiles([

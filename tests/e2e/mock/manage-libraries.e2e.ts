@@ -137,8 +137,8 @@ describe('Manage libraries release gate', () => {
       expect(await delayBootstrap(20_000)).toBe(true);
       await app.open('/vela/');
       await expect(screen.getByTestId('home-still-loading')).toBeVisible({ timeout: 45_000 });
-      // Live TV waits for the server's capability and channel check.
-      await expect.poll(offered).toEqual(['shows', 'movies', ...later.slice(1)]);
+      // Calendar is already offered by the server. Live TV waits for its channel check.
+      await expect.poll(offered).toEqual(['shows', 'movies', '@vela/calendar', ...later.slice(1)]);
     } finally {
       expect(await delayBootstrap(0)).toBe(true);
       await clearPreference(browser);

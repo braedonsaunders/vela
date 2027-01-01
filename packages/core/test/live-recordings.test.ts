@@ -129,6 +129,7 @@ test('which recording actions a programme offers', () => {
   expect(recordingActions(upcoming, undefined, { series: false })).toEqual(['record']);
   expect(recordingActions({ id: 'news', ended: false }, undefined, series)).toEqual(['record', 'recordSeries']);
   expect(recordingActions(film, undefined, series)).toEqual(['record']);
+  expect(recordingActions({ ...upcoming, guideGap: true }, undefined, series)).toEqual([]);
   expect(recordingActions(upcoming, recording(), series)).toEqual(['cancel']);
   expect(recordingActions(upcoming, recording({ status: 'conflict' }), series)).toEqual(['cancel']);
   expect(recordingActions(upcoming, recording({ status: 'recording' }), series)).toEqual(['stop']);

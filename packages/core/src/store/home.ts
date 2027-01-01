@@ -424,6 +424,7 @@ export class Home {
       this.adoptWatchlist(home.watchlist);
       this.session.searchCapabilities = bootstrap.capabilities;
       this.settleExperiences();
+      this.recoverLibraries();
       if (model.liveAvailable && canOpenExperience(this.session.librarySupport, 'live')) this.checkLiveChannels(connection, true);
       if (!ticket.current()) return;
       this.fullReads++;
@@ -604,6 +605,7 @@ export class Home {
     this.session.adoptCapabilities(capabilities);
     this.adoptWatchlist(watchlist, ambient);
     this.settleExperiences();
+    this.recoverLibraries();
     if (fresh.liveAvailable && canOpenExperience(this.session.librarySupport, 'live')) this.checkLiveChannels(connection, true);
     if (controller.signal.aborted) return;
     this.commit(home => {
@@ -1354,6 +1356,11 @@ export class Home {
     if (visibilityChanged) this.blocked = blocked;
     const libraries = loaded ? ready(items) : { ...state.libraries, value: items };
     this.commit(home => home, { ...state, libraries });
+  }
+
+  /** The outage that failed Home at the start failed the library list too. Nothing else asks for it again. */
+  private recoverLibraries(): void {
+    if (this.box.get().libraries.load === 'failed') void this.libraries();
   }
 
   ensureLibraries(): void {

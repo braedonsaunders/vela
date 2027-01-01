@@ -17,3 +17,16 @@ export interface WebAppHost {
 export function webAppHost(): WebAppHost | undefined {
   return (globalThis as { __VELA_WEB_APP_HOST__?: WebAppHost }).__VELA_WEB_APP_HOST__;
 }
+
+/** A ten-foot host without an approval window can link by QR. Poll again when it becomes visible. */
+export function webPlexForeground(
+  host: Pick<WebAppHost, 'externalAuthPopup' | 'tv'> | undefined,
+  page: Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>,
+): ((poll: () => void) => () => void) | undefined {
+  if (host?.externalAuthPopup !== false || (!host.tv.tvFormFactor && host.tv.tvFocus === 'none')) return undefined;
+  return poll => {
+    const visible = () => { if (page.visibilityState === 'visible') poll(); };
+    page.addEventListener('visibilitychange', visible);
+    return () => page.removeEventListener('visibilitychange', visible);
+  };
+}

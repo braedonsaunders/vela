@@ -157,6 +157,8 @@ export interface ServerCapabilities {
      * /live/recording-rules/:id. `available` when the server's DVR is set up and this viewer may record;
      * otherwise `reason` is `dvr_off` or `not_allowed`. `series`: "Record series" rules are offered. */
     liveRecording?: LiveRecordingFeature;
+    /** This viewer can schedule Live TV reminders and receive them on /events?reminders=1. */
+    liveReminders?: Feature;
     /** Plugin branching levels: GET /libraries/:id/rows?tab= for any recommended tab, and
      * GET /titles/:id/children?role= (or ?level=) with TitleMedia.childCounts. */
     pluginLevels?: Feature & { tabRows?: boolean; childRoles?: boolean };
@@ -736,14 +738,52 @@ export interface ProtocolError { class: 'auth' | 'policy' | 'not-found' | 'sourc
   details?: ProviderCapDetails | Record<string, unknown> }
 export interface ErrorResponse { error: ProtocolError }
 export interface LiveGuide { id: ID; name: string }
+export type ChannelFailure = 'recently' | 'for_a_day';
 export interface Channel { id: ID; number: string; name: string; kind: string; artwork: ArtworkRef[]; favorite: boolean; rating?: string; group?: string; guides?: LiveGuide[];
+  /** Present while the channel and its backups are failing. The channel stays playable. */ failing?: ChannelFailure;
   /** Days of provider archive (features.liveCatchUp); absent: none. */ archiveDays?: number }
 export interface Programme { id: ID; channelId: ID; name: string; summary: string; start: Timestamp; end: Timestamp;
   titleId?: ID; episodeTitle?: string; seasonNumber?: number; episodeNumber?: number; artwork: ArtworkRef[]; rating?: string; genres?: string[];
   seriesEligible?: boolean;
+  /** Fills time without a listing: never recorded or replayed. One with an `event:` id is an event
+   * channel's confirmed start, which takes a reminder; any other takes none. */
+  guideGap?: boolean;
   /** Hints from the server, absent when false: ended and inside the archive (catchUp), or on air with its
    * start inside the archive (startOver). Clients recompute from archiveDays as time passes. */
   catchUp?: boolean; startOver?: boolean }
+export type ReminderMode = 'ask' | 'switch';
+export type ReminderLeadMinutes = 1 | 2 | 5 | 10;
+export type ReminderAnswer = 'watch' | 'dismiss';
+export interface ReminderPreferences { leadMinutes: ReminderLeadMinutes; mode: ReminderMode }
+export interface ReminderWindow { from: Timestamp; until: Timestamp }
+export interface ReminderList {
+  revision: number;
+  now: Timestamp;
+  preferences: ReminderPreferences;
+  programmeIds: ID[];
+}
+export interface ReminderMark { id: ID; programmeId: ID; channelId: ID; startsAt: Timestamp; endsAt: Timestamp; mode: ReminderMode }
+export interface ReminderNotice {
+  id: ID;
+  revision: number;
+  programmeId: ID;
+  channelId: ID;
+  channelName: string;
+  channelNumber: string;
+  channelLogo?: string;
+  title: string;
+  startsAt: Timestamp;
+  expiresAt: Timestamp;
+  mode: ReminderMode;
+  uncertain?: boolean;
+}
+export interface ReminderSnapshot { revision: number; now: Timestamp; items: ReminderNotice[] }
+export interface ReminderEvent extends ReminderSnapshot { type: 'reminder' }
+export interface ReminderMarked { revision: number; mark: ReminderMark }
+export interface ReminderRemoved { revision: number; programmeId: ID }
+export interface ReminderPreferenceResult { revision: number; preferences: ReminderPreferences }
+export interface ReminderAnswerResult { revision: number; id: ID; answer: ReminderAnswer; channelId: ID }
+
 export interface LiveRecordingFeature extends Feature {
   series: boolean;
   version?: number;
@@ -999,7 +1039,7 @@ export interface Appearance {
 /** Where a skin document is served (same-origin, under /vela/v0/appearance/), with its picker card. */
 export interface SkinDocumentRef { id: ID; name: string; version: string; url: string; tagline?: string; preview?: string; swatches: PackColor[] }
 /** Viewer-level server events (`GET /events`), distinct from playback SessionEvent. */
-export type ServerEvent = { cursor: Cursor; type: 'appearance'; appearance: Appearance } | LineupEvent;
+export type ServerEvent = { cursor: Cursor; type: 'appearance'; appearance: Appearance } | LineupEvent | ReminderEvent;
 export interface LineupEvent {
   type: 'lineup';
   channelsRevision: string;

@@ -310,6 +310,7 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
     state.home.value?.liveAvailable, GuideSurface?.rowBudgetMs);
   const livePending = liveSettling || auth.phase === 'starting' || auth.phase === 'redeeming';
   const multiview = useMultiviewController(store, signedIn ? auth.revision : null, live);
+  const remindersAvailable = state.ownerFeatures.liveRemindersAvailable === true;
   const playbackBusy = useRef(false);
   const viewerStream = useRef<ReturnType<typeof foregroundViewerStream> | undefined>(undefined);
   useEffect(() => {
@@ -328,11 +329,11 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   }, [store, live, multiview]);
   useEffect(() => {
     if (!signedIn) return;
-    const stream = viewerStream.current = foregroundViewerStream(() => store.appearance.follow());
+    const stream = viewerStream.current = foregroundViewerStream(() => store.appearance.follow(), remindersAvailable);
     stream.setPlaybackBusy(playbackBusy.current);
     const unwatch = watchViewerVisibility(away => stream.setVisible(!away));
     return () => { unwatch(); stream.setVisible(false); viewerStream.current = undefined; };
-  }, [store, signedIn, auth.revision]);
+  }, [store, signedIn, auth.revision, remindersAvailable]);
   useRouteSession(state);
   // Home reads on a shelf whose titles are all hidden by itself; a change of hidden libraries asks it too.
   const hidden = homeHiddenLibraries(state);
@@ -481,8 +482,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const pathname = usePathname();
   const liveView = useDeferredValue(useLiveBindings(!live?.budgetedGuide || pathname !== '/live'));
   const multiviewContext = useMultiview();
-  const previewActive = usePreviewActivity(pathname);
-  useLayoutEffect(() => live?.setAmbientAllowed(previewActive), [live, previewActive]);
+  const { focused: previewActive, foreground: previewForeground } = usePreviewActivity(pathname);
+  useLayoutEffect(() => live?.setAmbientAllowed(previewActive, previewForeground), [live, previewActive, previewForeground]);
   const heroPreviewing = state.previews.heroId !== '' && state.previews.url !== '';
   const view = useViewState(held => shownHeroes(state, held).map(card => card.id), state.search.query, heroPreviewing, pathname === '/');
   const [docIndex, setDocIndex] = useState(initialDocument);

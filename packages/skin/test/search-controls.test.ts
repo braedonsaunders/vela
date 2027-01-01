@@ -1,37 +1,59 @@
 import { expect, test } from 'bun:test';
-import { searchCollection, SEARCH_VOCABULARY } from '../src/widgets/search/vocabulary';
-import { searchView } from '../src/widgets/search/view';
 import { initialSearch } from '../../core/src/store/search';
-import type { Env, Ctx } from '../src/vocabulary';
-import { search, searchControls, searchPaging } from '../src/resolve/vela-base/search';
-import type { BoxNode, Node, RepeatNode, WidgetNode } from '@vela/protocol/skin';
+import type { BoxNode, Node } from '@vela/protocol/skin';
+import { search } from '../src/resolve/vela-base/search';
+import { searchFilters } from '../src/widgets/search/filter-model';
+import { SEARCH_VOCABULARY } from '../src/widgets/search/vocabulary';
+import { searchView } from '../src/widgets/search/view';
+import type { Ctx, Env } from '../src/vocabulary';
 
-test('server kinds and sorts preserve labels, order and unknown plugin IDs', () => {
-  const env = { search: searchView({ ...initialSearch, query: 'portal', kind: 'game', searchKinds: [{ id: 'game', label: 'Video games' }, { id: 'custom_kind' }], searchSorts: [{ id: 'play_time', label: 'Play time', directions: ['desc'] }] }) } as Env;
-  const c = { index: 0 } as Ctx;
-  const kinds = searchCollection('search.kinds', c, env, 50)!;
-  expect(kinds.map(c => c.opt?.label)).toEqual(['All', 'Video games', 'Custom Kind']);
-  expect(SEARCH_VOCABULARY['search.kindOn'](kinds[1], env)).toBe('true');
-  expect(searchCollection('search.sorts', c, env, 50)!.map(c => c.opt?.id)).toEqual(['play_time']);
-  env.search!.controls = undefined;
-  expect(SEARCH_VOCABULARY['search.kindCount'](c, env)).toBe('0');
-  expect(SEARCH_VOCABULARY['search.sortCount'](c, env)).toBe('0');
+const libraries = [
+  { id: 'z', name: 'Z movies' },
+  { id: 'a', name: 'A shows' },
+] as Env['libraries'];
+const controls = {
+  ...initialSearch,
+  query: 'heat',
+  searchKinds: [{ id: 'adult/scene', label: 'Adult' }],
+  searchLibraries: true,
+  searchSorts: [{ id: 'relevance', directions: [] }, { id: 'play_time', directions: ['desc', 'asc'] }],
+} satisfies Parameters<typeof searchView>[0];
+
+test('the search button can offer only control groups with a real choice', () => {
+  const query = 'heat';
+  const defaults = { ...initialSearch, query };
+  expect(searchFilters({ query, search: searchView(defaults), libraries })).toEqual({ sections: [], count: 0 });
+  expect(searchFilters({ query, search: searchView({ ...defaults, searchSorts: [controls.searchSorts[0]!] }), libraries }).sections).toEqual([]);
+  expect(searchFilters({ query: ' ', search: searchView(controls, true), libraries }).sections).toEqual([]);
+  expect(searchFilters({ query, search: searchView({ ...defaults, searchLibraries: true }), libraries: [] }).sections).toEqual([]);
+
+  const { sections, count } = searchFilters({ query, search: searchView(controls, true), libraries });
+  expect(count).toBe(0);
+  expect(sections.map(section => [section.action, section.selected, section.choices.map(choice => choice.id)])).toEqual([
+    ['searchKind', '', ['', 'adult/scene']],
+    ['searchLibrary', '', ['', 'z', 'a']],
+    ['searchSort', 'relevance', ['relevance', 'play_time']],
+    ['searchScope', 'current', ['current', 'all']],
+  ]);
+  expect(sections[0]?.choices[1]?.label).toBe('Adult');
+  expect(sections[3]?.choices.map(choice => choice.testID)).toEqual(['search-scope-current', 'search-scope-all']);
 });
 
+test('the badge counts changed choices and uses the selected sort’s default direction', () => {
+  const state = { ...controls, kind: 'adult/scene', library: 'a', sort: 'play_time' };
+  const model = (direction: 'asc' | 'desc') => searchFilters({ query: state.query, search: searchView({ ...state, direction }), libraries });
+  expect(model('desc').count).toBe(3);
+  expect(model('asc').count).toBe(4);
+  expect(model('asc').sections.at(-1)).toMatchObject({ action: 'searchDirection', selected: 'asc' });
+});
 
-test('library control gates on capability and count and preserves server order', () => {
-  const env = { libraries: [{ id: 'z', name: 'Z movies' }, { id: 'a', name: 'A shows' }], search: searchView({ ...initialSearch, query: 'heat', searchLibraries: true, library: 'a' }) } as Env;
-  const c = { index: 0 } as Ctx;
-  expect(SEARCH_VOCABULARY['search.libraryCount'](c, env)).toBe('2');
-  expect(SEARCH_VOCABULARY['search.library'](c, env)).toBe('a');
-  expect(searchCollection('search.libraries', c, env, 50)!.map(c => c.opt)).toEqual([
-    { id: '', label: 'All libraries', of: 'kind' }, { id: 'z', label: 'Z movies', of: 'kind' }, { id: 'a', label: 'A shows', of: 'kind' },
-  ]);
-  env.libraries = env.libraries!.slice(0, 1);
-  expect(SEARCH_VOCABULARY['search.libraryCount'](c, env)).toBe('1');
-  env.search!.controls!.searchLibraries = false;
-  expect(SEARCH_VOCABULARY['search.libraryCount'](c, env)).toBe('0');
-  expect(searchCollection('search.libraries', c, env, 50)).toEqual([]);
+test('All servers counts as a choice and offers only the controls that work across servers', () => {
+  const query = 'heat';
+  const view = searchView({ ...controls, kind: 'adult/scene', sections: [], sort: 'play_time', direction: 'asc' });
+  const { sections, count } = searchFilters({ query, search: view, libraries });
+  expect(sections.map(section => section.action)).toEqual(['searchKind', 'searchScope']);
+  expect(sections[1]?.selected).toBe('all');
+  expect(count).toBe(2);
 });
 
 test('an empty answer under a kind or library restriction is about the filters, not the words', () => {
@@ -43,24 +65,6 @@ test('an empty answer under a kind or library restriction is about the filters, 
   expect(SEARCH_VOCABULARY['search.filtered'](c, env)).toBe('false');
   env.search = searchView({ ...initialSearch, query: 'heat', searchLibraries: true, library: 'z' });
   expect(SEARCH_VOCABULARY['search.filtered'](c, env)).toBe('true');
-});
-
-test('every search control shows focus: lifted, ringed in the accent, the chosen kind keeping its fill', () => {
-  const kinds = (searchControls as BoxNode).children![0] as BoxNode;
-  const chip = (kinds.children![0] as RepeatNode).item as BoxNode;
-  const selects = (searchControls as BoxNode).children!.slice(1) as WidgetNode[];
-  const more = ((searchPaging as BoxNode).children ?? []) as BoxNode[];
-  for (const control of [chip, ...selects, ...more]) {
-    expect(control.focus?.scale).toBe('1.06');
-    expect(control.focus?.['box-shadow']).toContain('$ui.accent');
-    expect(control.focus?.['box-shadow']).toContain('$ui.focusHalo');
-  }
-  expect(selects.map(select => select.widget)).toEqual(['select', 'select', 'select']);
-  // The chosen chip is filled with the ink: focus lifts and rings it without washing that out.
-  const chosen = chip.states![0]!;
-  expect(chosen.style['background-color']).toBe('$ui.ink');
-  expect(chosen.focus?.['background-color']).toBeUndefined();
-  expect(chosen.focus?.scale).toBe('1.06');
 });
 
 test('the picture and caption use one hit target for both live result shelves', () => {

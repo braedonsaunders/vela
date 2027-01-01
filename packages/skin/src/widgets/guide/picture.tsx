@@ -10,6 +10,7 @@ import { useHost } from '../../host';
 import { useLiveContext, useLiveTile } from './live';
 
 type Picture = { key: number; plan: PlaybackPlan; actionId?: string };
+const silentSound = { muted: true }, audibleSound = { muted: false };
 const freeze: Command = { id: Number.MAX_SAFE_INTEGER, type: 'pause' };
 
 export const TilePicture = memo(function TilePicture({ silent = false }: { silent?: boolean }) {
@@ -49,10 +50,10 @@ function PreviewPictures({ silent }: { silent: boolean }) {
             if (active) previewTiming('visible', tile.channelId);
             setPictures(old => old.at(-1)?.key === picture.key ? [old[old.length - 1]!] : old);
           }}>
-          {reveal => <Player plan={plan} playActionId={picture.actionId} command={active ? command : freeze} ambient
+          {reveal => <Player plan={plan} playActionId={picture.actionId} command={active ? command : freeze} sound={!active || silent || tile.muted ? silentSound : audibleSound} ambient
             onSnapshot={active ? snapshot => {
               if (snapshot.sessionId !== picture.plan.sessionId) return;
-              const started = live.controller.tileSnapshot(snapshot, 'preview');
+              const started = live.controller.tileSnapshot(snapshot, 'preview', !silent);
               // A folded preview can remount while the controller still considers this session playing.
               if (started || (snapshot.state === 'playing' && !snapshot.waiting && snapshot.videoPresented === true)) reveal();
             } : undefined}

@@ -75,10 +75,20 @@ export function partPlaylistURL(url: string, sequence: number, index: number): s
   return request.href;
 }
 
-/** Use completed segments as anchors even if their part tags have aged off the playlist. */
+/**
+ * Put a refreshed live playlist on the previous one's timeline. Completed segments are the anchors,
+ * even if their part tags have aged off; a list that starts exactly after the previous one (a second
+ * encoder took the channel over) goes on where that ended.
+ */
 export function alignLivePlaylist(previous: Playlist, current: Playlist): boolean {
   const anchor = current.segments.find(segment => previous.segments.some(old => old.sequence === segment.sequence));
-  if (!anchor) return false;
+  if (!anchor) {
+    const last = previous.segments.at(-1);
+    const first = current.segments[0];
+    if (!last || !first || first.sequence !== last.sequence + 1) return false;
+    shiftPlaylist(current, last.start + last.duration - first.start);
+    return true;
+  }
   const offset = previous.segments.find(segment => segment.sequence === anchor.sequence)!.start - anchor.start;
   shiftPlaylist(current, offset);
   return true;

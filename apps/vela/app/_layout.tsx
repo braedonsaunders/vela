@@ -7,12 +7,14 @@ import { useSideInsets, useVela, VelaProvider } from '../src/vela';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { systemBarStyle } from '../src/system-bar-style';
 import { AudioDock } from '../src/media/audio';
-import { SurfaceProvider, SurfaceToastLayer } from '../src/surfaces';
+import { ReminderRouteLayer, SurfaceProvider, SurfaceToastLayer } from '../src/surfaces';
 import { VisualizerProvider } from '../src/visualizer/host';
 import { appRenderTier } from '../src/render-tier';
 import { useInstalledWebInput } from '../src/installed-web-input';
 import { navigatorPadsSystemBars } from '../src/screen-insets';
+import { PhoneGuidePictureProvider } from '@vela/skin/src/widgets/guide/phone-picture';
 import { PlaybackActivity } from '../src/playback-activity';
+import { useAutomaticPreviewPictureInPicture } from '../src/automatic-picture-in-picture-preference';
 import { AndroidUpdatesProvider } from '../src/android-updates';
 import { captureNativePointer, noteNativeTouch } from '../src/data/platform';
 
@@ -20,6 +22,7 @@ import { captureNativePointer, noteNativeTouch } from '../src/data/platform';
 appRenderTier();
 
 export default function Layout() {
+  const automaticPreviewPiP = useAutomaticPreviewPictureInPicture();
   const viewport = (
     <KeyboardViewport style={{ backgroundColor: '#090b0e' }}>
       <VelaProvider>
@@ -27,7 +30,7 @@ export default function Layout() {
           <VisualizerProvider>
             <SystemBar />
             <AudioDock>
-              <AndroidUpdatesProvider><Screens /></AndroidUpdatesProvider>
+              <AndroidUpdatesProvider><PhoneGuidePictureProvider automaticPreviewPiP={automaticPreviewPiP === true} supportsPreviewPiP={automaticPreviewPiP !== null}><Screens /></PhoneGuidePictureProvider></AndroidUpdatesProvider>
             </AudioDock>
           </VisualizerProvider>
         </SurfaceProvider>
@@ -79,9 +82,10 @@ function Screens() {
   };
   // With controller-based status bars, the current native screen sets iPad's icon colour.
   return (
-    <Stack screenLayout={({ route, children }) => route.name === '(sections)' || route.name === 'search'
-      ? children
-      : <PlaybackActivity route={route.name}><SurfaceToastLayer>{children}</SurfaceToastLayer></PlaybackActivity>}
+    <Stack screenLayout={({ route, children }) => <ReminderRouteLayer>
+      {route.name === '(sections)' || route.name === 'search' ? children
+        : <PlaybackActivity route={route.name}><SurfaceToastLayer>{children}</SurfaceToastLayer></PlaybackActivity>}
+    </ReminderRouteLayer>}
       screenOptions={{ headerShown: false, contentStyle: { ...sides, ...bars }, animation: 'fade',
       ...(isIPad ? { statusBarStyle: barStyle } : {}) }}>
       {navigatorPadsSystemBars && <Stack.Screen name="(sections)" options={{ contentStyle: { ...sides, ...bars, paddingTop: 0 } }} />}
@@ -100,7 +104,10 @@ function Screens() {
       />
       {/* Playback must present above title/person modals. A card is pushed beneath their
           native controller on iOS and Android, hiding the playing film and its controls. */}
-      <Stack.Screen name="watch/[id]" options={playbackPresentation} />
+      <Stack.Screen name="watch/[id]" options={({ route }) =>
+        (route.params as { guidePicture?: string } | undefined)?.guidePicture === '1'
+          ? { ...playbackPresentation, presentation: 'card', animation: 'none' }
+          : playbackPresentation} />
       <Stack.Screen name="play/app/[id]" options={playbackPresentation} />
       <Stack.Screen name="disc/[id]" options={playbackPresentation} />
       {/* The reader grows out of the book's cover over the page it opened from, so that page stays

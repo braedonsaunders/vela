@@ -255,6 +255,12 @@ public final class VelaPlayerModule: Module {
         AsyncFunction("requestFocus") { (target: String, scope: String?) throws -> String in
             try MainActor.assumeIsolated { try TVPressScope.requestFocus(target, scope: scope) }
         }.runOnQueue(.main)
+        AsyncFunction("borrowFocus") { (ids: String) in
+            MainActor.assumeIsolated { TVFocusLoan.borrow(ids) }
+        }.runOnQueue(.main)
+        AsyncFunction("reviveFocus") {
+            MainActor.assumeIsolated { TVFocusLoan.giveBack() }
+        }.runOnQueue(.main)
         // Lab builds with the remote trace on (TVRemoteTrace); never called otherwise.
         AsyncFunction("traceRemote") {
             MainActor.assumeIsolated { TVRemoteTrace.install() }
@@ -406,6 +412,10 @@ public final class VelaPlayerModule: Module {
             (self?.downloads() ?? OfflineDownloads.shared).removeServer(serverId: serverId)
         }
 
+        AsyncFunction("automaticPictureInPicturePreference") { (enabled: Bool?) -> Bool? in
+            MainActor.assumeIsolated { PictureInPicture.preference(enabled) }
+        }.runOnQueue(.main)
+
         AsyncFunction("videoUpscalingPreference") { (enabled: Bool?) -> Bool? in
             MainActor.assumeIsolated {
                 guard VideoUpscaling.availableOnDevice else { return nil }
@@ -448,10 +458,16 @@ public final class VelaPlayerModule: Module {
         }
 
         View(VelaPlayerView.self) {
-            Events("onMediaAuthorization", "onSnapshot", "onError", "onObservation", "onCommand", "onSessionCommand", "onSessionRefresh")
+            Events("onMediaAuthorization", "onSnapshot", "onError", "onObservation", "onCommand", "onSessionCommand", "onSessionRefresh", "onPictureInPicture")
 
             OnViewDidUpdateProps { (view: VelaPlayerView) in view.commitProps() }
 
+            Prop("previewPictureInPicture") { (view: VelaPlayerView, value: Bool?) in
+                view.setPreviewPictureInPicture(value ?? false)
+            }
+            Prop("promotePreview") { (view: VelaPlayerView, value: Bool?) in
+                view.setPromotePreview(value ?? false)
+            }
             Prop("ambient") { (view: VelaPlayerView, ambient: Bool?) in
                 view.setAmbient(ambient ?? false)
             }

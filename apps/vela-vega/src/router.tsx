@@ -13,8 +13,12 @@ export const navigation = createNavigationContainerRef<Record<string, VegaRouteP
 export const routes = vegaRoutes;
 
 /** The shared Expo Router hook refers to the container mounted by App. */
+// Expo Router's container also dispatches synchronously; this one always does.
+const container = Object.assign(navigation, {
+  dispatchSync: (action: Parameters<typeof navigation.dispatch>[0]) => navigation.dispatch(action),
+});
 export function useNavigationContainerRef() {
-  return navigation;
+  return container;
 }
 
 function dispatch(action: 'push' | 'replace' | 'popTo', href: Href) {

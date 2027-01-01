@@ -1,7 +1,8 @@
-import type { SecretStore } from './index';
+import { SessionCredentials, type SecretStore } from './index';
 import { randomId } from '../protocol/id';
-import type { SavedProfile, ViewerRoster, ViewerSelection } from './viewers';
+import { ViewerRoster, type SavedProfile, type ViewerSelection, type ViewerSession } from './viewers';
 import type { SiloTokens } from '../adapter/silo/client';
+import type { Device, Tokens } from '../wire';
 
 export type ServerKind = 'ether' | 'jellyfin' | 'emby' | 'plex' | 'silo';
 export interface ServerRecord { id: string; name: string; kind: ServerKind; origin: string; basePath: string; machineIdentifier?: string }
@@ -14,8 +15,20 @@ function validMachineIdentifier(value: unknown, kind: ServerKind): string | unde
   return value;
 }
 
-/** Addresses are explicit viewer choices; user-info, query and fragment never belong in a server record. */
+const checkedAddresses = new Map<string, { origin: string; basePath: string }>();
+/** Addresses are explicit viewer choices; user-info, query and fragment never belong in a server record.
+ * The registry checks every saved address on each read, so an accepted one is remembered. */
 export function serverAddress(value: string, kind: ServerKind): { origin: string; basePath: string } {
+  const key = `${kind}|${value}`;
+  let checked = checkedAddresses.get(key);
+  if (!checked) {
+    checked = checkAddress(value, kind);
+    if (checkedAddresses.size >= 256) checkedAddresses.clear();
+    checkedAddresses.set(key, checked);
+  }
+  return { ...checked };
+}
+function checkAddress(value: string, kind: ServerKind): { origin: string; basePath: string } {
   const url = new URL(value);
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || /%(?:2e|2f|5c|25)/i.test(url.pathname) || url.pathname.includes('\\')) throw new Error('Invalid server address');
   const basePath = url.pathname.replace(/\/+$/, '') || '/';
@@ -107,22 +120,60 @@ export class ServerRegistry {
   }
   /** Replace a compatibility record with an Ether identity in one write. A fresh ID keeps its
    * Ether credentials and roster separate from every legacy or in-flight compatibility session. */
-  upgradeEther(previous: ServerRecord, name: string, identity: string, keep?: ServerRecord, relocate = false): ServerRecord | undefined {
+  upgradeEther(previous: ServerRecord, name: string, identity: string, options: {
+    keep?: ServerRecord; relocate?: boolean; plex?: { tokens: Tokens; device: Device };
+  } = {}): ServerRecord | undefined {
+    const { keep, relocate, plex } = options;
     const current = this.read();
-    if ((previous.kind !== 'jellyfin' && previous.kind !== 'emby') || !this.canAddEther(previous.origin)
+    if ((previous.kind !== 'jellyfin' && previous.kind !== 'emby' && !(previous.kind === 'plex' && plex))
+      || !this.canAddEther(previous.origin)
       || !current.servers.some(record => JSON.stringify(record) === JSON.stringify(previous))) return;
     if (keep && (keep.kind !== 'ether' || current.etherIds?.[keep.id] !== identity
       || !current.servers.some(record => JSON.stringify(record) === JSON.stringify(keep)))) return;
+    if (plex && !keep && current.servers.some(record => record.kind === 'ether'
+      && (record.origin === previous.origin || current.etherIds?.[record.id] === identity))) return;
     const next: ServerRecord = keep && !relocate ? keep : {
       id: keep?.id ?? (this.standalone ? randomId() : 'ether'), kind: 'ether', origin: previous.origin, basePath: '/',
       name: name.trim().slice(0, 100) || previous.name,
     };
     const servers = current.servers.flatMap(record => record.id === previous.id
       ? keep ? [] : [next] : record.id === next.id ? [next] : [record]);
-    this.write({ ...current, servers, etherIds: { ...current.etherIds, [next.id]: identity },
+    const updated = { ...current, servers, etherIds: { ...current.etherIds, [next.id]: identity },
       hiddenEtherOrigin: next.id === 'ether' ? undefined : current.hiddenEtherOrigin,
-      selectedId: current.selectedId === previous.id ? next.id : current.selectedId });
+      selectedId: current.selectedId === previous.id ? next.id : current.selectedId };
+    if (plex) {
+      if (!this.publishPlexUpgrade(next.id, plex.tokens, plex.device, updated)) return;
+    } else this.write(updated);
     return next;
+  }
+
+  private publishPlexUpgrade(id: string, tokens: Tokens, device: Device, updated: Registry): boolean {
+    const originals = new Map<string, string>();
+    const staged: SecretStore = {
+      get: key => this.store.get(key),
+      set: (key, value) => {
+        if (!originals.has(key)) originals.set(key, this.store.get(key) ?? '');
+        this.store.set(key, value);
+      },
+    };
+    const roster = new ViewerRoster(staged, id);
+    const active = roster.selected();
+    const legacy = id === 'ether' ? new SessionCredentials(staged, device, randomId)
+      : new ServerCredentials(staged, device, randomId, id);
+    const existing = roster.initialized() ? active && roster.session(active)?.tokens : legacy.legacyTokens();
+    // Ether's viewer IDs, unlike Plex's, are comparable within this server. Never replace a
+    // signed-in Ether viewer or move the Plex selection to another person.
+    if (existing && existing.viewer.id !== tokens.viewer.id) return false;
+    try {
+      if (!existing) roster.select(roster.add({ tokens }));
+      this.write(updated);
+      return true;
+    } catch {
+      for (const [key, value] of [...originals].reverse()) {
+        try { this.store.set(key, value); } catch { /* Restore the other keys too. */ }
+      }
+      return false;
+    }
   }
   select(id: string): void {
     const current = this.read();
@@ -255,6 +306,16 @@ export class ServerCredentials {
   legacyTokens(): import('../wire').Tokens | null {
     const value = this.all()[this.id];
     return value ?? null;
+  }
+
+  /** One synchronous snapshot for comparing a Plex sign-in across a network request. */
+  savedPlexSession(): ViewerSession | null {
+    if (this.binding) {
+      const { roster, selection } = this.binding;
+      return selection ? roster.session(selection) : null;
+    }
+    const tokens = this.legacyTokens();
+    return tokens ? { tokens, plexAccount: this.legacyPlexAccount() ?? undefined } : null;
   }
   async set(tokens: import('../wire').Tokens | null): Promise<void> {
     if (this.binding) {

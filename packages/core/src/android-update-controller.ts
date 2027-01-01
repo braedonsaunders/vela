@@ -7,6 +7,8 @@ type SignedManifest = { text: string; signatureValid: boolean };
 type Transfer = { bytes: number; sha256: string } | 'paused';
 type InstallResult = 'deferred' | 'blocked' | 'cancelled' | 'failed' | 'missing' | 'space' | 'success';
 const automaticRetryDelay = 60 * 60 * 1000;
+/** Opening About asks at once, but not again each time it is opened. */
+export const aboutCheckInterval = 10 * 60 * 1000;
 export const androidInstallReturnTimeout = 4_000;
 const scheduleTimeout = (run: () => void, delay: number) => {
   const timer = setTimeout(run, delay);
@@ -45,6 +47,8 @@ export class AndroidUpdater {
   private resumePermission = false;
   private restored = false;
   private aboutOpen = false;
+  private aboutCheck = false;
+  private aboutChecked = 0;
   private cachedProbe = '';
   private retryAfter = 0;
   private lastIdle?: boolean;
@@ -69,6 +73,9 @@ export class AndroidUpdater {
 
   setAboutOpen(open: boolean) {
     this.aboutOpen = open;
+    const last = Math.max(this.aboutChecked, this.lastCheck || Number(this.read('android-update.checked')) || 0);
+    this.aboutCheck = open && Math.abs(this.now() - last) >= aboutCheckInterval;
+    if (this.aboutCheck) void this.check(false);
     if (open) this.probeCachedApk();
   }
 
@@ -149,9 +156,13 @@ export class AndroidUpdater {
     if (!this.active || this.busy) return;
     const before = this.state;
     if (!manual && (before.phase === 'permission' || before.phase === 'ready' || before.phase === 'paused'
-      || !this.checkDue())) return;
+      || !(this.aboutCheck || this.checkDue()))) return;
+    // About shows that it asks. Without an answer it goes back to what it showed, with no error.
+    const about = !manual && this.aboutCheck;
+    if (about) this.aboutChecked = this.now();
+    this.aboutCheck = false;
     this.busy = true;
-    if (manual) this.set({ phase: 'checking' });
+    if (manual || about) this.set({ phase: 'checking' });
     try {
       const manifest = await this.host.manifest();
       const update = manifest
@@ -172,6 +183,8 @@ export class AndroidUpdater {
         if (before.phase === 'ready' || before.phase === 'permission') this.cachedProbe = '';
         const reason = error instanceof UpdateError ? error.reason : 'manifest';
         this.set({ phase: 'failed', reason, retry: 'check' });
+      } else if (about) {
+        this.set(before);
       } else {
         this.retryAfter = this.now() + automaticRetryDelay;
         this.write('android-update.retry-after', String(this.retryAfter));

@@ -7,7 +7,7 @@ import { PlayerSettings, initialPlayerSettings } from '../../core/src/store/play
 import { StateBox } from '../../core/src/store/state';
 import type { VelaState } from '../../core/src/store';
 import type { Session } from '../../core/src/store/session';
-import { playbackSettingsGroups, videoUpscalingRow, type SettingRow } from '../src/widgets/playback-settings';
+import { automaticPictureInPictureRow, playbackSettingsGroups, videoUpscalingRow, type SettingRow } from '../src/widgets/playback-settings';
 
 const store = () => {
   const box = new StateBox({ playerSettings: initialPlayerSettings } as VelaState);
@@ -133,4 +133,19 @@ test('AI video upscaling writes only a changed choice', () => {
   row.pick('on');
   videoUpscalingRow(true, pick)!.pick('off');
   expect(picked).toEqual([true, false]);
+});
+
+test('automatic PiP is a separate playback setting on hosts that support it', () => {
+  const values: boolean[] = [];
+  const save = (value: boolean) => values.push(value);
+  expect(automaticPictureInPictureRow(null, false, save)).toBeUndefined();
+  const on = automaticPictureInPictureRow(true, false, save)!;
+  expect(on.name).toBe('Picture in picture when leaving Vela');
+  on.pick('unknown');
+  on.pick('on');
+  on.pick('off');
+  automaticPictureInPictureRow(false, true, save)?.pick('on');
+  expect(values).toEqual([false]);
+  automaticPictureInPictureRow(false, false, save)?.pick('on');
+  expect(values).toEqual([false, true]);
 });

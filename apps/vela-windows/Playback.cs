@@ -59,6 +59,7 @@ internal sealed class Playback : IDisposable
     // between snapshots, and a local live seek in flight (on the axis of the reported position).
     DateTime planReceivedAt, liveSeekAt;
     bool liveBehind, startupLiveSeek;
+    double? resumedAt;
     double? liveSeekTarget;
     LiveTimeline.Startup? liveStartup;
     string? loadedLiveSession;
@@ -153,7 +154,8 @@ internal sealed class Playback : IDisposable
         {
             Action<int>? reportMedia = watchdog == null ? null : watchdog.MediaWritten;
             var created = new MediaProxy(origin ?? throw new InvalidOperationException("Media access is unavailable."),
-                mediaPrefix, mediaHeaders, reportMedia);
+                mediaPrefix, mediaHeaders, reportMedia,
+                live: LiveTimeline.IsLive(plan) && !LiveTimeline.IsStartOver(plan));
             Volatile.Write(ref proxy, created);
             if (abandoned) CloseMediaProxy();
         }
@@ -222,45 +224,7 @@ internal sealed class Playback : IDisposable
             double? moveTo = moved ? LiveTimeline.ServerSeekTarget(ReadLiveWindow(), livePosition, plan) : null;
             bool opening = retry || source != key || attachmentKey != nextAttachment || moved && moveTo == null;
             if (opening)
-            {
-                load.Clear();
-                FirstFrame?.Watchdog.Finished();
-                Volatile.Write(ref firstFrame, null);
-                CloseMediaProxy();
-                if (!(Str(path,"transport") == "hls" || Str(path,"transport") == "file" && Get(path,"original").ValueKind == JsonValueKind.True)) throw new InvalidOperationException();
-                offset = Num(path,"timelineOriginSeconds");
-                // The receiver may have been switched or replaced since the last title.
-                endpoint = AudioEndpointInfo.Probe(settings.AudioDevice);
-                mpv.TrySet("audio-spdif", audioShaping == null ? Spdif(settings, endpoint) : "");
-                ApplyAudioShaping(0, null);
-                subtitleWindow = null; appliedSubtitleDelay = null;
-                source = key; attachmentKey = nextAttachment; phase = "loading"; appliedAudio = ""; appliedSubtitle = ""; matchedSource = "";
-                // The server probed the original: switch the display before the first frame. A transcode's
-                // range may differ from the original's, so it waits for the decoded stream.
-                if (Get(path, "original").ValueKind == JsonValueKind.True) MatchDisplay(OriginalFrameRate(path), OriginalHdr(path));
-                // The demuxer reads these when it opens: live's bounded timeshift buffer, Start over from its first segment.
-                var live = Get(plan, "live");
-                var sessionId = Str(plan, "sessionId");
-                liveStartup = Str(path, "transport") == "hls" && LiveTimeline.IsTimeshifted(plan)
-                    ? new(live, retry && liveRetry ? start : LiveTimeline.RequestedLiveStart(plan, loadedLiveSession != sessionId)) : null;
-                foreach (var (name, value) in LiveTimeline.DemuxerOptions(plan, liveStartup != null)) mpv.TrySet(name, value);
-                liveBehind = false; liveSeekTarget = null;
-                var watchdog = !(retry && liveRetry) && decoderFallback == null && HostConfiguration.DevelopmentOverride("VELA_HWDEC") != "no"
-                    && !pathUrl.StartsWith(DownloadPaths.Base, StringComparison.OrdinalIgnoreCase) ? new FirstFrameWatchdog() : null;
-                waitingForFrame = seekFailed = playbackRestarted = videoPresented = false;
-                while (mpv.NextEvent(out _, out _) != 0) { }
-                if (watchdog != null)
-                {
-                    Volatile.Write(ref firstFrame, new PlaybackRecovery.Opening(
-                        new(Str(plan, "sessionId") ?? "", nextAttachment), Num(plan, "sourceGeneration"),
-                        Str(path, "id") ?? "", watchdog));
-                }
-                var url = Url(pathUrl, liveStartup, watchdog);
-                load.Begin(mpv.LoadFile(LiveTimeline.LoadCommand(url, plan, start, offset)), Str(path, "kind"));
-                if (LiveTimeline.IsLive(plan)) loadedLiveSession = sessionId;
-                // keep-open pauses mpv at EOF. Replacing that file must restore the viewer's intent.
-                mpv.TrySet("pause", controls.Paused ? "yes" : "no");
-            }
+                Open(path, pathUrl, key, nextAttachment, start, retry && liveRetry ? start : null, continuing: retry && liveRetry);
             if (!opening && bypassChanged)
             {
                 if (audioShaping == null) ApplyAudioShaping(0, null);
@@ -313,6 +277,62 @@ internal sealed class Playback : IDisposable
         }
         catch { Fail(); }
     }
+    /// <summary>Opens the plan's stream. <paramref name="continuing"/> is the same channel opened again at the
+    /// position it had reached: no first frame to watch over.</summary>
+    void Open(JsonElement path, string pathUrl, string key, string? nextAttachment, double start, double? liveStart, bool continuing)
+    {
+        load.Clear();
+        FirstFrame?.Watchdog.Finished();
+        Volatile.Write(ref firstFrame, null);
+        CloseMediaProxy();
+        if (!(Str(path,"transport") == "hls" || Str(path,"transport") == "file" && Get(path,"original").ValueKind == JsonValueKind.True)) throw new InvalidOperationException();
+        offset = Num(path,"timelineOriginSeconds");
+        // The receiver may have been switched or replaced since the last title.
+        endpoint = AudioEndpointInfo.Probe(settings.AudioDevice);
+        mpv.TrySet("audio-spdif", audioShaping == null ? Spdif(settings, endpoint) : "");
+        ApplyAudioShaping(0, null);
+        subtitleWindow = null; appliedSubtitleDelay = null;
+        source = key; attachmentKey = nextAttachment; phase = "loading"; appliedAudio = ""; appliedSubtitle = ""; matchedSource = "";
+        // The server probed the original: switch the display before the first frame. A transcode's
+        // range may differ from the original's, so it waits for the decoded stream.
+        if (Get(path, "original").ValueKind == JsonValueKind.True) MatchDisplay(OriginalFrameRate(path), OriginalHdr(path));
+        // The demuxer reads these when it opens: live's bounded timeshift buffer, Start over from its first segment.
+        var live = Get(plan, "live");
+        var sessionId = Str(plan, "sessionId");
+        liveStartup = Str(path, "transport") == "hls" && LiveTimeline.IsTimeshifted(plan)
+            ? new(live, liveStart ?? LiveTimeline.RequestedLiveStart(plan, loadedLiveSession != sessionId)) : null;
+        foreach (var (name, value) in LiveTimeline.DemuxerOptions(plan, liveStartup != null)) mpv.TrySet(name, value);
+        liveBehind = false; liveSeekTarget = null; resumedAt = null;
+        var watchdog = !continuing && decoderFallback == null && HostConfiguration.DevelopmentOverride("VELA_HWDEC") != "no"
+            && !pathUrl.StartsWith(DownloadPaths.Base, StringComparison.OrdinalIgnoreCase) ? new FirstFrameWatchdog() : null;
+        waitingForFrame = seekFailed = playbackRestarted = videoPresented = false;
+        while (mpv.NextEvent(out _, out _) != 0) { }
+        if (watchdog != null)
+        {
+            Volatile.Write(ref firstFrame, new PlaybackRecovery.Opening(
+                new(Str(plan, "sessionId") ?? "", nextAttachment), Num(plan, "sourceGeneration"),
+                Str(path, "id") ?? "", watchdog));
+        }
+        var url = Url(pathUrl, liveStartup, watchdog);
+        load.Begin(mpv.LoadFile(LiveTimeline.LoadCommand(url, plan, start, offset)), Str(path, "kind"));
+        if (LiveTimeline.IsLive(plan)) loadedLiveSession = sessionId;
+        // keep-open pauses mpv at EOF. Replacing that file must restore the viewer's intent.
+        mpv.TrySet("pause", controls.Paused ? "yes" : "no");
+    }
+
+    /// <summary>Another encoder carries the channel on. mpv has played the first one to its end, and decodes the
+    /// next only as a new file.</summary>
+    void OpenNextEncoder()
+    {
+        var path = SelectedPath();
+        double at = Maybe("time-pos") is double clock ? clock + offset : lastPosition;
+        Open(path, Str(path, "url")!, source, attachmentKey, at, at, continuing: true);
+        lastPosition = at;
+        // A channel without a dated playlist starts its clock over: count on from here.
+        resumedAt = at;
+        ReportWaiting();
+    }
+
     JsonElement SelectedPath() => Get(plan,"paths").ValueKind == JsonValueKind.Array
         ? Get(plan,"paths").EnumerateArray().FirstOrDefault(p => Str(p,"id") == Str(plan,"selectedPathId")) : default;
     /// <summary>Live and anything carrying a live policy play at rate 1; the viewer cannot change the speed.</summary>
@@ -629,6 +649,7 @@ internal sealed class Playback : IDisposable
                     waitingForFrame = false;
                 }
             }
+            if (load.Started && proxy?.EncoderEnded == true && mpv.Property("eof-reached") == "yes") { OpenNextEncoder(); return; }
             // mpv can emit PlaybackRestart when a video track reaches EOF with no frame.
             // The interlace flag exists only when the video output has a current frame.
             bool hasFrame = playbackRestarted && mpv.Property("video-frame-info/interlaced") != null;
@@ -637,6 +658,11 @@ internal sealed class Playback : IDisposable
             {
                 ReportWaiting();
                 return;
+            }
+            if (resumedAt is double resumed)
+            {
+                resumedAt = null;
+                if (liveStartup?.Selected == null) offset = resumed - Read("time-pos");
             }
             if (liveStartup?.Selected is { } startupLanding)
             {

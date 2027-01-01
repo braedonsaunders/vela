@@ -103,11 +103,16 @@ describe('Settings deterministic release gate', () => {
     await openSettings(screen);
     const back = screen.getByTestId('settings-back');
     await expect(back).toBeFocused();
+    await expect(chosen(screen, 'Remind me before the start', '1 min')).toBeEnabled();
+    await expect(chosen(screen, 'Remind me before the start', '5 min')).toHaveAttribute('aria-checked', 'true');
     for (const [group, choice] of [
       ['On launch', 'Home'],
       ['When you open Live TV', 'Guide'],
       ["Ask who's watching when Vela opens", 'Off'],
       ['Ask after time away', 'Off'],
+      ['Remind me before the start', '1 min'],
+      ['When the programme starts', 'Ask me'],
+      ['Guide scale', 'Automatic'],
     ] as const) {
       await browser.keyboard.press('ArrowDown');
       await expect(chosen(screen, group, choice)).toBeFocused();

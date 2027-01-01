@@ -137,3 +137,42 @@ export function toolbarFit(available: number, targets: number, gaps: number, sli
   const gap = fit === 'overflow' ? Math.round(normal / 2) : Math.min(normal, Math.floor(remaining / gaps));
   return { fit, gap };
 }
+
+/** Ordered from first to last to leave the bar. The channel pair spends two targets. */
+const OVERFLOW_ORDER = [
+  'ticker', 'picture', 'multiview', 'pip', 'sleep', 'speed', 'quality', 'channels', 'audio', 'volume',
+] as const;
+const TOUCH_OVERFLOW_ORDER = ['volume', 'audio', 'ticker', 'picture', 'multiview', 'sleep', 'speed', 'quality', 'channels'] as const;
+
+type OptionalTransport = typeof OVERFLOW_ORDER[number];
+type AuxiliaryTransport = 'liveMark' | 'startOver' | 'next' | 'chapters' | 'fullscreen' | 'discTop' | 'discPopup' | 'discStop';
+export type TransportControl = OptionalTransport | AuxiliaryTransport;
+
+/** Fit a measured row. Measurements include complete touch targets and their margins.
+ * Labels and auxiliary actions yield room before the ordered transport controls.
+ * The volume slider uses spare room once the button allocation is known. */
+export function fitTransportControls(available: number, required: readonly number[],
+  optional: Partial<Record<TransportControl, readonly number[]>>, slider: number, normalGap: number, touch = false) {
+  const auxiliary: readonly AuxiliaryTransport[] = ['liveMark', 'startOver', 'next', 'chapters', 'fullscreen', 'discTop', 'discPopup', 'discStop'];
+  const order = [...auxiliary, ...(touch ? TOUCH_OVERFLOW_ORDER : OVERFLOW_ORDER)];
+  const inMore = new Set<TransportControl>();
+  let width = required.reduce((total, target) => total + target, 0);
+  let count = required.length;
+  for (const target of touch ? optional.pip ?? [] : []) { width += target; count++; }
+  for (const name of order) {
+    for (const target of optional[name] ?? []) { width += target; count++; }
+  }
+  const minimumGap = Math.min(normalGap, PHONE_CONTROL_GAP);
+  for (const name of order) {
+    if (width + (count - 1) * minimumGap <= available) break;
+    const targets = optional[name];
+    if (!targets?.length) continue;
+    inMore.add(name);
+    count -= targets.length;
+    for (const target of targets) width -= target;
+  }
+  const showSlider = slider > 0 && !!optional.volume && !inMore.has('volume') &&
+    available >= width + slider + (count - 1) * normalGap;
+  const gap = Math.max(0, Math.min(normalGap, Math.floor((available - width - (showSlider ? slider : 0)) / Math.max(1, count - 1))));
+  return { inMore, showSlider, gap, wrap: width > available };
+}

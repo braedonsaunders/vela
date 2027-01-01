@@ -18,6 +18,9 @@ precondition(scrubTravel(position: 0.1, start: 0, end: 100, step: -10, held: 1, 
 precondition(scrubTravel(position: 99.9, start: 0, end: 100, step: 10, held: 1, elapsed: 1) == 100)
 precondition(abs(scrubTravel(position: 50, start: 0, end: 100, step: 10, held: 1, elapsed: 1) - 50.72) < 0.000001)
 precondition(scrubTravel(position: 50, start: 0, end: 100, step: 10, held: 0.2, elapsed: -1) == 50)
+// A slow click is still one step; a hold runs.
+precondition(!remoteHoldRuns(0) && !remoteHoldRuns(0.16) && !remoteHoldRuns(0.4))
+precondition(remoteHoldRuns(0.5) && remoteHoldRuns(2))
 `);
     const executable = join(scratch, 'scrub');
     const compile = Bun.spawn([compiler!, source, probe, '-o', executable], { stderr: 'pipe' });

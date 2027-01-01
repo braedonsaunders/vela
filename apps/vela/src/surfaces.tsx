@@ -4,12 +4,14 @@
 import { useIsFocused, usePathname } from 'expo-router';
 import { router } from './router';
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
-import { useVela as useCore } from '@vela/core/react';
+import { useVela as useCore, useVelaState } from '@vela/core/react';
 import { View } from 'react-native';
 import { useBackHolding } from '@vela/skin/src/menu-key';
 import { HostContext, useHost } from '@vela/skin/src/host';
 import { usePlayerLook } from '@vela/skin/src/widgets/player/look';
 import { SurfaceAppContext, type SurfaceApp } from '@vela/skin/src/surfaces/view';
+import { useAbovePicture } from '@vela/skin/src/widgets/guide/phone-picture';
+import { ReminderNoticeLayer, ReminderNoticeProvider, useReminderRemote } from '@vela/skin/src/surfaces/reminder-notice';
 import { AppToasts, SurfaceAlertFeed } from '@vela/skin/src/surfaces/toasts';
 import { HomeRowSurface, PluginSlotSurfaces, TitlePanels } from '@vela/skin/src/surfaces/slots';
 import { SurfaceSlots, type SurfaceSlotViews } from '@vela/skin/src/render';
@@ -68,13 +70,18 @@ export function SurfaceProvider({ children }: { children: ReactNode }) {
     const channel = args.channel ? bare(args.channel) : primary ?? '';
     if (channel) router.navigate({ pathname: '/watch/[id]', params: { id: channel, kind: 'channel' } });
   }, [core]);
+  const reminderWatch = useCallback(async (channelId: string) => {
+    const reminderStart = await core.playback.stageReminderChannel(channelId);
+    if (!reminderStart) throw new Error('Reminder tune unavailable');
+    router.push({ pathname: '/watch/[id]', params: { id: channelId, kind: 'channel', reminderStart } });
+  }, [core]);
   const value = useMemo<SurfaceApp>(() => ({ actions: { ...screen, watch }, claimPlayPause }), [screen, watch]);
   return (
     <SurfaceAppContext.Provider value={value}>
       <SurfaceAlertFeed />
       <SetToastChrome.Provider value={setChrome}>
         <ToastChromeState.Provider value={chrome}>
-          <SurfaceSlots.Provider value={SLOTS}>{children}</SurfaceSlots.Provider>
+          <SurfaceSlots.Provider value={SLOTS}><ReminderNoticeProvider watch={reminderWatch}>{children}</ReminderNoticeProvider></SurfaceSlots.Provider>
         </ToastChromeState.Provider>
       </SetToastChrome.Provider>
     </SurfaceAppContext.Provider>
@@ -90,9 +97,26 @@ const SIGNED_OUT = ['/sign-in', '/connect'];
  * wraps this layer so its menus still paint over the alerts. */
 export function SurfaceToastLayer({ children, active }: { children: ReactNode; active?: boolean }) {
   const focused = useIsFocused();
+  const shown = active ?? focused;
   return <View style={{ flex: 1 }}>
     {children}
-    {(active ?? focused) ? <SurfaceToasts /> : null}
+    {useAbovePicture(useMemo(() => shown && <SurfaceToasts />, [shown]))}
+  </View>;
+}
+
+/** The reminder is above the active route's chrome and picture, including taking its own native playback window. */
+export function ReminderRouteLayer({ children }: { children: ReactNode }) {
+  const focused = useIsFocused();
+  const app = useVela();
+  const pathname = usePathname();
+  const origin = useVelaState(state => state.servers.list.find(server => server.id === state.auth.serverId)?.origin);
+  const watching = pathname.startsWith('/watch/');
+  const host = focused ? app.host(watching ? 'watch' : 'home', '') : null;
+  const notice = useMemo(() => host &&
+    <HostContext.Provider value={host}><ReminderNoticeLayer origin={origin} overPlayer={watching} /></HostContext.Provider>, [host, origin, watching]);
+  return <View style={{ flex: 1 }}>
+    {children}
+    {useAbovePicture(notice)}
   </View>;
 }
 
@@ -128,5 +152,6 @@ function Placed({ pathname }: { pathname: string }) {
   });
   const right = (viewport.sides?.right ?? viewport.insets.right) + look.gutter;
   const keysBlocked = menuHoldingBack || host.env.flags.some(flag => flag === 'menu' || flag === 'more');
-  return <AppToasts look={look} {...placement} right={right} keysBlocked={keysBlocked} />;
+  const { bottom } = useReminderRemote();
+  return <AppToasts look={look} {...placement} top={Math.max(placement.top, bottom && bottom + look.size(10))} right={right} keysBlocked={keysBlocked} />;
 }

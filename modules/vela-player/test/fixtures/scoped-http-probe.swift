@@ -100,11 +100,21 @@ import Foundation
                     return
                 }
                 if args[3] == "truncated-check" {
-                    guard originalResponseTruncated(expectedLength: 13, receivedLength: 5),
+                    guard mediaCutWait(attempt: 0, elapsed: 0) == 0, mediaCutWait(attempt: 9, elapsed: 19) == 1,
+                          mediaCutWait(attempt: 1, elapsed: 20) == nil,
+                          originalResponseTruncated(expectedLength: 13, receivedLength: 5),
                           !originalResponseTruncated(expectedLength: 13, receivedLength: 13),
                           !originalResponseTruncated(expectedLength: nil, receivedLength: 5)
                     else { exit(2) }
                     print("truncated_check_ok")
+                    return
+                }
+                if args[3] == "cut" {
+                    let received = ReceivedBytes()
+                    let reader = ScopedMediaByteReader(url: URL(string: args[2])!, access: access, received: received)
+                    var bytes = [UInt8](repeating: 0, count: 13)
+                    let count = reader.read(&bytes, size: 13)
+                    print("\(count) lost=\(received.originalLost) \(String(bytes: bytes, encoding: .utf8) ?? "")")
                     return
                 }
                 if args[3] == "refused" {

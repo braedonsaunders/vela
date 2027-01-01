@@ -21,6 +21,9 @@ public sealed class MediaProxy : IDisposable
     private readonly Dictionary<string, string> headers;
     private readonly Uri endpoint;
     private readonly Action<int>? mediaWritten;
+    private readonly LiveTimeline.Encoder? encoder;
+    /// <summary>The live channel went on with another encoder: open it again once the player reached the end.</summary>
+    internal bool EncoderEnded => encoder?.Ended == true;
     private double segmentSeconds;
     private long mediaBytes;
     internal long MediaBytes => Interlocked.Read(ref mediaBytes);
@@ -29,8 +32,9 @@ public sealed class MediaProxy : IDisposable
     /// <summary>How long the newest media playlist's segments run, or null before one.</summary>
     public double? SegmentSeconds => Volatile.Read(ref segmentSeconds) is var value && value > 0 ? value : null;
 
-    public MediaProxy(Uri origin, string pathPrefix, Dictionary<string, string> headers, Action<int>? mediaWritten = null)
+    public MediaProxy(Uri origin, string pathPrefix, Dictionary<string, string> headers, Action<int>? mediaWritten = null, bool live = false)
     {
+        encoder = live ? new() : null;
         this.origin = origin;
         this.pathPrefix = pathPrefix;
         this.headers = new(headers, StringComparer.OrdinalIgnoreCase);
@@ -125,10 +129,13 @@ public sealed class MediaProxy : IDisposable
                     while ((read = await input.ReadAsync(chunk, stopping.Token).ConfigureAwait(false)) != 0) { if (buffer.Length + read > MaxPlaylistBytes) throw new HttpRequestException("Playlist too large."); buffer.Write(chunk, 0, read); }
                     string text = Encoding.UTF8.GetString(buffer.ToArray());
                     if (LiveTimeline.SegmentSeconds(text) is double seconds) Volatile.Write(ref segmentSeconds, seconds);
+                    double[] skipped = [];
+                    if (encoder != null && text.StartsWith("#EXTM3U", StringComparison.Ordinal))
+                        (text, skipped) = encoder.Apply(resource.Uri.GetLeftPart(UriPartial.Path), text);
                     if (resource.Startup is { } startup && text.StartsWith("#EXTM3U", StringComparison.Ordinal))
                     {
                         string? Header(string name) => upstream.Headers.TryGetValues(name, out var values) ? values.FirstOrDefault() : null;
-                        text = startup.Apply(text, Header("X-Ether-Live-Media-Sequence"), Header("X-Ether-Live-Window-Start"));
+                        text = startup.Apply(text, Header("X-Ether-Live-Media-Sequence"), Header("X-Ether-Live-Window-Start"), skipped);
                     }
                     string rewritten = Regex.Replace(text, @"(?m)^(?!#)([^\r\n]+)|URI=""([^""]+)""", match =>
                     {

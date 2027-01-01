@@ -1,6 +1,6 @@
 // Guide grid geometry in points. Zoom fits the selected duration between the channel rail and
 // the right edge of the timeline. Phones keep one scale.
-import { keepGuideRows, type GuideChannel, type GuideProgramme } from '@vela/core';
+import { keepGuideRows, type GuideChannel, type GuideProgramme, type GuideScale } from '@vela/core';
 import { fittingLines } from '../../vertical-fit';
 
 export type Zoom = 0 | 1 | 2;
@@ -273,8 +273,18 @@ export function rulerLabelVisible(labelLeft: number, labelWidth: number, pillLef
   return labelLeft + labelWidth <= pillLeft - 4 || labelLeft >= pillLeft + pillWidth + 4;
 }
 
+/** A programme's box inside its row. Low rows give up margin before text room. */
+export function programmeBox(row: number): { top: number; height: number } {
+  const top = Math.min(5, Math.floor((row - 40) / 2));
+  return { top, height: row - 2 * top - 1 };
+}
+
+/** The empty space between two programmes: each cell stays 2 px inside its times. */
+export const PROGRAMME_GAP = 4;
+
 /** Crop at time-window edges before lifting. A small gutter contains the shadow;
- * clamping the spring itself also keeps overshoot out of the channel layer. */
+ * clamping the spring itself also keeps overshoot out of the channel layer. Sideways the frame may
+ * grow only into its own half of the gap, never over the neighbouring programme. */
 export function programmeFocusFrame(left: number, width: number, viewportLeft: number, viewportWidth: number, lift: number, shadowGutter = 6) {
   'worklet';
   const gutter = Math.min(shadowGutter, Math.max(0, viewportWidth / 4));
@@ -282,7 +292,7 @@ export function programmeFocusFrame(left: number, width: number, viewportLeft: n
   const end = Math.min(left + width, viewportLeft + viewportWidth - gutter);
   const visibleWidth = Math.max(0, end - start);
   const scale = Math.max(0.98, Math.min(1.045, lift));
-  const scaleX = visibleWidth > 0 ? Math.min(scale, Math.max(1, (viewportWidth - 2 * gutter) / visibleWidth)) : 0;
+  const scaleX = visibleWidth > 0 ? Math.min(scale, 1 + PROGRAMME_GAP / visibleWidth, Math.max(1, (viewportWidth - 2 * gutter) / visibleWidth)) : 0;
   const half = visibleWidth * scaleX / 2;
   const centre = Math.max(viewportLeft + gutter + half, Math.min(viewportLeft + viewportWidth - gutter - half, (start + end) / 2));
   return { left: start, width: visibleWidth, scaleX, scaleY: scale, translateX: centre - (start + visibleWidth / 2) };
@@ -299,7 +309,29 @@ export function menuRoom(wanted: number, screenBottom: number, top: number): num
 export function rulerTimesOffset(clock: number | null, clockWidth: number, width: number, viewport: number): number | null {
   'worklet';
   if (clock === null) return null;
-  const right = clock + clockWidth;
+  const gap = 6;
+  const right = clock + clockWidth + gap;
   if (right + width <= viewport) return right;
-  return clock - width >= 0 ? clock - width : Math.max(0, viewport - width);
+  const left = clock - width - gap;
+  return left >= 0 ? left : null;
+}
+
+
+/** Ten average-width characters plus the cell's horizontal padding. */
+const GUIDE_HALF_HOUR_WIDTH = 88;
+
+export function guideScaleMinutes(programmeWidth: number, preference: GuideScale, normalTv = false): number {
+  const periods = Math.floor(programmeWidth / GUIDE_HALF_HOUR_WIDTH);
+  const automatic = normalTv ? 180 : Math.max(90, Math.min(270, periods * 30));
+  const bias = preference === 'wider' ? 30 : preference === 'closer' ? -30 : 0;
+  return Math.max(90, Math.min(270, automatic + bias));
+}
+
+/** A narrow cell spends its width on the title before showing replay or recording marks. */
+export const GUIDE_COMPACT_CELL_WIDTH = 64;
+export function guideCellInset(width: number) {
+  return width < GUIDE_COMPACT_CELL_WIDTH ? 5 : 12;
+}
+export function guideCellTitleFits(width: number, fontSize: number) {
+  return width - 2 * guideCellInset(width) >= 2.25 * fontSize;
 }

@@ -3,6 +3,7 @@ import type { PlaybackPlan } from '@vela/protocol/types';
 import type { Snapshot } from '@vela/player-api';
 import { LiveController } from '../src/widgets/guide/controller';
 import { msg } from '@vela/core';
+import { selectTunesPreview } from '../src/widgets/guide/phone-activation';
 import { Tile, previewFailureMessage } from '../src/widgets/guide/tile';
 
 const plan = (id: string): PlaybackPlan => ({
@@ -43,6 +44,18 @@ test('live preview policy separates automatic, explicit and disabled tuning', as
   disabled.value.tuneIn();
   await Promise.resolve();
   expect(disabled.tuned).toEqual([]);
+});
+
+test('a guide that rests keeps offering the channel under its highlight', async () => {
+  const { value } = await tile('on-click');
+  const lineup = { order: ['one', 'two'], remembered: 'one', quiet: false, canPreview: true };
+  value.update({ open: true, ...lineup });
+  value.followSelection('two');
+  expect(value.view().channelId).toBe('two');
+  value.update({ open: false, resting: true, ...lineup });
+  expect(value.view()).toMatchObject({ channelId: 'two', state: 'tune-in' });
+  value.update({ open: true, ...lineup });
+  expect(value.view()).toMatchObject({ channelId: 'two', state: 'tune-in' });
 });
 
 test('closing a preview surface reports off and releases the held session', async () => {
@@ -105,6 +118,84 @@ test('guide selection follows on the tile and respects Tune in and fullscreen', 
   clicked.value.followSelection('one');
   expect(clicked.value.view().channelId).toBe('two');
   expect(clicked.tuned).toEqual(['two']);
+});
+
+test('a channel tuned by Select stays on the preview while the highlight moves on', async () => {
+  const { value, tuned, stopped } = await tile('on-click');
+  const schedule = (ready: () => void) => { ready(); return () => {}; };
+  value.focusSelection('two', schedule);
+  value.followSelection('two', schedule);
+  expect(tuned).toEqual([]);
+  value.retune('two');
+  await Promise.resolve(); await Promise.resolve();
+  value.focusSelection('three', schedule);
+  value.followSelection('three', schedule);
+  expect(value.view().channelId).toBe('two');
+  expect(tuned).toEqual(['two']);
+  value.retune('three');
+  await Promise.resolve(); await Promise.resolve();
+  expect(tuned).toEqual(['two', 'three']);
+  expect(stopped).toEqual(['session-1']);
+});
+
+test('switching to tune-on-select keeps the channel on show, and off ends it', async () => {
+  const { value, tuned, stopped } = await tile('auto');
+  value.setMode('on-click');
+  expect(value.view().plan?.sessionId).toBe('session-1');
+  value.followSelection('two');
+  expect(value.view().channelId).toBe('one');
+  value.setMode('off');
+  await Promise.resolve();
+  expect(value.view().state).toBe('off');
+  expect(tuned).toEqual(['one']);
+  expect(stopped).toEqual(['session-1']);
+});
+
+test('the first Select tunes the preview and the second watches it, even while it connects', () => {
+  const idle = { state: 'tune-in', channelId: 'one', fullscreen: false } as const;
+  expect(selectTunesPreview('on-click', 'one', idle)).toBe(true);
+  expect(selectTunesPreview('on-click', 'one', { ...idle, state: 'connecting' })).toBe(false);
+  expect(selectTunesPreview('on-click', 'one', { ...idle, state: 'playing' })).toBe(false);
+  expect(selectTunesPreview('on-click', 'two', { ...idle, state: 'playing' })).toBe(true);
+  expect(selectTunesPreview('on-click', 'one', { ...idle, state: 'unavailable' })).toBe(true);
+  expect(selectTunesPreview('auto', 'two', { ...idle, state: 'playing' })).toBe(false);
+});
+
+test('the viewer keeps a preview behaviour the server allows', () => {
+  const kept = new Map<string, string>();
+  const open = (previewMode: 'auto' | 'on-click' | 'off') => {
+    const controller = new LiveController({
+      scope: 'preview-choice', previewMode, openWatch: () => {},
+      memory: { get: key => kept.get(key) ?? null, set: (key, value) => { kept.set(key, value); } },
+      source: {
+        channels: async () => ({ items: [], continuation: 'exhausted' }),
+        guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),
+        tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
+      },
+    });
+    controller.setCanPreview(true);
+    return controller;
+  };
+  const first = open('auto');
+  expect(first.guidePreviewMode).toBe('auto');
+  expect(first.guideFavouritesFirst).toBe(true);
+  first.setGuidePreview('on-click');
+  first.guideFavouritesFirst = false;
+  first.dispose();
+  const second = open('auto');
+  expect(second.guidePreviewMode).toBe('on-click');
+  expect(second.guideFavouritesFirst).toBe(false);
+  second.dispose();
+  kept.set('guide-preview:preview-choice', 'auto');
+  const limited = open('on-click');
+  expect(limited.guidePreviewMode).toBe('on-click');
+  limited.setGuidePreview('auto');
+  expect(limited.guidePreviewMode).toBe('on-click');
+  limited.dispose();
+  const disabled = open('off');
+  expect(disabled.guidePreviewModes).toEqual([]);
+  expect(disabled.guidePreviewMode).toBe('off');
+  disabled.dispose();
 });
 
 test('the opening preview tunes the remembered channel while programme windows wait', async () => {
@@ -525,15 +616,32 @@ test('repeat preview updates reuse the remembered channel lookup until its input
   }
 });
 
-test.each(['auto', 'on-click', 'off'] as const)('Live TV opens when the server sets previews to %s', mode => {
+test('a preview nobody touches keeps its place with an offer to tune in, and the next touch brings it back', async () => {
+  const tuned: string[] = [], stopped: string[] = [];
   const controller = new LiveController({
-    scope: `preview-${mode}`, previewMode: mode, memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    scope: 'resting-preview', memory: { get: () => null, set: () => {} }, openWatch: () => {},
     source: {
-      channels: async () => ({ items: [], continuation: 'exhausted' }),
+      channels: async () => ({ items: [{ id: 'one', name: 'One', number: '101', kind: 'tv', favorite: false, artwork: [] }], continuation: 'exhausted' }),
       guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),
-      tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
+      tune: async id => { tuned.push(id); return plan(`session-${tuned.length}`); },
+      stop: async value => { stopped.push(value.sessionId); },
     },
   });
+  controller.setCanPreview(true);
+  const close = controller.open('guide');
+  try {
+    for (let i = 0; i < 20 && !controller.view().tile.plan; i++) await Bun.sleep(10);
+    controller.setAmbientAllowed(false, false);
+    await Bun.sleep(0);
+    expect(controller.view().tile).toMatchObject({ state: 'tune-in', channelId: 'one', plan: null });
+    expect(stopped).toEqual(['session-1']);
+    controller.setAmbientAllowed(true, true);
+    for (let i = 0; i < 20 && tuned.length < 2; i++) await Bun.sleep(10);
+    expect(tuned).toEqual(['one', 'one']);
+    expect(controller.view().tile.state).toBe('connecting');
+  } finally {
+    close();
+    controller.dispose();
+  }
   expect(controller.view().tile.state).toBe('off');
-  controller.dispose();
 });

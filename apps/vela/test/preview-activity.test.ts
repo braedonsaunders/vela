@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { notePreviewActivity, notePreviewNavigation, watchPreviewActivity } from '../src/preview-activity';
+import { notePreviewActivity, notePreviewNavigation, notePreviewSound, watchPreviewActivity } from '../src/preview-activity';
 
 test('ambient playback expires after one idle minute and wakes only on input', () => {
   const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout, originalNow = Date.now;
@@ -40,7 +40,20 @@ test('ambient playback expires after one idle minute and wakes only on input', (
     expect(states.at(-1)).toBe(true);
     advance(60_000);
     expect(states.at(-1)).toBe(false);
+    // Sound means somebody is listening: half an hour, and one minute again once it is silent.
+    notePreviewActivity();
+    advance(30_000);
+    notePreviewSound(true);
+    advance(29 * 60_000);
+    expect(states.at(-1)).toBe(true);
+    notePreviewSound(false);
+    expect(states.at(-1)).toBe(false);
+    notePreviewActivity();
+    notePreviewSound(true);
+    advance(30 * 60_000);
+    expect(states.at(-1)).toBe(false);
   } finally {
+    notePreviewSound(false);
     close();
     globalThis.setTimeout = originalSet;
     globalThis.clearTimeout = originalClear;

@@ -8,7 +8,7 @@ import { searchDeadline, SearchTimeout, searchServers } from '../src/store/multi
 import { initialSearch, Search } from '../src/store/search';
 import { initialServers } from '../src/store/servers';
 import type { Session } from '../src/store/session';
-import { idle, StateBox } from '../src/store/state';
+import { idle, ready, StateBox } from '../src/store/state';
 
 function fixture() {
   const box = new StateBox({
@@ -172,4 +172,42 @@ test('All Servers sends the selected kind on each first page and cursor request'
     ['a', 'show', undefined], ['b', 'show', undefined], ['a', 'show', 'next-a'],
   ]);
   f.search.clear();
+});
+
+test('Clear filters restores the current server and default options without clearing the query', async () => {
+  const { search, box, requests } = fixture();
+  search.setAll(true);
+  search.setQuery('Meridian');
+  await settle();
+  search.setOptions({ kind: 'show' });
+  await settle();
+
+  requests.length = 0;
+  search.clearFilters();
+  const state = box.get().search;
+  expect(state.query).toBe('Meridian');
+  expect(state.kind).toBeUndefined();
+  expect(state.sections).toBeUndefined();
+  await settle();
+  expect(requests.map(({ id, request }) => [id, request.query, request.kind])).toEqual([['a', 'Meridian', undefined]]);
+  search.clear();
+});
+
+test('changing to All servers drops the current server’s library restriction', async () => {
+  const { search, box, requests } = fixture();
+  box.update('search', state => ({ ...state, searchLibraries: true }));
+  box.update('libraries', () => ready([{ id: 'movies', name: 'Movies', kind: 'movie', dateDisplay: 'year', backdrop: '' }]));
+  search.setQuery('Meridian');
+  search.setOptions({ library: 'movies' });
+  await settle();
+  expect(box.get().search.library).toBe('movies');
+
+  requests.length = 0;
+  search.setAll(true);
+  expect(box.get().search.library).toBeUndefined();
+  await settle();
+  expect(requests.map(({ id, request }) => [id, request.query, request.library])).toEqual([
+    ['a', 'Meridian', undefined], ['b', 'Meridian', undefined],
+  ]);
+  search.clear();
 });

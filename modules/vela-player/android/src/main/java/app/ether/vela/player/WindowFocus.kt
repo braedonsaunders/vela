@@ -55,7 +55,7 @@ object WindowFocus {
   fun revive(window: View): Boolean {
     val root = window.rootView
     if (!window.hasWindowFocus() || root.findFocus() != null) return false
-    route?.get()?.takeIf { it.isAttachedToWindow && it.rootView === root }?.let { recover(it, null) }
+    route?.get()?.takeIf { it.isAttachedToWindow && it.rootView === root }?.let { recover(it, null, true) }
     fun hasFocus() = root.findFocus()?.let { it.isFocusable && available(it, root) } == true
     return hasFocus() || focusWithin(root, root, ::hasFocus)
   }
@@ -104,11 +104,13 @@ object WindowFocus {
     return move(from, named, direction)
   }
 
-  internal fun recover(scope: View, preferred: View?) {
+  /** Give the route [scope] focus where none is on show. Once the page before it has [settled] behind it, a
+   * control kept on that hidden page no longer counts: every press would go to it. */
+  internal fun recover(scope: View, preferred: View?, settled: Boolean) {
     route = WeakReference(scope)
     val root = scope.rootView
     if (!scope.hasWindowFocus() || !eligible(scope, root)) return
-    fun hasFocus() = root.findFocus()?.let { it.isFocusable && available(it, root) } == true
+    fun hasFocus() = root.findFocus()?.let { it.isFocusable && if (settled) eligible(it, root) else available(it, root) } == true
     if (hasFocus()) return
     if (preferred != null && contains(scope, preferred) && eligible(preferred, root)) {
       preferred.requestFocus()

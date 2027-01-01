@@ -111,7 +111,8 @@ export function Subtitle({ children }: { children: string }) {
 }
 
 /** A step: heading (a title and subtitle, or a drawn heading such as the wordmark), body and
- * actions. `spread` keeps the actions at the bottom of the water; `centre` floats the heading and
+ * actions. `spread` keeps the actions at the bottom of the water, within a thumb's reach on a phone and
+ * close under the heading on anything larger; `centre` floats the heading and
  * body in the optical centre of the space (a code to read). */
 export function StepFrame({ title, subtitle, heading, body, actions, align = 'spread' }: {
   title?: string;
@@ -132,6 +133,7 @@ export function StepFrame({ title, subtitle, heading, body, actions, align = 'sp
     if (top > 0) stage.reportContent(Math.ceil(top + (bottom ? bottom + between : 0)));
   };
   const split = !!stage?.plan.split;
+  const near = align === 'spread' && !!actions && !split && !stage?.layout.compact;
   const minimal = !!stage?.layout.minimal;
   if (!actions) sizes.current.bottom = 0;
   let index = 0;
@@ -148,12 +150,13 @@ export function StepFrame({ title, subtitle, heading, body, actions, align = 'sp
         {/* The body enters as one block; lists inside it then arrive row by row. */}
         {body ? <StepIndex.Provider value={index + 1}><Rise index={index} style={{ gap: gap + 4 }}>{body}</Rise></StepIndex.Provider> : null}
       </View>
-      {!split ? <View style={{ flexGrow: align === 'centre' ? 1.6 : 1, minHeight: actions ? between : 0 }} /> : actions ? <View style={{ height: gap + 8 }} /> : null}
+      {!split ? <View style={{ flexGrow: align === 'centre' ? 1.6 : 1, minHeight: actions ? between : 0, maxHeight: near ? between * 2 : undefined }} /> : actions ? <View style={{ height: gap + 8 }} /> : null}
       {actions ? (
         <View onLayout={event => { sizes.current.bottom = event.nativeEvent.layout.height; report(); }}>
           <Rise index={index + 3} style={{ gap: gap - 4 }}>{actions}</Rise>
         </View>
       ) : null}
+      {near ? <View style={{ flexGrow: 1 }} /> : null}
     </View>
   );
 }

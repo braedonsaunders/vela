@@ -12,6 +12,7 @@ import {
   hasMediaDownloads,
   hasLiveTv,
   hasLiveRecordings,
+  hasLiveReminders,
   hasLibraryLive,
   hasMusicLibrary,
   
@@ -64,6 +65,8 @@ export function advertise(adapter: ServerAdapter, description: ServerDescription
       proactiveFallback: operation('proactiveFallback', hasProactiveFallback(adapter)),
       liveTV: operation('liveTV', hasLiveTv(adapter)),
       ...(hasLiveTv(adapter) && description.features.liveCatchUp ? { liveCatchUp: description.features.liveCatchUp } : {}),
+      ...(hasLiveTv(adapter) && hasLiveReminders(adapter) && description.features.liveReminders
+        ? { liveReminders: description.features.liveReminders } : {}),
       // Recording is an operation on top of Live TV: the adapter must offer both.
       ...(hasLiveTv(adapter) && hasLiveRecordings(adapter) && description.features.liveRecording
         ? { liveRecording: description.features.liveRecording } : {}),

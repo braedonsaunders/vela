@@ -43,6 +43,12 @@ export async function playMedia(context: HostContext) {
     const kind = playErrorKind(error);
     if (kind === 'cancelled') return;
     if (kind === 'blocked') {
+      if (context.surface.ambient && !context.surface.video.muted && context.playback.wantsPlay) {
+        // A preview denied audible autoplay still gets its picture.
+        context.surface.video.muted = true;
+        await playMedia(context);
+        return;
+      }
       context.playback.wantsPlay = false;
       context.playback.localIntent = 'paused';
       pauseMedia(context);

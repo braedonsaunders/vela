@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { isDeepStrictEqual } from 'node:util';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import { mutePageMedia, runningBrowserPage } from '../muted-browser';
@@ -511,6 +510,8 @@ test('Plex letters fit a desktop window, spread on a short one and keep Jump for
     expect(await scrollBar()).toBe(bar);
 
     buckets = directory.slice(0, 2);
+    // Below 900 wide the row folds Jump into Sort.
+    await page.setViewportSize({ width: 1440, height: 500 });
     await page.goto(origin + library);
     // The loading toolbar can draw its own Jump until the library settles.
     await firstRow(page).waitFor();
@@ -560,8 +561,7 @@ test('Plex letters stay off phones and sit in the gutter on a touch tablet', asy
     expect(Math.min(...bounds.heights)).toBeGreaterThanOrEqual(bounds.coarse ? 32 : 18);
     const shown = await shownKeys(page);
     expect([shown[0], shown.at(-1)]).toEqual(['#', 'Z']);
-    if (shown.length < keys.length) await jump.waitFor();
-    else expect(await jump.count()).toBe(0);
+    expect(await jump.count()).toBe(0);
     await letter(page, 'M').tap();
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open M 01/);
 
@@ -665,7 +665,7 @@ test('Plex phones scrub the library by letter with a handle that shows while scr
     await expect.poll(() => handleState(page)).toBe('hidden');
     await scrollBy(page, -100);
     await expect.poll(() => handleState(page)).toBe('shown');
-    expect(await page.getByTestId('library-jump').count()).toBe(1);
+    expect(await page.getByTestId('library-jump').count()).toBe(0);
     expect(await page.getByRole('navigation', { name: 'Jump to letter' }).count()).toBe(0);
     // So does a wide one.
     await page.setViewportSize({ width: 956, height: 440 });
@@ -675,6 +675,8 @@ test('Plex phones scrub the library by letter with a handle that shows while scr
     expect(await page.getByRole('navigation', { name: 'Jump to letter' }).count()).toBe(0);
     await page.setViewportSize({ width: 390, height: 844 });
     await expect.poll(() => handleState(page)).toBe('hidden');
+    // Turned back, and laid out: a grip taken on the old track is given up on purpose.
+    await expect.poll(async () => (await handle(page).boundingBox())?.height ?? 0).toBeGreaterThan(500);
 
     // A rotation mid-drag gives the drag up: no jump, and the handle hides again.
     const held = await takeGrip(page, async (x, y) => {
@@ -691,6 +693,8 @@ test('Plex phones scrub the library by letter with a handle that shows while scr
     expect(new URL(page.url()).searchParams.get('start')).toBeNull();
     await page.setViewportSize({ width: 390, height: 844 });
     await expect.poll(() => handleState(page)).toBe('hidden');
+    // Turned back, and laid out: a grip taken on the old track is given up on purpose.
+    await expect.poll(async () => (await handle(page).boundingBox())?.height ?? 0).toBeGreaterThan(500);
 
     // A drag shows the letter under the finger and reads nothing; release jumps once, to that letter.
     // A finger, as on a phone: pressed on the grip, then slid down the track in steps.
@@ -841,146 +845,46 @@ const firstTitleKey = async (page: Page) => {
   return name ? jumpKey(name) : undefined;
 };
 
-test('the compact Movies header fits all labels and controls before and after scrolling', async ({ app, browser }) => {
+test('the compact Movies toolbar keeps one row while scrolling and filtering', async ({ app, browser }) => {
   await app.open('/vela/');
   const origin = new URL(await browser.url()).origin;
-  const { context, page } = await etherPage(origin, { width: 430, height: 844 });
-  const authFailures: string[] = [];
-  page.on('response', response => {
-    const { origin: responseOrigin, pathname } = new URL(response.url());
-    if (responseOrigin === origin && [401, 403].includes(response.status())) {
-      authFailures.push(`${response.status()} ${pathname}`);
-    }
-  });
+  const { context, page } = await etherPage(origin, { width: 390, height: 844 });
   try {
-    await page.route('**/vela/v0/libraries/movies/items?**', async route => {
-      const response = await route.fetch();
-      await route.fulfill({ response, json: { ...await response.json(), total: 25_852 } });
-    });
     const toolbar = page.getByTestId('library-toolbar');
-    const labels = ['For You', 'Library', 'Collections'];
-    for (const width of [320, 375, 430]) {
-      // Load each phone viewport at its final width. This exercises the initial
-      // compact layout and its scrolled state with the same signed-in viewer.
+    const filters = toolbar.getByTestId('library-filters');
+    const sort = toolbar.getByTestId('library-sort');
+    for (const width of [320, 375, 430, 820]) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto(origin + etherMovies);
       await firstRow(page).waitFor();
       await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
-      await scrollBy(page, -100_000);
+      const views = toolbar.getByTestId(width < 640 ? 'library-view-menu' : 'library-scrolling-tabs');
+      const search = toolbar.getByTestId(width < 376 ? 'library-search-open' : 'library-search-field');
+      // While the page fades in, an invisible second copy exists for a moment.
+      await expect.poll(() => views.count()).toBe(1);
+      await views.waitFor();
+      const height = (await toolbar.boundingBox())!.height;
       for (const scrolled of [false, true]) {
-        if (scrolled) {
-          await scrollBy(page, 250);
-          await expect.poll(() => scrollTop(page)).toBeGreaterThan(0);
-        }
-        // Observe one layout per sample while the font and width measurements settle.
+        if (scrolled) await scrollBy(page, 250);
         await expect.poll(async () => {
-          const layout = await page.evaluate(viewportWidth => {
-            const node = document.querySelector('[data-testid="library-toolbar"]');
-            if (!node) return null;
-            const segments = node.querySelector('[data-testid="library-segmented-tabs"]');
-            const scrolling = node.querySelector('[data-testid="library-scrolling-tabs"]');
-            const row = segments ?? scrolling;
-            const search = node.querySelector<HTMLInputElement>('input[aria-label="Search this library"]');
-            const filters = node.querySelector('[data-testid="library-filters"]');
-            const sort = node.querySelector('[data-testid="library-sort"]');
-            if (!row || !search || !filters || !sort) return null;
-
-            const tabs = [...row.querySelectorAll('[role="tab"]')];
-            const bounds = tabs.map(tab => tab.getBoundingClientRect());
-            const rowBox = row.getBoundingClientRect();
-            const searchBox = search.getBoundingClientRect();
-            const filterBox = filters.getBoundingClientRect();
-            const sortBox = sort.getBoundingClientRect();
-            const shared = {
-              labels: tabs.map(tab => tab.getAttribute('aria-label')),
-              tabsAboveSearch: rowBox.bottom <= searchBox.top,
-              controlsFit: searchBox.width > 0 && filterBox.width > 0 && sortBox.width > 0 &&
-                searchBox.right <= filterBox.left && filterBox.right <= sortBox.left && sortBox.right <= viewportWidth,
-              placeholder: search.placeholder,
-            };
-            const textRanges = tabs.map(tab => {
-              const label = tab.getAttribute('aria-label');
-              const walker = document.createTreeWalker(tab, NodeFilter.SHOW_TEXT);
-              while (walker.nextNode()) {
-                const text = walker.currentNode;
-                const parent = text.parentElement;
-                if (text.textContent?.trim() !== label || !parent || getComputedStyle(parent).visibility !== 'visible') continue;
-                const range = document.createRange();
-                range.selectNodeContents(text);
-                return { range, container: parent.getBoundingClientRect() };
-              }
-            });
-            if (segments) {
-              const widths = bounds.map(box => box.width);
-              const font = getComputedStyle(search, '::placeholder');
-              const style = getComputedStyle(search);
-              const canvas = document.createElement('canvas').getContext('2d')!;
-              canvas.font = `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
-              return {
-                ...shared,
-                mode: 'segmented',
-                tabsInsideViewport: bounds.every(box => box.width > 0 && box.left >= 0 && box.right <= viewportWidth),
-                labelsUnclipped: textRanges.every(text => {
-                  if (!text) return false;
-                  const content = text.range.getBoundingClientRect();
-                  return content.left >= text.container.left - 1 && content.right <= text.container.right + 1;
-                }),
-                equalTabWidths: Math.max(...widths) - Math.min(...widths) <= 1,
-                placeholderFits: canvas.measureText(search.placeholder).width <=
-                  search.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-              };
-            }
-
-            const selected = bounds.filter((_, index) => tabs[index]?.getAttribute('aria-selected') === 'true');
-            return {
-              ...shared,
-              mode: 'scrolling',
-              singleLine: bounds.every(box => box.height > 0 && box.top === bounds[0]?.top) &&
-                textRanges.every(text => text?.range.getClientRects().length === 1),
-              selectedTabFullyVisible: selected.length === 1 && selected.every(box => box.width > 0 &&
-                box.left >= Math.max(rowBox.left, 0) && box.right <= Math.min(rowBox.right, viewportWidth)),
-            };
-          }, width);
-          const shared = {
-            labels,
-            tabsAboveSearch: true,
-            controlsFit: true,
-            placeholder: 'Search 25,852 titles',
-          };
-          const expectedLayout = width === 320 && layout?.mode === 'scrolling'
-            ? { ...shared, mode: 'scrolling', singleLine: true, selectedTabFullyVisible: true }
-            : { ...shared, mode: 'segmented', tabsInsideViewport: true, labelsUnclipped: true, equalTabWidths: true, placeholderFits: true };
-          const observed = { path: new URL(page.url()).pathname, layout };
-          return isDeepStrictEqual(observed, { path: '/vela/library/movies', layout: expectedLayout }) ? null : observed;
-        }).toBeNull();
-        expect(await toolbar.getByRole('button', { name: /^(Previous|Next) tabs$/ }).count()).toBe(0);
-        expect(await toolbar.getByTestId('library-jump').count()).toBe(0);
-        expect(await toolbar.getByText('25,852 titles', { exact: true }).count()).toBe(0);
+          const boxes = await Promise.all([views, search, filters, sort].map(button => button.boundingBox()));
+          return boxes.every((box, index) => box && box.x >= 0 && box.x + box.width <= width
+            && Math.abs(box.y + box.height / 2 - (boxes[0]!.y + boxes[0]!.height / 2)) <= 1
+            && (index === 0 || box.x >= boxes[index - 1]!.x + boxes[index - 1]!.width));
+        }).toBe(true);
       }
+      expect((await toolbar.boundingBox())!.height).toBe(height);
     }
-  } catch (error) {
-    if (error instanceof Error) {
-      const diagnostic = await page.evaluate(() => {
-        const toolbar = document.querySelector('[data-testid="library-toolbar"]');
-        const segmented = document.querySelector('[data-testid="library-segmented-tabs"]');
-        const scrolling = document.querySelector('[data-testid="library-scrolling-tabs"]');
-        return {
-          width: window.innerWidth,
-          toolbarWidth: toolbar?.getBoundingClientRect().width ?? null,
-          segmented: !!segmented,
-          scrolling: !!scrolling,
-          tabs: [...(segmented ?? scrolling)?.querySelectorAll('[role="tab"]') ?? []]
-            .map(tab => tab.getAttribute('aria-label')),
-          search: !!toolbar?.querySelector('input[aria-label="Search this library"]'),
-          filters: !!toolbar?.querySelector('[data-testid="library-filters"]'),
-          sort: !!toolbar?.querySelector('[data-testid="library-sort"]'),
-        };
-      }).catch(() => undefined);
-      error.message += `\nCompact test page: ${new URL(page.url()).pathname}. Auth responses: ${authFailures.join(', ') || 'none'}. Layout: ${JSON.stringify(diagnostic)}.`;
-    }
-    throw error;
+    await filters.click();
+    await page.getByRole('radio', { name: 'Unwatched', exact: true }).click();
+    const clear = page.getByRole('button', { name: 'Clear all', exact: true });
+    await clear.waitFor();
+    const height = (await toolbar.boundingBox())!.height;
+    expect(await toolbar.getByRole('button', { name: 'Clear all', exact: true }).count()).toBe(0);
+    await page.getByRole('button', { name: 'Remove Unwatched', exact: true }).click();
+    await clear.waitFor({ state: 'hidden' });
+    expect((await toolbar.boundingBox())!.height).toBe(height);
   } finally {
-    await page.unrouteAll({ behavior: 'wait' });
     await context.close();
   }
 });

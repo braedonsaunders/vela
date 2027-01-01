@@ -3,13 +3,16 @@
 // logged, never silently swallowed.
 import { personParams } from './action-href';
 import { backToOrigin, router } from './router';
-import { isLiveDestination } from './navigation';
+import { CALENDAR_DESTINATION, isLiveDestination } from './navigation';
 import { useCallback, useMemo } from 'react';
 import { msg, opensMediaPage, type Vela as Store } from '@vela/core';
 import { focusElement, page, type SkinHost } from '@vela/skin';
 import { liveAction, requestGuideTop, type LiveController } from '@vela/skin/src/widgets/guide';
 import type { Action } from '@vela/protocol/skin';
 import { COLLECTION_KINDS, openCollection, openHit, openLibrary, playExtra } from './browse/open';
+import { canScrollSelectedPage, requestNavigationTop } from '@vela/skin/src/navigation-top';
+import { reselectsPage } from '@vela/skin/src/navigation-top-policy';
+import { screenOf } from './plugin-screens';
 import { switchSection } from './section-route';
 import { libraryOpenParams } from './browse/library-query';
 import type { ViewState } from './view-state';
@@ -107,6 +110,24 @@ export function useDispatcher({ confirmAction, store, view, live, openPicker, op
 
   const dispatch = useCallback((place: Place, action: Action, arg: string) => {
     if (liveAction(live, action, arg, () => router.push('/live'))) return;
+    if (canScrollSelectedPage() && ['home', 'live', 'library', 'search'].includes(action)) {
+      let destination: { route: string; entry?: string } = { route: action };
+      if (action === 'library') {
+        const screen = screenOf(arg);
+        if (isLiveDestination(store.getState().libraries.value, arg)) destination = { route: 'live' };
+        else if (screen) destination = { route: 'screen', entry: screen };
+        else if (arg === CALENDAR_DESTINATION) destination = { route: 'calendar' };
+        else destination = { route: 'library', entry: arg };
+      }
+      if (reselectsPage(place, destination)) {
+        actions.resetFlags();
+        if (destination.route === 'live') requestGuideTop();
+        else requestNavigationTop();
+        // Search also puts the cursor back in its field.
+        if (destination.route === 'search') focusElement('vela-search', true);
+        return;
+      }
+    }
     switch (action) {
       case 'multiview':
         return multiview?.(arg || undefined);

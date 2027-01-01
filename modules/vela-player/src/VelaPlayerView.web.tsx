@@ -161,7 +161,7 @@ function WebSurface({ mount, ...props }: VelaPlayerViewProps & { mount: Mount })
  * mounts a new engine. */
 export function VelaPlayerView({ ref: _ref, ...props }: VelaPlayerViewProps) {
   if (props.preview) return <WebSurface key="preview" mount={mountPreview} {...props} />;
-  return <WebSurface key={props.ambient ? 'ambient' : props.tile !== undefined ? `tile-${props.tile}` : 'playback'} mount={mountPlayback} {...props} />;
+  return <WebSurface key={props.promotePreview ? 'guide-watch' : props.ambient ? 'ambient' : props.tile !== undefined ? `tile-${props.tile}` : 'playback'} mount={mountPlayback} {...props} />;
 }
 
 export type { VelaPlayerViewProps, MediaAccess };

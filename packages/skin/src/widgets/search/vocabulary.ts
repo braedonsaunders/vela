@@ -61,7 +61,6 @@ export function searchResultPresses(s: SearchView): string[] {
     ...s.sections.flatMap(section => section.results.map(result => `openSearchResult:${result.ref}`)),
     ...s.sections.filter(section => section.status === 'failed' || section.status === 'timed-out')
       .map(section => `searchServerPage:${section.id}`),
-    'searchScope:current',
   ];
   const card = (x: { id: string; kind: string; receipt: string }) => `select:${x.id}|${x.kind}|${x.receipt}`;
   return [
@@ -169,10 +168,10 @@ export function searchCollection(over: string, c: Ctx, e: Env, limit: number): C
   const hits = (list: Hit[]) => list.slice(0, limit).map((h, index) => ({ ...c, hit: h, index }));
   const programme = (p: LiveProgrammeHit): Hit => ({ kind: 'programme', programme: p });
   switch (over) {
-    case 'search.libraries': return (s.controls?.searchLibraries ? [{ id: '', label: 'All libraries' }, ...(e.libraries ?? []).map(l => ({ id: l.id, label: l.name }))] : []).map((opt, index) => ({ ...c, index, opt: { ...opt, of: 'kind' as const } }));
-    case 'search.kinds': return [{ id: '', label: 'All' }, ...(s.controls?.searchKinds ?? []).map(searchOption)].map((opt, index) => ({ ...c, index, opt: { ...opt, of: 'kind' as const } }));
+    case 'search.libraries': return (s.controls?.searchLibraries ? [{ id: '', label: msg('search.allLibraries') }, ...(e.libraries ?? []).map(l => ({ id: l.id, label: l.name }))] : []).map((opt, index) => ({ ...c, index, opt: { ...opt, of: 'kind' as const } }));
+    case 'search.kinds': return [{ id: '', label: msg('library.filter.all') }, ...(s.controls?.searchKinds ?? []).map(searchOption)].map((opt, index) => ({ ...c, index, opt: { ...opt, of: 'kind' as const } }));
     case 'search.sorts': return (s.controls?.searchSorts ?? []).map(searchOption).map((opt, index) => ({ ...c, index, opt: { ...opt, of: 'sort' as const } }));
-    case 'search.directions': return (s.controls?.searchSorts?.find(x => x.id === s.controls?.sort)?.directions ?? []).map((id, index) => ({ ...c, index, opt: { of: 'sort' as const, id, label: id === 'asc' ? 'Ascending' : 'Descending' } }));
+    case 'search.directions': return (s.controls?.searchSorts?.find(x => x.id === s.controls?.sort)?.directions ?? []).map((id, index) => ({ ...c, index, opt: { of: 'sort' as const, id, label: msg(id === 'asc' ? 'library.ascending' : 'library.descending') } }));
     case 'search.leadSources':
     case 'search.afterSources':
       return (s.sources ?? []).filter(source => over === 'search.leadSources'

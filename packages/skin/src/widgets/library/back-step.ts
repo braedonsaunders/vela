@@ -117,3 +117,14 @@ export function libraryBackStep<T, C = unknown>(
     },
   };
 }
+
+/** Choosing a tab draws its view anew, strip included: the tab that takes the pressed one's place takes
+ * the remote too. A choice counts until the viewer moves off the tab, or the view took too long. */
+export function libraryTabChoice(now: () => number = Date.now, lasts = 6000) {
+  let chosen: { id: string; at: number } | undefined;
+  return {
+    choose(id: string) { chosen = { id, at: now() }; },
+    left(id: string) { if (chosen?.id === id) chosen = undefined; },
+    takes(id: string) { return chosen?.id === id && now() - chosen.at < lasts; },
+  };
+}

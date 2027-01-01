@@ -9,7 +9,7 @@ import { selectEnv } from './host-source';
 import { brandDocument } from './branding';
 import type { Branding } from '@vela/protocol/types';
 import { withRowLinks } from './resolve/row-links';
-import { isRowCardFrame, rowCardAspect, withPictureTitle } from './resolve/row-presentation';
+import { isRowCardFrame, rowCardAspect, withFramePicture, withPictureTitle } from './resolve/row-presentation';
 import { withLibraryPresentation } from './resolve/library-presentation';
 import { withHeroArtwork } from './resolve/hero-artwork';
 import { withTrailerCards } from './resolve/trailer-card';
@@ -648,7 +648,7 @@ function convertUncached(node: Node, depth: number, r: Context, rowItem: boolean
 
   switch (node.type) {
     case 'box': {
-      const children = r.screen ? screenChildren(node.children ?? [], depth, r) : (cardFrame ? withPictureTitle(node.children ?? []) : node.children ?? []).map(child => convert(child, depth + 1, r, rowItem));
+      const children = r.screen ? screenChildren(node.children ?? [], depth, r) : (cardFrame ? withPictureTitle(withFramePicture(node.children ?? [])) : node.children ?? []).map(child => convert(child, depth + 1, r, rowItem));
       if (children.some(child => child.order !== 0)) children.sort((a, b) => a.order - b.order);
       const imageBindings = childImageBindings(children);
       return { ...common, kind: 'box', children, ...(imageBindings.size ? { imageBindings: [...imageBindings] } : {}), controlStates: node.controlStates !== false,

@@ -11,7 +11,7 @@ import {
 import { cancelled, delay } from './session';
 import { codecKnown, type LiveSnapshot, type Rendition } from './model';
 import { livePlaylistReloadDelayMs } from './core/source/reload';
-import { finiteTailTarget, gapJump, liveSeekLanding, playableBufferAhead, startupPosition, timeRanges } from './gap-jump';
+import { TINY_GAP_SECONDS, finiteTailTarget, gapJump, liveSeekLanding, playableBufferAhead, startupPosition, timeRanges } from './gap-jump';
 import { fragmentCaptions, fragmentStart, initFacts, mp4DolbyVision, type InitFacts, type TimedCaptionPairs } from './init-codecs';
 import { originalLostResponse } from './original-lost';
 import type { MediaFetch } from './media-auth';
@@ -801,12 +801,7 @@ export class SegmentPipeline {
         listAskedAt = performance.now();
         const fresh = await this.playlist(rendition, signal);
         playlistAdvanced = playlistChanged(list, fresh);
-        const overlap = fresh.segments.find((s) => list.segments.some((old) => old.sequence === s.sequence));
-        if (!overlap) throw new PlaybackFault('Live playlist lost timeline overlap', 'source');
-        const offset = list.segments.find((s) => s.sequence === overlap.sequence)!.start - overlap.start;
-        fresh.segments.forEach((s) => {
-          s.start += offset;
-        });
+        if (!alignLivePlaylist(list, fresh)) throw new PlaybackFault('Live playlist lost timeline overlap', 'source');
         list = fresh;
         if (live) this.published(list);
         continue;
@@ -923,6 +918,11 @@ export class SegmentPipeline {
         const start = fragmentStart(bytes, this.timescales);
         if (start === null) throw new PlaybackFault('Discontinuous segment has no readable start', 'source');
         this.buffer.timestampOffset = this.buffer.buffered.end(this.buffer.buffered.length - 1) - start;
+      } else if (first && live && this.liveWindowStart !== null) {
+        // The server's window counts on from the session's first encoder, while a later one starts
+        // its own clock at zero. Its media would land behind the playhead and never be reached.
+        const start = fragmentStart(bytes, this.timescales);
+        if (start !== null && next.start - start > TINY_GAP_SECONDS) this.buffer.timestampOffset = next.start - start;
       } else if ((newInit && shifted) || (vod && !first && (newInit || this.abr.usesEncoder(rendition)))) {
         // The playlist is on the title clock, while a transcoder may start its fragments at zero.
         const start = fragmentStart(bytes, this.timescales);

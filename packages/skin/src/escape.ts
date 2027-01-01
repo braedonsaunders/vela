@@ -12,7 +12,7 @@ import { msg } from '@vela/core';
 import { useHost } from './host';
 import { selectEnv } from './host-source';
 import { holdBack } from './menu-key';
-import { pageFocusTarget, restoreRouteFocus, returnFocusTarget, type PageFocusPosition } from './route-focus-policy';
+import { pageFocusTarget, restoreRouteFocus, returnFocusOpener, returnFocusTarget, type PageFocusPosition } from './route-focus-policy';
 import { viewerDirectionVersion, viewerInterruptedReturnSince } from './route-focus';
 import { noteRestoredScroll, viewerScrolledSince } from './opening-scroll';
 import { navMenuFrame } from './nav-fit';
@@ -64,6 +64,9 @@ export function focusElement(id: string, reveal = false, page?: PageFocus): bool
   if (reveal && registered?.view === target) registered.reveal?.(target, true);
   return true;
 }
+
+/** What is drawn under this name, for a host that links controls by their native views. */
+export const namedTarget = (id: string): Focusable | undefined => targets.get(id)?.view;
 
 /** Check after the press commits: an opened navigation scope owns its initial focus. */
 export function focusAfterPress(id: string): void {
@@ -282,7 +285,7 @@ export function useReturnFocus(focused: boolean): void {
   }, [focused]);
   useEffect(() => {
     if (!focused) return;
-    const pressed = opener.current;
+    const pressed = returnFocusOpener(opener.current, lastPressed);
     opener.current = null;
     if (!pressed) return;
     // Asked on the next frame, and again while the route that closed is still leaving: on Android TV
@@ -349,6 +352,7 @@ interface ScopeProps {
   /** The scope's own view on TV (a focus guide): it takes focus when the scope opens. */
   guide?: { current: Focusable | null };
   guidedTVModal?: boolean;
+  floatingShell?: boolean;
   navMenu?: { width: number; headerBottom: number };
   webNavMenuId?: string;
   children: ReactNode;
@@ -386,14 +390,14 @@ function WebNavMenuFocus({ id, returnFocus, modal, children }: {
 }
 
 /** Wraps a node that names `escape` flags: registers its scope and counts it for its descendants. */
-export function EscapeScope({ flags, returnFocus, guide, guidedTVModal, navMenu, webNavMenuId, children }: ScopeProps) {
+export function EscapeScope({ flags, returnFocus, guide, guidedTVModal, floatingShell, navMenu, webNavMenuId, children }: ScopeProps) {
   const host = useHost();
   const active = useContext(ScreenActive);
   const level = useContext(Level) + 1;
   const latest = useRef({ host, flags, returnFocus, active });
   latest.current = { host, flags, returnFocus, active };
   const open = active && selectEnv(host.env, 'flags', `scope:${flags.join(',')}`, open => scopeOpen(flags, open));
-  const modal = !!navMenu || guidedTVModal;
+  const modal = !!navMenu || guidedTVModal || floatingShell;
   const anchored = !!navMenu;
   const [anchor, setAnchor] = useState<{ right: number; bottom: number }>();
   useLayoutEffect(() => {
@@ -467,6 +471,7 @@ export function EscapeScope({ flags, returnFocus, guide, guidedTVModal, navMenu,
   const content = modal && open
     ? createElement(Modal, {
         visible: true, transparent: true, statusBarTranslucent: true, navigationBarTranslucent: true,
+        supportedOrientations: floatingShell ? ['portrait', 'landscape'] : undefined,
         onShow: show, onRequestClose: dismiss,
       }, createElement(View, { style: StyleSheet.absoluteFill, accessibilityViewIsModal: true },
         createElement(Pressable, {

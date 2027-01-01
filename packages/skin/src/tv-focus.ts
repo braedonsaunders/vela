@@ -51,6 +51,8 @@ export interface TvHostFacts {
   pressFocus?: boolean;
   /** A remote Menu event is also delivered to BackHandler. */
   menuPressReachesBackHandler?: boolean;
+  /** Back delivers a physical key-down and key-up that the app can own. */
+  backPressPhases?: boolean;
   /** Ten-foot presentation on a host whose focus is supplied by the web UI. */
   tvFormFactor?: boolean;
   /** Whether Vela renders its own built-in D-pad TV keyboard alongside text fields. */
@@ -72,7 +74,13 @@ export interface TvHostFacts {
   /** Apply skin-provided outline opacity during native focus dispatch, ahead of React paint. */
   nativeFocusOutline?: NativeFocusOutlineHost;
   /** Atomically focus a route's preferred target if its window has lost focus. */
-  recoverRouteFocus?(scope: number, preferred: number | null): void;
+  recoverRouteFocus?(scope: number, preferred: number | null, settled: boolean): void;
+  /** Give focus back to the route on show if nothing has it, as the next press would; or, after
+   * `borrowFocus`, to the control that had it. */
+  reviveFocus?(): void;
+  /** Controls whose id begins so are about to take focus from the page. For a host whose focus engine does not
+   * find the way back by itself. */
+  borrowFocus?(ids: string): void;
   /** Detach distant scroll children while keeping the requested focus neighbours available. */
   focusAwareClipping?: FocusAwareClipping;
   /** Scroll commands in this host must run on the UI thread after native layout. */
@@ -121,6 +129,16 @@ export function nativeFocusOutline() {
 
 export function routeFocusRecovery() {
   return isTvFocus() ? facts.recoverRouteFocus : undefined;
+}
+
+/** A control that had focus went away: the page under it has the remote again at once. */
+export function reviveFocus(): void {
+  if (isTvFocus()) facts.reviveFocus?.();
+}
+
+/** A notice over the page takes the remote for a moment; reviveFocus() gives it back. */
+export function borrowFocus(ids: string): void {
+  if (isTvFocus()) facts.borrowFocus?.(ids);
 }
 
 export function focusAwareClipping() {
@@ -280,6 +298,10 @@ export function setPlayerFocusHost(host: PlayerFocusHost): void {
 
 export function playerFocusHost(): PlayerFocusHost {
   return playerHost;
+}
+
+export function hasBackPressPhases(): boolean {
+  return facts.backPressPhases === true;
 }
 
 export function menuPressReachesBackHandler(): boolean {

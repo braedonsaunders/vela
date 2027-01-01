@@ -1,5 +1,17 @@
 import { expect, test } from 'bun:test';
-import { toolbarFit, bottomBarPadding, bottomBarReach, compactChromeRow, compactPlayWidth, fitChromeRow, focusOutline, insetMargin, phoneControlLayout, phoneRowFit, PLAYER_BUTTON_WIDTH, watchSideInsets } from '../src/widgets/player/phone-layout';
+import { toolbarFit, bottomBarPadding, bottomBarReach, compactChromeRow, compactPlayWidth, fitChromeRow, fitTransportControls, focusOutline, insetMargin, phoneControlLayout, phoneRowFit, PLAYER_BUTTON_WIDTH, watchSideInsets } from '../src/widgets/player/phone-layout';
+
+test('touch rows move volume then audio into More and keep native PiP with the essential controls', () => {
+  const required = [44, 44, 44, 44, 44]; // play, seek steps, subtitles and More
+  const optional = { volume: [44], audio: [44], pip: [44] };
+  expect([...fitTransportControls(340, required, optional, 116, 8, true).inMore]).toEqual(['volume']);
+  for (const width of [320, 360]) {
+    const result = fitTransportControls(width - 24, required, optional, 116, 8, true);
+    expect([...result.inMore]).toEqual(width === 320 ? ['volume', 'audio'] : ['volume']);
+    expect(result.wrap).toBe(false);
+    expect(result.showSlider).toBe(false);
+  }
+});
 
 test('the full touch targets fit on one row from 320 through 669 points', () => {
   for (const width of [320, 360, 375, 390, 430, 466, 669]) {
@@ -255,4 +267,34 @@ test('a phone keeps both seek buttons beside Next by moving Volume into More fir
   expect(compactChromeRow(250, false, 44, true)).toMatchObject({
     showSteps: false, volumeInMore: true, wrap: false,
   });
+});
+
+const liveControls = {
+  ticker: [44], picture: [44], multiview: [44], pip: [44], quality: [44],
+  channels: [44, 44], audio: [44], volume: [44], liveMark: [140], startOver: [144],
+};
+const requiredTransport = [44, 44, 44, 44, 44]; // Play, seek pair, subtitles and More.
+
+test('overflow restores controls in order as measured width grows, keeping the channel pair together', () => {
+  let previous = new Set(Object.keys(liveControls));
+  for (let width = 320; width <= 1000; width++) {
+    const fit = fitTransportControls(width - 32, requiredTransport, liveControls, 116, 8);
+    expect(fit.wrap).toBe(false);
+    expect([...fit.inMore].every(control => previous.has(control)), `width ${width}`).toBe(true);
+    previous = fit.inMore;
+  }
+  expect([...fitTransportControls(440, requiredTransport, liveControls, 116, 8).inMore])
+    .toEqual(['liveMark', 'startOver', 'ticker', 'picture', 'multiview', 'pip', 'quality']);
+  expect([...fitTransportControls(392, requiredTransport, liveControls, 116, 8).inMore]).toContain('channels');
+});
+
+test('both Fold inner-screen widths keep the 13 live controls from the reference pictures', () => {
+  const reference = { ...liveControls, ticker: undefined };
+  for (const pixels of [1856, 2160]) {
+    // The screenshots' 44 dp targets are about 121 physical pixels, with 16 dp side gutters.
+    const available = pixels / 2.75 - 32;
+    const fit = fitTransportControls(available, requiredTransport, reference, 116, 8);
+    expect([...fit.inMore].filter(control => control !== 'liveMark' && control !== 'startOver')).toEqual([]);
+    expect(fit.wrap).toBe(false);
+  }
 });

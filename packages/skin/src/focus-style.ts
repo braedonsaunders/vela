@@ -1,5 +1,5 @@
 import type { Layer, RNode } from './resolve';
-import type { ViewStyle } from 'react-native';
+import type { PressableProps, ViewStyle } from 'react-native';
 import { GROUP_FOCUS, GROUP_HOVER } from './group-look';
 
 function groupLook(layer: Layer): number {
@@ -87,6 +87,12 @@ export function insetFocusBorders(style: Corners): [ViewStyle, ViewStyle] {
     { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, ...insetRadii(style, 0), borderWidth: 3, borderColor: '#ffffff' },
     { position: 'absolute', top: 3, bottom: 3, left: 3, right: 3, ...insetRadii(style, 3), borderWidth: 2, borderColor: '#101216' },
   ];
+}
+
+/** Whether a press target brings its own focus look, or never takes focus: it follows focus itself,
+ * or draws from the pressable's state. */
+export function drawsOwnFocus({ onFocus, style, children, focusable, accessible }: PressableProps): boolean {
+  return !!onFocus || typeof style === 'function' || typeof children === 'function' || focusable === false || accessible === false;
 }
 
 /** How far outside a marked reading stop its ring sits: room for the glyphs' side bearings. */

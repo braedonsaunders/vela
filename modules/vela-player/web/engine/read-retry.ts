@@ -72,3 +72,34 @@ export function transientReadFailure(message: string, kind?: string): boolean {
   if (status) return transientMediaHttpStatus(Number(status[1]));
   return kind === 'network' || /MEDIA_ERR_NETWORK|PIPELINE_ERROR_READ|data[ -]source error|stalled|failed to fetch|network|timed? ?out|connection reset/i.test(message);
 }
+
+// A file read that broke off is asked for again at once, then after short pauses.
+const OUTAGE_DELAYS_MS = [0, 250, 500, 1000];
+/** How long playback may stand without buffer before the read is given up. */
+const STARVED_LIMIT_MS = 6000;
+
+/** One interruption of a file read. It lasts while playback still has something to show: only a
+ * picture that has stood for a while, or an outage longer than any other media read may take, ends it.
+ * Same rule as `mediaCutWait` in iOS ScopedMediaHTTP.swift; Media3 behaves this way by itself. */
+export class ReadOutage {
+  private since: number | undefined;
+  private starvedSince: number | undefined;
+  private attempt = 0;
+  /** A body broke off during this outage, so giving up means that the file was lost. */
+  cut = false;
+  constructor(private readonly starved: () => boolean) {}
+  get active() { return this.since !== undefined; }
+  progress() {
+    this.since = this.starvedSince = undefined;
+    this.attempt = 0;
+    this.cut = false;
+  }
+  /** The pause before the next request, or null when the read is given up. */
+  next(now: number): number | null {
+    this.since ??= now;
+    this.starvedSince = this.starved() ? this.starvedSince ?? now : undefined;
+    if (now - this.since >= READ_BUDGET_MS) return null;
+    if (this.starvedSince !== undefined && now - this.starvedSince >= STARVED_LIMIT_MS) return null;
+    return OUTAGE_DELAYS_MS[Math.min(this.attempt++, OUTAGE_DELAYS_MS.length - 1)];
+  }
+}

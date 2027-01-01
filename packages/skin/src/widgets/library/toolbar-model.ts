@@ -30,7 +30,7 @@ export function lockedFacet(page: LibraryPage | undefined): string | undefined {
   return tab?.kind === 'collections' ? tab.facet : undefined;
 }
 
-/** One filter in force, as a removable chip: what it reads and the `libraryFilter` arg removing it. */
+/** One filter in force: what it reads and the `libraryFilter` arg removing it. */
 export interface ActiveFilter { key: string; label: string; arg: string }
 
 export function facetLabel(facet: LibraryFacet, id: string, labels: Record<string, Record<string, string>>, fallback = id) {
@@ -75,42 +75,18 @@ export function hasFilterControls(model: LibraryModel | undefined, locked?: stri
     || model.kinds.length > 1 || model.canPlayed || model.canFavorite || model.canAvailability || model.genres.length > 0 || model.canYear;
 }
 
-/**
- * How the browse toolbar lays out at a width: `row` puts the tabs (or an opened collection's
- * title), search, Filters, Sort and the count on one row; `stacked` gives the tabs a row over
- * the controls; `phone` also draws Filters and Sort as icons and puts the count in search.
- * A TV always has the room for one row.
- */
-export type ToolbarLayout = 'row' | 'stacked' | 'phone';
-export function toolbarLayout(width: number, tv: boolean): ToolbarLayout {
-  if (tv || width >= 900) return 'row';
-  return width >= 600 ? 'stacked' : 'phone';
-}
-
-export function toolbarPresentation(width: number, tv: boolean) {
-  const layout = toolbarLayout(width, tv);
-  const compact = layout === 'phone';
+/** What one toolbar row shows at a width, in document units. The views stay visible longest beside
+ * a search field; labels go first, then the tabs fold into one button, then the field into its icon. */
+export function toolbarPresentation(width: number, unit: number, fontScale: number) {
+  const available = width / unit;
+  const scale = Math.max(1, fontScale);
+  const iconOnly = fontScale >= 1.5 || available < 300;
   return {
-    layout,
-    compact,
-    count: compact ? 'search' : 'label',
-    jump: compact ? 'sort' : 'toolbar',
-  } as const;
-}
-
-export function toolbarTabLabel(tab: { id: string; label: string; kind?: string }, compact: boolean) {
-  return compact && (tab.kind === 'recommended' || (!tab.kind && tab.id === 'recommended'))
-    ? msg('library.view.forYou')
-    : tab.label;
-}
-
-export const TAB_SEGMENT = { inset: 3, gap: 2, padding: 5, border: 1 };
-
-/** Equal segments need room for the widest natural label in each slot, in both weights. Until
- * every label has been measured, the scrolling row can already show the real tabs. */
-export function toolbarTabMode(compact: boolean, width: number, labels: readonly (number | undefined)[]): 'segmented' | 'scroll' {
-  if (!compact || !labels.length) return 'scroll';
-  const { inset, gap, padding, border } = TAB_SEGMENT;
-  const slot = (width - 2 * (inset + border) - gap * (labels.length - 1)) / labels.length;
-  return labels.every(label => label !== undefined && Math.ceil(label) + 2 * padding <= slot) ? 'segmented' : 'scroll';
+    iconOnly,
+    compact: iconOnly || available < 900 * scale,
+    menu: iconOnly || available < 640 * scale,
+    inlineSearch: !iconOnly && available >= 340 * scale,
+    /** A field that shares its row with the view button has no room for the title count. */
+    countInSearch: available >= 420 * scale,
+  };
 }

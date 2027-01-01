@@ -495,7 +495,7 @@ export interface LiveTv {
  * A session's `onActivity` hears the stream open and every chunk on it, heartbeats included. */
 export interface EventStream {
   streamSession(sessionId: string, cursor: string, onEvent: EventHandler, signal?: AbortSignal, onActivity?: () => void): Promise<void>;
-  streamViewerEvents(onEvent: EventHandler, signal?: AbortSignal, lineup?: boolean): Promise<void>;
+  streamViewerEvents(onEvent: EventHandler, signal?: AbortSignal, lineup?: boolean, reminders?: boolean): Promise<void>;
 }
 
 /** The server's chosen look and the skin documents it distributes. */
@@ -617,6 +617,17 @@ export interface Multiview {
 export function hasMultiview(adapter: ServerAdapter): adapter is ServerAdapter & Multiview {
   return 'createMultiview' in adapter && typeof adapter.createMultiview === 'function'
     && 'endMultiview' in adapter && typeof adapter.endMultiview === 'function';
+}
+
+export interface LiveReminders {
+  listReminders(window: V.ReminderWindow, signal?: AbortSignal): Promise<V.ReminderList>;
+  saveReminderPreferences(preferences: Partial<V.ReminderPreferences>): Promise<V.ReminderPreferenceResult>;
+  markReminder(programmeId: string, mode?: V.ReminderMode): Promise<V.ReminderMarked>;
+  removeReminder(programmeId: string): Promise<V.ReminderRemoved>;
+  answerReminder(id: string, answer: V.ReminderAnswer, revision: number): Promise<V.ReminderAnswerResult>;
+}
+export function hasLiveReminders(adapter: ServerAdapter): adapter is ServerAdapter & LiveReminders {
+  return 'listReminders' in adapter && typeof adapter.listReminders === 'function';
 }
 
 /** Live TV recording from the guide (features.liveRecording): this viewer's recordings and series rules. */

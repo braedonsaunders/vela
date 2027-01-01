@@ -4,6 +4,7 @@
 // only: no credential reaches this state.
 import type { Connection } from '../adapter/connection';
 import { hasDeviceGrantSignIn, hasPasswordSignIn, hasQuickConnectSignIn } from '../adapter/capabilities';
+import { exchangePlexAccount } from '../adapter/ether/plex';
 import { PlexLink, type PlexLinkState, type PlexProfileChoice } from '../adapter/plex/link';
 import { probeEther, probePlexMachine, probeSavedSilo, probeServer } from '../adapter/probe';
 import type * as V from '../wire';
@@ -16,6 +17,7 @@ import { endSession, signInFailure, signOutFailure, type QuickCode } from './aut
 import { message, type StateBox } from './state';
 import type { VelaState } from './index';
 import { etherAliasMerges } from './ether-aliases';
+import { isPlaybackActive } from './plex-relocate';
 
 export interface ServerOption {
   id: string;
@@ -56,6 +58,7 @@ export interface PlexChoiceOption {
 export interface PlexLinkView {
   code: string;
   linkUrl: string;
+  approvalUrl?: string;
   state: PlexLinkState;
   /** The account's servers, once linked. */
   choices: PlexChoiceOption[];
@@ -102,14 +105,41 @@ function compatibilityServer(record: ServerRecord): boolean {
   return record.kind === 'jellyfin' || record.kind === 'emby';
 }
 
+interface EtherProbe {
+  work: ReturnType<typeof probeEther>;
+  etherOrigin: string;
+}
+
 export class Servers {
-  private readonly etherProbes = new Map<string, Promise<string>>();
-  private etherOrigin(record: ServerRecord): Promise<string> {
-    if (record.kind === 'ether' || compatibilityServer(record) || !this.session.servers.standalone) return Promise.resolve('');
-    const key = record.origin;
-    let result = this.etherProbes.get(key);
-    if (!result) { result = probeEther(key).then(value => value?.origin ?? ''); this.etherProbes.set(key, result); }
-    return result;
+  private readonly etherProbes = new Map<string, EtherProbe>();
+
+  private canOfferPlexEther({ kind, origin }: Pick<ServerRecord, 'kind' | 'origin'>): boolean {
+    return kind === 'plex' && this.session.servers.standalone && !(pageSecure(this.platform) && origin.startsWith('http:'));
+  }
+
+  private etherProbe(origin: string) {
+    const known = this.etherProbes.get(origin);
+    if (known) return known;
+    const probe: EtherProbe = { etherOrigin: '', work: probeEther(origin).then(capabilities => {
+      if (capabilities) {
+        probe.etherOrigin = capabilities.origin;
+        this.box.update('servers', state => {
+          const offered = (row: ServerOption) => row.origin === origin && this.canOfferPlexEther(row);
+          if (!state.list.some(offered)) return state;
+          return { ...state, list: state.list.map(row => offered(row) ? { ...row, etherOrigin: probe.etherOrigin } : row) };
+        });
+      }
+      return capabilities;
+    }) };
+    this.etherProbes.set(origin, probe);
+    return probe;
+  }
+
+  private publishRows(rows: ServerOption[], selectedId: string): void {
+    // Read completed probes here, since one can settle while other rows are still being checked.
+    const list = rows.map(row => this.canOfferPlexEther(row)
+      ? { ...row, etherOrigin: this.etherProbe(row.origin).etherOrigin } : row);
+    this.patch({ list, selectedId });
   }
   private plexLink: PlexLink | undefined;
   private plexDiscoveryAttempt = 0;
@@ -122,7 +152,10 @@ export class Servers {
     private readonly platform: VelaPlatform,
     private readonly downloads?: Downloads,
   ) {
-    session.onReset(() => void this.refresh().catch(() => {}));
+    session.onReset(kind => {
+      if (kind === 'server') this.plexCancel();
+      void this.refresh().catch(() => {});
+    });
   }
 
   private refreshRun = 0;
@@ -214,46 +247,99 @@ export class Servers {
     return { record, serverId: capabilities?.id ?? knownId ?? '', signedIn, working: !!capabilities };
   }
 
-  /** Launch discovery is independent of session restoration and never sends compatibility tokens. */
+  private async exchangeSavedPlex(record: ServerRecord, probe: ReturnType<typeof probeEther>, secure: boolean, played: () => boolean) {
+    const connection = this.session.connection(record.id);
+    const { credentials } = connection;
+    if (!(credentials instanceof ServerCredentials)) return;
+    const saved = credentials.savedPlexSession();
+    if (!saved?.tokens.accessToken) return;
+    const epoch = this.session.epoch;
+    const endRevision = this.session.sessionEndRevision(record.id);
+    const current = () => {
+      const { auth } = this.box.get();
+      return !played() && this.session.epoch === epoch && !this.plexLink && !auth.plexSwitching && !auth.addingViewer
+        && !this.forgetIntents.has(record.id) && !this.forgetting.has(record.id)
+        && this.session.sessionEndRevision(record.id) === endRevision
+        && this.has(record.id) && this.session.connection(record.id) === connection
+        && JSON.stringify(connection.record) === JSON.stringify(record)
+        && JSON.stringify(credentials.savedPlexSession()) === JSON.stringify(saved);
+    };
+    const capabilities = await probe;
+    if (!capabilities?.plexAccountSignIn || !current()) return;
+    const machine = await probePlexMachine(record.origin, this.session.device, secure);
+    if (!machine || (record.machineIdentifier && record.machineIdentifier !== machine) || !current()) return;
+    // Only the Plex session's access token already goes to this origin. The separate plex.tv
+    // token stays local. The plain exchange resolves the token's own viewer, and rejects profile
+    // challenges whose Ether profile IDs cannot prove a match to the saved Plex viewer.
+    const device = this.session.device;
+    const tokens = await exchangePlexAccount(record.origin, saved.tokens.accessToken, device, this.session.key());
+    if (current()) return { capabilities, tokens, device, current };
+  }
+
+  /** Launch discovery is independent of session restoration. */
   async migrateCompatibility(): Promise<void> {
     const registry = this.session.servers;
     const records = registry.read().servers;
     const secure = pageSecure(this.platform);
-    const eligible = records.filter(record => compatibilityServer(record) && registry.canAddEther(record.origin)
+    const eligible = records.filter(record => (compatibilityServer(record) || record.kind === 'plex') && registry.canAddEther(record.origin)
       && !(secure && record.origin.startsWith('http:')));
     if (!eligible.length) return;
+    const plexOrigins = new Set(eligible.filter(record => record.kind === 'plex').map(record => record.origin));
     const probes = new Map<string, ReturnType<typeof probeEther>>();
     const detect = (origin: string) => {
       let probe = probes.get(origin);
-      if (!probe) { probe = probeEther(origin); probes.set(origin, probe); }
+      if (!probe) {
+        probe = plexOrigins.has(origin) ? this.etherProbe(origin).work : probeEther(origin);
+        probes.set(origin, probe);
+      }
       return probe;
     };
-    const detected = await Promise.all(eligible.map(async record => ({ record, capabilities: await detect(record.origin) })));
-    if (!detected.some(entry => entry.capabilities)) return;
-    let entries = await Promise.all(records.filter(record => record.kind === 'ether' && record.basePath === '/')
-      .map(async record => this.etherEntry(record, secure && record.origin.startsWith('http:') ? null : await detect(record.origin))));
-    for (const { record, capabilities } of detected) {
-      if (!capabilities || this.forgetIntents.has(record.id)) continue;
-      const current = registry.read();
-      const matches = entries.filter(entry => entry.serverId === capabilities.id
-        && current.etherIds?.[entry.record.id] === entry.serverId
-        && current.servers.some(saved => JSON.stringify(saved) === JSON.stringify(entry.record)));
-      if (!registry.standalone && current.servers.some(saved => saved.kind === 'ether') && !matches.length) continue;
-      const candidate = { record: { ...record, kind: 'ether' as const, basePath: '/' }, serverId: capabilities.id, signedIn: false, working: true };
-      const preferred = matches.find(entry => entry.record.id === current.selectedId) ?? matches[0];
-      const [merge] = preferred ? etherAliasMerges([candidate, ...matches], preferred.record.id) : [];
-      const saved = registry.upgradeEther(record, capabilities.name, capabilities.id, merge?.keep, merge?.address === candidate.record);
-      if (!saved) continue;
-      entries = entries.filter(entry => entry.record.id !== saved.id);
-      entries.push({ record: saved, serverId: capabilities.id, signedIn: matches.some(entry => entry.record.id === saved.id && entry.signedIn), working: true });
-      if (this.jellyfin?.serverId === record.id) this.jellyfinQuickCancel();
-      this.session.names.delete(record.id);
-      this.session.selected();
-      if (current.selectedId === saved.id && merge?.keep.origin !== saved.origin) this.session.resetSelectedServer();
-      new ServerCredentials(this.platform.secrets, this.session.device, () => this.session.key(), record.id).setLegacyTokens(null);
-      this.session.forget(record.id, true);
+    let played = false;
+    const observePlayback = () => {
+      const state = this.box.get();
+      played ||= isPlaybackActive(state) || state.disc.status === 'starting' || state.disc.status === 'active';
+    };
+    const unsubscribe = eligible.some(record => record.kind === 'plex') ? this.box.subscribe(observePlayback) : undefined;
+    observePlayback();
+    try {
+      const detected = await Promise.all(eligible.map(async record => {
+        const probe = detect(record.origin);
+        const plex = record.kind === 'plex' ? await this.exchangeSavedPlex(record, probe, secure, () => played).catch(() => undefined) : undefined;
+        return { record, plex, capabilities: record.kind === 'plex' ? plex?.capabilities : await probe };
+      }));
+      if (!detected.some(entry => entry.capabilities)) return;
+      let entries = await Promise.all(records.filter(record => record.kind === 'ether' && record.basePath === '/')
+        .map(async record => this.etherEntry(record, secure && record.origin.startsWith('http:') ? null : await detect(record.origin))));
+      let upgraded = false;
+      for (const { record, capabilities, plex } of detected) {
+        if (!capabilities || this.forgetIntents.has(record.id) || (plex && !plex.current())) continue;
+        const current = registry.read();
+        const matches = entries.filter(entry => entry.serverId === capabilities.id
+          && current.etherIds?.[entry.record.id] === entry.serverId
+          && current.servers.some(saved => JSON.stringify(saved) === JSON.stringify(entry.record)));
+        if (!registry.standalone && current.servers.some(saved => saved.kind === 'ether') && !matches.length) continue;
+        const candidate = { record: { ...record, kind: 'ether' as const, basePath: '/' }, serverId: capabilities.id, signedIn: false, working: true };
+        const preferred = matches.find(entry => entry.record.id === current.selectedId) ?? matches[0];
+        const [merge] = preferred ? etherAliasMerges([candidate, ...matches], preferred.record.id) : [];
+        const saved = registry.upgradeEther(record, capabilities.name, capabilities.id, {
+          keep: merge?.keep, relocate: merge?.address === candidate.record, plex,
+        });
+        if (!saved) continue;
+        upgraded = true;
+        const wasSignedIn = matches.some(entry => entry.record.id === saved.id && entry.signedIn);
+        entries = entries.filter(entry => entry.record.id !== saved.id);
+        entries.push({ record: saved, serverId: capabilities.id, signedIn: !!plex || wasSignedIn, working: true });
+        if (this.jellyfin?.serverId === record.id) this.jellyfinQuickCancel();
+        this.session.names.delete(record.id);
+        this.session.selected();
+        if (current.selectedId === saved.id && (merge?.keep.origin !== saved.origin || (plex && !wasSignedIn))) this.session.resetSelectedServer();
+        new ServerCredentials(this.platform.secrets, this.session.device, () => this.session.key(), record.id).setLegacyTokens(null);
+        this.session.forget(record.id, true);
+      }
+      if (upgraded) await this.refresh();
+    } finally {
+      unsubscribe?.();
     }
-    await this.refresh();
   }
 
   private reconcileEther(preferredId?: string): Promise<void> {
@@ -301,7 +387,7 @@ export class Servers {
     const records = this.session.servers.read().servers;
     const rows = await Promise.all(records.map(record => this.row(record, selected, registry.selectedId)));
     if (run !== this.refreshRun) return;
-    this.patch({ list: rows, selectedId: registry.selectedId });
+    this.publishRows(rows, registry.selectedId);
   }
 
   private async row(record: ServerRecord, selected: Connection, selectedId: string): Promise<ServerOption> {
@@ -334,7 +420,8 @@ export class Servers {
       status,
       viewer: tokens?.viewer.name ?? '',
       message: note,
-      etherOrigin: await this.etherOrigin(record),
+      etherOrigin: record.kind === 'silo' && this.session.servers.standalone
+        ? (await this.etherProbe(record.origin).work)?.origin ?? '' : '',
     };
   }
 
@@ -427,7 +514,7 @@ export class Servers {
           // drops it as usual).
           const run = ++this.refreshRun, selected = this.session.selected(), registry = this.session.servers.read();
           const rows = await Promise.all(registry.servers.map(record => this.row(record, selected, registry.selectedId)));
-          if (run === this.refreshRun) this.patch({ list: rows, selectedId: registry.selectedId });
+          if (run === this.refreshRun) this.publishRows(rows, registry.selectedId);
           throw error;
         }
         failed = { error };
@@ -521,13 +608,14 @@ export class Servers {
 
   async plexStart(): Promise<void> {
     this.plexCancel();
-    const link = new PlexLink(this.session.device);
+    const link = new PlexLink(this.session.device, this.platform.onPlexForeground);
     this.plexLink = link;
     try {
       const pin = await link.start();
       if (this.plexLink !== link) return;
-      this.patch({ plex: { code: pin.code, linkUrl: PLEX_LINK_URL, state: 'waiting', choices: [] } });
-      this.schedulePlexPoll(link, pin.code);
+      this.patch({ plex: { code: pin.code, linkUrl: PLEX_LINK_URL, approvalUrl: pin.approvalUrl, state: 'waiting', choices: [] } });
+      if (this.platform.onPlexForeground) void this.plexPoll(link, pin.code);
+      else this.schedulePlexPoll(link, pin.code);
     } catch (error) {
       if (this.plexLink === link) this.patch({ plex: { code: '', linkUrl: PLEX_LINK_URL, state: 'failed', choices: [], error: signInFailure(error, 'plex') } });
     }

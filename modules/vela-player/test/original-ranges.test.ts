@@ -225,3 +225,69 @@ test('the same reader serves MP4 initialization and fragment data over unmarked 
     expect(requests).toEqual([{ start: 0, length: fixture.length }]);
   }, fixture);
 });
+
+/** A film whose first long answer breaks off after three and a half pages, on a server that then
+ * answers as `after` says. */
+async function brokenFilm(broken: 'ends' | 'fails', after: 'resumes' | 'away' | 'changed') {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { baseURI: SOURCE_URL } });
+  const size = 16 * PAGE, asked: { range: string; ifRange: string | null }[] = [];
+  let cut = false;
+  const reader = new RangeReader(SOURCE_URL, async (_url, init) => {
+    const headers = new Headers(init.headers), range = headers.get('Range')!;
+    const [, first, last] = /^bytes=(\d+)-(\d+)$/.exec(range)!;
+    const start = Number(first), end = Math.min(Number(last) + 1, size);
+    asked.push({ range, ifRange: headers.get('If-Range') });
+    if (cut && after === 'away') throw new TypeError('Failed to fetch');
+    if (cut && after === 'changed') return new Response('new file', { status: 200, headers: { ETag: '"b"' } });
+    const breaks = !cut && end - start > PAGE;
+    cut ||= breaks;
+    const reach = breaks ? start + 3.5 * PAGE : end;
+    let at = start;
+    return new Response(new ReadableStream({
+      pull(controller) {
+        if (at === reach) return breaks && broken === 'fails' ? controller.error(new TypeError('network error')) : controller.close();
+        const length = Math.min(PAGE / 2, reach - at);
+        controller.enqueue(new Uint8Array(length).fill(Math.floor(at / PAGE) + 1));
+        at += length;
+      },
+    }), { status: 206, headers: { 'Content-Range': `bytes ${start}-${end - 1}/${size}`, ETag: '"a"', 'Last-Modified': cut ? 'later' : 'before' } });
+  }, () => true);
+  const signal = new AbortController().signal;
+  try {
+    const total = await reader.size(signal);
+    reader.configureBuffer(60);
+    reader.prefetch(PAGE, signal);
+    const at = performance.now();
+    const bytes = await reader.read(0, total, signal, 'media').then(value => value, (error: unknown) => error);
+    return { bytes, asked, milliseconds: performance.now() - at };
+  } finally {
+    reader.dispose();
+    if (previous) Object.defineProperty(globalThis, 'document', previous);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+}
+
+for (const broken of ['ends', 'fails'] as const)
+  test(`a film body that ${broken} early is asked for again at the missing byte, at once`, async () => {
+    const { bytes, asked, milliseconds } = await brokenFilm(broken, 'resumes');
+    expect(bytes).toBeInstanceOf(Uint8Array);
+    for (let page = 0; page < 16; page++) expect((bytes as Uint8Array)[page * PAGE + PAGE - 1]).toBe(page + 1);
+    expect(asked.filter(request => request.range.startsWith(`bytes=${4 * PAGE}-`))).toEqual([
+      { range: `bytes=${4 * PAGE}-${16 * PAGE - 1}`, ifRange: '"a"' },
+    ]);
+    expect(milliseconds).toBeLessThan(200);
+  });
+
+test('a film that changed while its body was cut is never joined to the old bytes', async () => {
+  const { bytes } = await brokenFilm('ends', 'changed');
+  expect(bytes).toBeInstanceOf(Error);
+  expect(String(bytes)).toContain('received200');
+});
+
+test('a film whose server stays away is lost only after the picture has stood for a while', async () => {
+  const { bytes, asked, milliseconds } = await brokenFilm('fails', 'away');
+  expect(String(bytes)).toContain('Original source was lost');
+  expect(milliseconds).toBeGreaterThan(5500);
+  expect(asked.length).toBeGreaterThan(5);
+}, 12000);

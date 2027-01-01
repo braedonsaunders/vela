@@ -13,8 +13,9 @@ import type { BackSteps } from './back-steps';
 /** A television is watched from across the room and worked with a remote: it waits longer. */
 const IDLE_MS = Platform.isTV ? 6000 : PLAYER_CHROME_IDLE_MS;
 
-/** `steps`: this player's Back hand-off window, whose presses wake nothing. */
-export function useIdle(hold: boolean, steps?: Pick<BackSteps, 'swallows' | 'onRelease'>): Idle {
+/** `steps`: this player's Back hand-off window, whose presses wake nothing. `yielded`: something over the
+ * picture has the remote, so its presses are not the player's. */
+export function useIdle(hold: boolean, steps?: Pick<BackSteps, 'swallows' | 'onRelease'>, yielded?: { current: boolean }): Idle {
   const idle = useIdleVisibility(hold, IDLE_MS);
   const { wake, stir } = idle;
 
@@ -53,7 +54,7 @@ export function useIdle(hold: boolean, steps?: Pick<BackSteps, 'swallows' | 'onR
   // Only a completed press counts: a chrome brought up on Android's key-down would take the native
   // focus from the picture before the key-up, which the shortcuts read (remote-actions.ts).
   // A Back hand-off press's key event wakes nothing: the chrome is handing focus to the picture (back-steps.ts).
-  usePlayerRemote(steps, event => handleRemoteIdle(event, idle));
+  usePlayerRemote(steps, event => { if (!yielded?.current) handleRemoteIdle(event, idle); });
 
   return idle;
 }

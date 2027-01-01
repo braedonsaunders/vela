@@ -348,6 +348,30 @@ Console.WriteLine("Windows security and playback checks passed.");
 }
 
 {
+    // Another encoder takes the channel over with its own EXT-X-MAP: mpv plays the first one out, then opens the next.
+    const string before = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:10\n#EXT-X-MAP:URI=\"/live/init.mp4?t=1\"\n#EXTINF:2.0,\n10.m4s\n#EXTINF:2.0,\n11.m4s\n";
+    const string both = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:11\n#EXT-X-MAP:URI=\"/live/init.mp4?t=2\"\n#EXTINF:2.0,\n11.m4s\n#EXT-X-DISCONTINUITY\n#EXT-X-MAP:URI=\"/live/init-2.mp4\"\n#EXTINF:1.0,\n12.m4s\n";
+    const string after = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:12\n#EXT-X-DISCONTINUITY\n#EXT-X-MAP:URI=\"/live/init-2.mp4\"\n#EXTINF:1.0,\n12.m4s\n#EXTINF:1.0,\n13.m4s\n";
+    var encoder = new LiveTimeline.Encoder();
+    Expect(encoder.Apply("/live/index.m3u8", before).Playlist == before && !encoder.Ended, "One encoder is served as it is");
+    Expect(encoder.Apply("/live/index.m3u8", before.Replace("t=1", "t=9")).Playlist.Contains("11.m4s") && !encoder.Ended, "A new signature is the same encoder");
+    var cut = encoder.Apply("/live/index.m3u8", both).Playlist;
+    Expect(cut.Contains("11.m4s") && !cut.Contains("12.m4s") && !cut.Contains("init-2") && cut.Contains("#EXT-X-ENDLIST") && encoder.Ended, "The first encoder is played to its end");
+    var gone = new LiveTimeline.Encoder();
+    gone.Apply("/live/index.m3u8", before);
+    var empty = gone.Apply("/live/index.m3u8", after).Playlist;
+    Expect(!empty.Contains(".m4s") && empty.Contains("#EXT-X-ENDLIST") && gone.Ended, "A playlist of only the next encoder ends the first");
+    var reopened = new LiveTimeline.Encoder();
+    var (next, skipped) = reopened.Apply("/live/index.m3u8", both);
+    Expect(next.Contains("#EXT-X-MEDIA-SEQUENCE:12") && next.Contains("12.m4s") && !next.Contains("11.m4s") && !next.Contains("ENDLIST") && skipped.SequenceEqual([2.0]) && !reopened.Ended, "Opened again, it starts with the next encoder");
+    using var live = JsonDocument.Parse("{}");
+    var startup = new LiveTimeline.Startup(live.RootElement, 102);
+    startup.Apply(next, "11", "100", skipped);
+    Expect(startup.Selected?.SegmentStart == 102, "The next encoder keeps the channel's clock");
+    Expect(reopened.Apply("/live/index.m3u8", after).Playlist == after && !reopened.Ended, "The next encoder is followed");
+}
+
+{
     // A channel is timeshifted by its current plan: the one it opens with has nothing published yet.
     foreach (var (plan, expected) in new[]
     {

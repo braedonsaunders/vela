@@ -1,9 +1,14 @@
 package app.ether.vela.list
 
+import android.animation.AnimatorSet
+import android.animation.ValueAnimator
 import android.graphics.Canvas
+import android.view.animation.PathInterpolator
+import kotlin.math.ceil
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Bundle
@@ -31,7 +36,7 @@ internal data class ListPalette(
   val separator: Int, val imageBackground: Int, val font: String, val titleSize: Float,
   val titleWeight: Int, val titleLines: Int, val detailSize: Float, val padding: Float, val gap: Float,
   val radius: Float, val inset: Float, val imageWidth: Float, val imageHeight: Float, val imageRadius: Float,
-  val checkLeading: Boolean, val centred: Boolean,
+  val checkLeading: Boolean, val centred: Boolean, val nameMotion: JSONObject?, val logoStarData: JSONObject?,
 ) {
   constructor(raw: JSONObject) : this(
     raw.optDouble("height", 44.0).toFloat(), raw.optInt("ink"), raw.optInt("secondary"), raw.optInt("accent"), raw.optInt("warning", raw.optInt("ink")),
@@ -42,8 +47,39 @@ internal data class ListPalette(
     raw.optDouble("gap", 10.0).toFloat(), raw.optDouble("radius", 0.0).toFloat(),
     raw.optDouble("inset", 0.0).toFloat(), raw.optDouble("imageWidth", 0.0).toFloat(),
     raw.optDouble("imageHeight", 0.0).toFloat(), raw.optDouble("imageRadius", 0.0).toFloat(),
-    raw.optString("check") == "leading", raw.optBoolean("centred"),
+    raw.optString("check") == "leading", raw.optBoolean("centred"), raw.optJSONObject("nameMotion"), raw.optJSONObject("logoStar"),
   )
+
+  val logoStar = logoStarData?.let(::ListLogoStar)
+}
+
+internal class ListLogoStar(raw: JSONObject) {
+  private val size = raw.getDouble("size").toFloat()
+  private val inset = raw.getDouble("inset").toFloat()
+  private val edge = raw.getLong("edge").toInt()
+  private val path = Path().apply {
+    val points = raw.getJSONArray("points")
+    moveTo(points.getDouble(0).toFloat(), points.getDouble(1).toFloat())
+    for (i in 2 until points.length() step 2) lineTo(points.getDouble(i).toFloat(), points.getDouble(i + 1).toFloat())
+    close()
+  }
+  private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    strokeJoin = Paint.Join.ROUND
+    strokeWidth = raw.getDouble("stroke").toFloat()
+  }
+
+  fun draw(canvas: Canvas, tile: RectF, density: Float, accent: Int) {
+    val saved = canvas.save()
+    canvas.translate(tile.right - (inset + size) * density, tile.top + inset * density)
+    canvas.scale(density, density)
+    paint.color = edge
+    paint.style = Paint.Style.STROKE
+    canvas.drawPath(path, paint)
+    paint.color = accent
+    paint.style = Paint.Style.FILL
+    canvas.drawPath(path, paint)
+    canvas.restoreToCount(saved)
+  }
 }
 
 internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
@@ -63,6 +99,21 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
   private var chosen = false
   private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
   private var labels = emptyList<Label>()
+  private val statusBox = RectF()
+  private val statusSignPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    typeface = Typeface.DEFAULT_BOLD
+    textAlign = Paint.Align.CENTER
+  }
+  private var statusSignRadius = 0f
+  private var statusSignX = 0f
+  private var statusSignY = 0f
+  private var statusSignBaseline = 0f
+  private var titleIndex = -1
+  private var title = ""
+  private var movingName: StaticLayout? = null
+  private var nameShift = 0f
+  private var nameAnimation: AnimatorSet? = null
+  private val startName = Runnable(::animateName)
   private var iconPaths = emptyList<Path>()
   private var iconX = 0f
   private val imageBox = RectF()
@@ -76,6 +127,7 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
   private var imageKey: String? = null
 
   fun bind(value: Row, focused: Boolean) {
+    stopName()
     row = value
     contentDescription = value.label.ifEmpty {
       listOf(value.leading, value.title, value.detail, value.extra, value.trailing).filter(String::isNotEmpty).joinToString(", ")
@@ -149,11 +201,65 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
       isSelected = chosen
       prepare()
     }
+    if (!focused) stopName()
+    else restName()
     invalidate()
   }
 
+  override fun onDetachedFromWindow() {
+    stopName()
+    super.onDetachedFromWindow()
+  }
+
+  private fun restName() {
+    val motion = owner.palette.nameMotion ?: return
+    if (!lit || owner.still || android.os.Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled()) return
+    removeCallbacks(startName)
+    if (movingName == null) postDelayed(startName, motion.optLong("rest"))
+  }
+
+  private fun stopName() {
+    removeCallbacks(startName)
+    nameAnimation?.removeAllListeners()
+    nameAnimation?.cancel()
+    nameAnimation = null
+    movingName = null
+  }
+
+  private fun animateName() {
+    val motion = owner.palette.nameMotion ?: return
+    val slot = labels.getOrNull(titleIndex) ?: return
+    if (!lit || owner.still || !isAttachedToWindow) return
+    val measured = ceil(Layout.getDesiredWidth(title, slot.layout.paint)).toInt()
+    val overflow = (measured - slot.layout.width).toFloat()
+    if (overflow <= 0) return
+    movingName = StaticLayout.Builder.obtain(title, 0, title.length, TextPaint(slot.layout.paint), measured + 1)
+      .setIncludePad(false).setMaxLines(1).build()
+    val first = if (owner.rtl) -overflow else 0f
+    val last = if (owner.rtl) 0f else -overflow
+    val travel = maxOf(motion.optLong("minimum"), (overflow / owner.px(motion.optDouble("speed").toFloat()) * 1000).toLong())
+    fun shift(from: Float, to: Float) = ValueAnimator.ofFloat(from, to).apply {
+      duration = travel
+      interpolator = PathInterpolator(0.35f, 0f, 0.65f, 1f)
+      addUpdateListener { nameShift = it.animatedValue as Float; invalidate() }
+    }
+    nameAnimation = AnimatorSet().apply {
+      playSequentially(shift(first, last), shift(last, first).apply { startDelay = motion.optLong("pause") })
+      addListener(object : android.animation.AnimatorListenerAdapter() {
+        override fun onAnimationEnd(animation: android.animation.Animator) {
+          movingName = null
+          nameAnimation = null
+          invalidate()
+        }
+      })
+      start()
+    }
+  }
+
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    stopName()
     prepare()
+    restName()
     if (isAttachedToWindow) loadImage()
   }
 
@@ -173,7 +279,7 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
     val detailSize = owner.px(p.detailSize * owner.fontScale)
 
 
-    fun text(value: String, x: Float, w: Float, y: Float, size: Float, color: Int, weight: Int = 400, maxLines: Int = 1) {
+    fun text(value: String, x: Float, w: Float, y: Float, size: Float, color: Int, weight: Int = 400, maxLines: Int = 1, contrast: Boolean = true) {
       if (value.isEmpty() || w < 1) return
       val key = TextKey(value, w.toInt(), size, p.font, weight, maxLines, owner.rtl, p.centred)
       val layout = textCache.get(key) ?: run {
@@ -186,7 +292,7 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
           .setIncludePad(false).setMaxLines(maxLines).setEllipsize(TextUtils.TruncateAt.END).build()
           .also { textCache.put(key, it) }
       }
-      output.add(Label(layout, start(x, w), y - layout.height / 2f, color, true))
+      output.add(Label(layout, start(x, w), y - layout.height / 2f, color, contrast))
     }
 
     for (bounds in accessories) bounds.setEmpty()
@@ -203,14 +309,15 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
       if (chosen || value.pending) text(if (value.pending) "◌" else "✓", left, checkWidth, rowHeight / 2, titleSize, p.accent)
       left += checkWidth + gap
     }
+    val logoMarked = p.logoStar != null && value.kind == "channel"
     val tail = when {
       value.pending && !p.checkLeading -> "◌"
       chosen && !p.checkLeading && value.kind != "track" -> "✓"
       value.trailing.isNotEmpty() -> value.trailing
-      value.marked -> "★"
+      value.marked && !logoMarked -> "★"
       else -> ""
     }
-    if (value.marked && value.trailing.isNotEmpty() && value.favoriteAction.isEmpty()) {
+    if (value.marked && !logoMarked && value.trailing.isNotEmpty() && value.favoriteAction.isEmpty()) {
       val w = owner.px(14f)
       right -= w
       text(if (value.kind == "track") "♥" else "★", right, w, rowHeight / 2, detailSize, p.accent)
@@ -268,11 +375,41 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
       }
       left += w + gap
     }
+    statusBox.setEmpty()
+    statusSignRadius = 0f
+    value.status?.let { status ->
+      val size = owner.px(status.pillSize) * owner.fontScale.coerceAtLeast(1f)
+      val paddingX = owner.px(status.paddingX)
+      val paint = TextPaint().apply {
+        textSize = size
+        typeface = ReactFontManager.getInstance().getTypeface(p.font.ifEmpty { "sans-serif" }, status.weight, false, resources.assets)
+      }
+      val room = right - left
+      val w = minOf(room, room * .58f + gap, paddingX * 2 + paint.measureText(status.text))
+      val x = right - w
+      val middle = rowHeight / 2f
+      val half = (paint.descent() - paint.ascent()) / 2f + owner.px(status.paddingY)
+      val physical = start(x, w)
+      statusBox.set(physical, middle - half, physical + w, middle + half)
+      text(status.text, x + paddingX, w - paddingX * 2, middle, size, status.ink, status.weight, contrast = false)
+      right = x - owner.px(6f)
+      if (!imageBox.isEmpty) {
+        val signSize = maxOf(owner.px(status.minSize), imageBox.height() * status.tileFraction)
+        statusSignRadius = signSize / 2
+        statusSignX = imageBox.left + owner.px(status.inset) + statusSignRadius
+        statusSignY = imageBox.top + owner.px(status.inset) + statusSignRadius
+        statusSignPaint.color = status.ink
+        statusSignPaint.textSize = signSize * .75f
+        statusSignBaseline = statusSignY - (statusSignPaint.ascent() + statusSignPaint.descent()) / 2
+      }
+    }
     val w = right - left
     val name = if (value.kind == "channel" && value.leading.isNotEmpty()) "${value.leading} · ${value.title}" else value.title
     val lines = 1 + (if (value.detail.isNotEmpty()) 1 else 0) + (if (value.extra.isNotEmpty()) 1 else 0)
     val step = maxOf(titleSize, detailSize) * 1.23f
     val y = rowHeight / 2 - (lines - 1) * step / 2
+    title = name
+    titleIndex = if (name.isNotEmpty() && w >= 1) output.size else -1
     text(name, left, w, y, titleSize, if (value.warning) p.warning else if (value.kind == "heading") p.secondary else p.ink, p.titleWeight, p.titleLines)
     text(value.detail, left, w, y + step, detailSize, p.secondary)
     text(value.extra, left, w, y + step * (lines - 1), detailSize, p.secondary)
@@ -372,13 +509,26 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
       brush.style = Paint.Style.FILL
       canvas.restore()
     }
+    if (!statusBox.isEmpty) {
+      value.status?.let { status ->
+        brush.color = status.fill
+        val radius = owner.px(status.radius)
+        canvas.drawRoundRect(statusBox, radius, radius, brush)
+      }
+    }
     for (index in labels.indices) {
       val text = labels[index]
-      text.layout.paint.color = if (lit && text.contrast) p.focusInk ?: text.ink else text.ink
-      if (value.disabled) text.layout.paint.alpha = text.layout.paint.alpha * 135 / 255
+      val motion = if (index == titleIndex && lit && !owner.still) movingName else null
+      val layout = motion ?: text.layout
+      layout.paint.color = if (lit && text.contrast) p.focusInk ?: text.ink else text.ink
+      if (value.disabled) layout.paint.alpha = layout.paint.alpha * 135 / 255
       canvas.save()
       canvas.translate(text.x, text.y)
-      text.layout.draw(canvas)
+      if (motion != null) {
+        canvas.clipRect(0, 0, text.layout.width, text.layout.height)
+        canvas.translate(nameShift, 0f)
+      }
+      layout.draw(canvas)
       canvas.restore()
     }
     if (value.progress >= 0f) {
@@ -390,6 +540,17 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
       val elapsed = w * value.progress.coerceIn(0f, 1f)
       brush.color = p.accent
       canvas.drawRect(start(left, elapsed), y, start(left, elapsed) + elapsed, y + owner.px(2f), brush)
+    }
+    if (value.kind == "channel" && value.marked && !imageBox.isEmpty) {
+      p.logoStar?.draw(canvas, imageBox, owner.px(1f), p.accent)
+    }
+    val status = value.status
+    if (status != null && statusSignRadius > 0f) {
+      brush.color = status.ink
+      canvas.drawCircle(statusSignX, statusSignY, statusSignRadius, brush)
+      brush.color = status.fill
+      canvas.drawCircle(statusSignX, statusSignY, statusSignRadius - owner.px(1f), brush)
+      canvas.drawText(status.sign, statusSignX, statusSignBaseline, statusSignPaint)
     }
   }
 }

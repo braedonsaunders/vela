@@ -26,10 +26,15 @@ for (const [width, height] of [[400, 844], [360, 740], [390, 844], [844, 390], [
       await waitForVideoPlayback(browser, screen);
       await page.mouse.move(100, 120);
       await page.getByTestId('player-toggle').click();
+      const inMore = async (id: string) => !(await page.getByTestId(id).isVisible());
+      const audioInMore = await inMore('player-audio-button');
+      const qualityInMore = await inMore('player-quality-button');
+      const chaptersInMore = await inMore('player-chapters-button');
       await more.click();
       await expect(screen.getByTestId('player-menu')).toHaveAttribute('aria-label', 'More');
       const buttons = menu.getByRole('button');
-      expect(await buttons.first().getAttribute('data-testid')).toBe(compact ? 'player-audio-button' : 'player-preferences-button');
+      expect(await buttons.first().getAttribute('data-testid')).toBe(compact
+        ? audioInMore ? 'player-audio-button' : 'player-start-over' : 'player-preferences-button');
       expect(await buttons.last().getAttribute('data-testid')).toBe('player-preferences-button');
       if (!compact) expect(await buttons.count()).toBe(1);
       await app.screenshot(`menus-${width}-more`);
@@ -55,12 +60,12 @@ for (const [width, height] of [[400, 844], [360, 740], [390, 844], [844, 390], [
       if (compact) await app.screenshot(`menus-${width}-return`);
       await page.keyboard.press('Escape');
       await expect(screen.getByTestId('player-more-button')).toBeFocused();
-      for (const choice of ['audio', 'quality']) {
-        if (compact) await more.click();
+      for (const [choice, overflowed] of [['audio', audioInMore], ['quality', qualityInMore]] as const) {
+        if (overflowed) await more.click();
         const id = 'player-' + choice + '-button';
         await page.getByTestId(id).click();
         await expect(screen.getByTestId('player-menu')).toHaveAttribute('aria-label', choice === 'audio' ? 'Audio' : 'Quality');
-        expect(await back.count()).toBe(compact ? 1 : 0);
+        expect(await back.count()).toBe(overflowed ? 1 : 0);
         expect(await menu.getByRole('radiogroup').count()).toBe(0);
         await app.screenshot(`menus-${width}-${choice}`);
         if (choice === 'audio') {
@@ -75,21 +80,21 @@ for (const [width, height] of [[400, 844], [360, 740], [390, 844], [844, 390], [
           await app.screenshot(`menus-${width}-conversion`);
           expect(await menu.getByTestId('player-info-toggle').count()).toBe(0);
         }
-        if (compact) {
+        if (overflowed) {
           await back.click();
           await expect(screen.getByTestId(id)).toBeFocused();
           expect(await page.getByTestId(id).evaluate(el => getComputedStyle(el).outlineWidth)).toBe('0px');
         }
         await page.keyboard.press('Escape');
-        await expect(screen.getByTestId(compact ? 'player-more-button' : id)).toBeFocused();
+        await expect(screen.getByTestId(overflowed ? 'player-more-button' : id)).toBeFocused();
       }
-      if (compact) await more.click();
+      if (chaptersInMore) await more.click();
       await page.getByTestId('player-chapters-button').click();
       await expect(screen.getByTestId('player-chapters')).toBeVisible();
-      expect(await menu.count()).toBe(compact ? 1 : 0);
+      expect(await menu.count()).toBe(chaptersInMore ? 1 : 0);
       await page.keyboard.press('Escape');
       await expect(screen.getByTestId('player-chapters-button')).toBeFocused();
-      if (!compact) await more.click();
+      if (!chaptersInMore) await more.click();
       await preferences.click();
       await back.waitFor();
       await page.mouse.click(80, 120);

@@ -26,3 +26,10 @@ test('stop racing generation change accepts session ending during its retry', as
 test('stop still reports real server failures', async () => {
   await expect(source(async () => { throw failure('capacity', 503); }).stop(plan)).rejects.toBeInstanceOf(VelaError);
 });
+
+test('stop sends only the generations, under a key the player never uses', async () => {
+  const sent: unknown[] = [];
+  const full = { ...plan, state: 'ready', channelId: 'one', paths: [] } as unknown as PlaybackPlan;
+  await source(async (_, command) => { sent.push(command); return full; }).stop(full);
+  expect(sent).toEqual([{ kind: 'stop', sourceGeneration: 1, seekGeneration: 1, idempotencyKey: 'guide-stop-a-1-1' }]);
+});

@@ -1,7 +1,7 @@
 // A navigation row kept to one line (`fit: 'nav'`): which destinations leave for More, the copy
 // that measures the row, the bindings documents read, and the skins whose top bars use it.
 import { describe, expect, test } from 'bun:test';
-import { fitKey, hasNavFit, initialNavOverflow, measureCopy, measuredNavOverflow, navFitMeasurements, navMenuFrame, navOverflow, sameOverflow, type FitItem, type NavFitCell } from '../src/nav-fit';
+import { fitKey, hasNavFit, initialNavOverflow, measureCopy, measuredNavOverflow, navFitMeasurements, navMenuFrame, navOverflow, navSelectionOffset, sameOverflow, type FitItem, type NavFitCell } from '../src/nav-fit';
 import { holds, resolveDocument, type RNode } from '../src/resolve';
 import { accessor, type Env } from '../src/vocabulary';
 import { navItem } from '../src/resolve/vela-base/shell';
@@ -269,4 +269,10 @@ describe.each(bars)('%s keeps its top bar to one line', (_, doc) => {
     expect(trigger.press!.focus).toBe(menu.id);
     expect(find(menu, node => node.kind === 'repeat' && node.over === 'nav.destinations')).toBeDefined();
   });
+});
+
+test('a partially clipped current tab scrolls fully into the navigation viewport', () => {
+  expect(navSelectionOffset(0, 500, 460, 95)).toBe(55);
+  expect(navSelectionOffset(55, 500, 405, 95)).toBe(55);
+  expect(navSelectionOffset(55, 500, -20, 95)).toBe(35);
 });

@@ -18,11 +18,11 @@ export function viewerEventsPlaybackBusy(playback: ViewerPlayback, preview?: Ses
 }
 
 /** Release the browser connection as soon as the host reports higher-priority playback. */
-export function foregroundViewerStream(follow: () => () => void) {
+export function foregroundViewerStream(follow: () => () => void, neededDuringPlayback = false) {
   let visible = false, playbackBusy = false;
   let stop: (() => void) | undefined;
   const sync = () => {
-    if (visible && !playbackBusy) stop ??= follow();
+    if (visible && (!playbackBusy || neededDuringPlayback)) stop ??= follow();
     else { stop?.(); stop = undefined; }
   };
   return {

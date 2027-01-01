@@ -9,10 +9,21 @@ import type { StateBox } from './state';
 import type { VelaState } from './index';
 
 export type GuideZoom = 0 | 1 | 2;
+export type GuideScale = 'automatic' | 'wider' | 'closer';
+
+const isGuideScale = (value: unknown): value is GuideScale =>
+  value === 'automatic' || value === 'wider' || value === 'closer';
+
+/** Older devices stored the scale as 4½, 3 or 2 hours. */
+export function guideScaleOf(choice?: GuideViewChoice): GuideScale {
+  if (isGuideScale(choice?.scale)) return choice.scale;
+  return choice?.zoom === 0 ? 'wider' : choice?.zoom === 2 ? 'closer' : 'automatic';
+}
 
 /** A viewer's guide choice: zoom (0=4½h, 1=3h, 2=2h), a channel filter, and a named Guide's id. */
 export interface GuideViewChoice {
   zoom?: GuideZoom;
+  scale?: GuideScale;
   filter?: string;
   tab?: string;
 }
@@ -55,8 +66,8 @@ function validFilter(value: unknown): string | undefined {
 
 const zoomOf = (value: unknown): GuideZoom | undefined => value === 0 || value === 1 || value === 2 ? value : undefined;
 
-const entry = (zoom: GuideZoom | undefined, filter: string | undefined, tab: string | undefined): GuideViewChoice | undefined =>
-  zoom !== undefined || filter || tab ? { ...(zoom !== undefined ? { zoom } : {}), ...(filter ? { filter } : {}), ...(tab ? { tab } : {}) } : undefined;
+const entry = (zoom: GuideZoom | undefined, filter: string | undefined, tab: string | undefined, scale?: GuideScale): GuideViewChoice | undefined =>
+  zoom !== undefined || filter || tab || scale ? { ...(scale ? { scale } : {}), ...(zoom !== undefined ? { zoom } : {}), ...(filter ? { filter } : {}), ...(tab ? { tab } : {}) } : undefined;
 
 /** Keep the parts of a choice that differ from the defaults. */
 export function guideViewChoice(choice: GuideViewChoice, defaults: GuideView = DEFAULT_GUIDE_VIEW): GuideViewChoice | undefined {
@@ -66,6 +77,8 @@ export function guideViewChoice(choice: GuideViewChoice, defaults: GuideView = D
     zoom !== undefined && zoom !== defaults.zoom ? zoom : undefined,
     filter && filter !== defaults.filter ? filter : undefined,
     text(choice.tab) && choice.tab !== defaults.tab ? text(choice.tab) : undefined,
+    // Automatic is the default; it is only kept to answer for an older saved zoom beside it.
+    isGuideScale(choice.scale) && (choice.scale !== 'automatic' || zoom !== undefined) ? choice.scale : undefined,
   );
 }
 
@@ -100,8 +113,8 @@ export function storedGuideViews(value: unknown): GuideViewsState {
   const result: GuideViewsState = {};
   for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
     if (!parseGuideViewKey(key) || !raw || typeof raw !== 'object') continue;
-    const { zoom, filter, tab } = object(raw);
-    const kept = guideViewChoice({ zoom: zoomOf(zoom), filter: validFilter(filter), tab: text(tab) });
+    const { zoom, filter, tab, scale } = object(raw);
+    const kept = guideViewChoice({ zoom: zoomOf(zoom), filter: validFilter(filter), tab: text(tab), scale: isGuideScale(scale) ? scale : undefined });
     if (kept) result[key] = kept;
   }
   return result;
@@ -140,13 +153,14 @@ export class GuideViews {
         'zoom' in change ? edited.zoom : held?.zoom,
         'filter' in change ? edited.filter : held?.filter,
         'tab' in change ? edited.tab : held?.tab,
+        'scale' in change ? edited.scale : held?.scale,
       );
       if (!next) {
         if (!held) return current;
         const { [key]: _removed, ...rest } = current;
         return rest;
       }
-      const same = held && held.zoom === next.zoom && held.filter === next.filter && held.tab === next.tab;
+      const same = held && held.zoom === next.zoom && held.scale === next.scale && held.filter === next.filter && held.tab === next.tab;
       return same ? current : { ...current, [key]: next };
     });
   }

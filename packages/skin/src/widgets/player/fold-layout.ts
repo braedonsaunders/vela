@@ -55,6 +55,11 @@ export function watchFrames(viewport: Viewport): WatchFrames {
   };
 }
 
+/** An activity resized into PiP devotes its window to the picture, even on a foldable. */
+export function watchPictureFrame(viewport: Viewport, pictureInPictureWindow = false): Edges {
+  return pictureInPictureWindow ? { top: 0, right: 0, bottom: 0, left: 0 } : watchFrames(viewport).picture;
+}
+
 /** The visible video, intersected with the safe area and the active pane on a book fold. */
 export function watchPictureBounds(
   viewport: Viewport, frames: WatchFrames, video: { width: number; height: number } | null | undefined, fill: boolean,

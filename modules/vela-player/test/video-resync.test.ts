@@ -20,8 +20,10 @@ function withScheduler(run: (fixture: {
   push(timestampUs: number, durationUs?: number, epoch?: number): void;
   shown: { wallMs: number; timestampUs: number; positionUs: number }[];
   released: number[];
+  ready(value: boolean): void;
 }) => void) {
   let nowMs = 0;
+  let ready = true;
   let pending: FrameRequestCallback | undefined;
   const request = globalThis.requestAnimationFrame;
   const cancel = globalThis.cancelAnimationFrame;
@@ -34,6 +36,7 @@ function withScheduler(run: (fixture: {
   const shown: { wallMs: number; timestampUs: number; positionUs: number }[] = [];
   const released: number[] = [];
   const scheduler = new VideoScheduler(clock, (frame, positionUs) => {
+    if (!ready) return false;
     shown.push({ wallMs: nowMs, timestampUs: frame.timestampUs, positionUs });
     return true;
   }, error => { throw error; }, () => {}, () => nowMs);
@@ -44,6 +47,7 @@ function withScheduler(run: (fixture: {
   try {
     run({
       clock, scheduler, shown, released,
+      ready(value) { ready = value; },
       advance(timeMs) { nowMs = timeMs; },
       tick(timeMs) {
         nowMs = timeMs;
@@ -93,6 +97,33 @@ test('the resync cooldown starts when the decoder takes the request', () => {
     expect(scheduler.takeResyncRequest()).toBe(true);
     tick(9_010);
     expect(scheduler.takeResyncRequest()).toBe(false);
+  });
+});
+
+test('a first picture the renderer cannot take yet is shown as soon as it can', () => {
+  withScheduler(({ clock, scheduler, push, tick, shown, released, ready }) => {
+    const targetUs = 12_000_000;
+    scheduler.reset(2, targetUs);
+    clock.reset(targetUs, 2, false);
+    // Playback starts the clock only once the first picture is on screen.
+    clock.setPlaying(false);
+    scheduler.start();
+    ready(false);
+    push(12_000_000, 42_000, 2);
+    push(12_042_000, 42_000, 2);
+    tick(0);
+    tick(16);
+    expect(shown).toEqual([]);
+    expect(released).toEqual([]);
+    ready(true);
+    tick(32);
+    expect(shown).toEqual([{ wallMs: 32, timestampUs: 12_000_000, positionUs: targetUs }]);
+    expect(released).toEqual([12_000_000]);
+    // A later picture the renderer refuses is over: the next one is already on its way.
+    clock.setPlaying(true);
+    ready(false);
+    tick(80);
+    expect(released).toEqual([12_000_000, 12_042_000]);
   });
 });
 

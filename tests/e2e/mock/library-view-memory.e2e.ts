@@ -10,7 +10,8 @@ const PREFERENCE = 'vela.pref.library-views.v3';
 const shown = (browser: Browser, sort = false) => browser.evaluate(withSort => {
   const visible = (element: Element) => element.getBoundingClientRect().width > 0;
   return {
-    tab: [...document.querySelectorAll('[role=tab][aria-selected=true]')].find(visible)?.getAttribute('aria-label') ?? '',
+    tab: [...document.querySelectorAll('[role=tab][aria-selected=true]')].find(visible)?.getAttribute('aria-label')
+      ?? [...document.querySelectorAll('[data-testid=library-view-menu]')].find(visible)?.getAttribute('aria-label') ?? '',
     ...(withSort ? { sort: [...document.querySelectorAll('[data-testid="library-sort"]')].find(visible)?.getAttribute('aria-label') ?? '' } : {}),
     params: Object.fromEntries(new URLSearchParams(location.search)),
   };
@@ -24,7 +25,7 @@ const clearPreference = (browser: Browser) =>
   browser.evaluate(prefix => { try { for (const key of Object.keys(localStorage)) if (key.startsWith(`${prefix}.`)) localStorage.removeItem(key); } catch { /* No page to clear. */ } return null; }, PREFERENCE).catch(() => {});
 const openMovies = async (app: App, screen: Screen, search = '') => {
   await app.open(`/vela/library/movies${search}`);
-  await expect(screen.getByRole('tablist', 'Library views').first()).toBeVisible({ timeout: 45_000 });
+  await expect(screen.getByTestId('library-toolbar').first()).toBeVisible({ timeout: 45_000 });
 };
 const chosen = { tab: 'Library', sort: 'Sort: Year, Descending', params: { view: 'library', sort: 'year', dir: 'desc' } };
 const opening = { tab: 'Recommendations', params: {} };
@@ -88,7 +89,7 @@ describe('Library view memory release gate', () => {
     const toolbarCount = () => browser.evaluate(() => {
       const toolbar = [...document.querySelectorAll('[data-testid="library-filters"]')].find(button =>
         button.getBoundingClientRect().width > 0 && !button.closest('[aria-hidden="true"]'));
-      return toolbar?.parentElement?.querySelector('[aria-live="polite"]')?.textContent ?? '';
+      return toolbar?.closest('[data-testid="library-toolbar"]')?.querySelector('[aria-live="polite"]')?.textContent ?? '';
     });
     const filtered = screen.getByRole('button', 'Filters, 1 active').first();
     const choice = [{ viewer: 'viewer-demo', library: 'movies', choice: { view: 'library', filters: { favorite: true } } }];
@@ -122,9 +123,11 @@ describe('Library view memory release gate', () => {
       await openMovies(app, screen, `?view=library&savedFilters=${stale}`);
       await expect(screen.getByRole('button', 'Filters, 2 active').first()).toBeVisible();
       await expect.poll(toolbarCount).toBe('0 titles');
+      await screen.getByRole('button', 'Filters, 2 active').first().tap();
       const obsolete = screen.getByRole('button', 'Remove removed-studio').first();
       await expect(obsolete).toBeVisible();
       await obsolete.tap();
+      await screen.getByRole('button', 'Done').tap();
       await expect(filtered).toBeVisible();
       await expect.poll(toolbarCount).toBe('1 title');
 
@@ -260,21 +263,21 @@ describe('Library view memory release gate', () => {
     await browser.setViewport({ width: 390, height: 844 });
     try {
       await openMovies(app, screen);
-      await expect.poll(() => shown(browser)).toEqual({ ...opening, tab: 'For You' });
+      await expect.poll(() => shown(browser)).toEqual(opening);
       await screen.getByTestId('mobile-navigation').tap();
       await expect(screen.getByRole('link', 'Movies').first()).toBeVisible({ timeout: 45_000 });
-      // Mark the rendered link to Movies, then pick the Library tab behind the open menu by a
-      // click on its element, and read the address of that same element.
+      // Mark the rendered link to Movies and read the same element after picking a view.
       expect(await browser.evaluate(() => {
         const links = [...document.querySelectorAll('a[href]')].filter(link => /\/library\/movies(\?|$)/.test(link.getAttribute('href') ?? ''));
         links.forEach(link => link.setAttribute('data-movies-link', ''));
         return links.map(link => link.getAttribute('href'));
       })).toEqual(['/vela/library/movies']);
-      await browser.evaluate(() => {
-        const visible = (element: Element) => element.getBoundingClientRect().width > 0;
-        ([...document.querySelectorAll('[role=tab][aria-label="Library"]')].find(visible) as HTMLElement | undefined)?.click();
-        return null;
-      });
+      // A click while the navigation menu is still opening can be lost: ask again until the choices are there.
+      await expect.poll(() => browser.evaluate(() => {
+        const choice = document.querySelector<HTMLElement>('[role=radio][aria-label="Library"]');
+        (choice ?? document.querySelector<HTMLElement>('[data-testid="library-view-menu"]'))?.click();
+        return !!choice;
+      })).toBe(true);
       await expect.poll(() => saved(browser)).toEqual([{ viewer: 'viewer-demo', library: 'movies', choice: { view: 'library' } }]);
       await expect.poll(() => browser.evaluate(() => [...document.querySelectorAll('[data-movies-link]')].map(link => link.getAttribute('href'))))
         .toEqual(['/vela/library/movies?view=library']);

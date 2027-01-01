@@ -93,7 +93,7 @@ export const LIBRARY_VOCABULARY: Record<string, LibraryAccessor> = {
   'library.more': library(l => yes(l.more)),
   'library.itemCount': library(l => String(l.items.length)),
   'library.countLabel': library(l => {
-    const count = l.items.length;
+    const count = l.total ?? l.items.length;
     return msg(`library.count.${plural(count)}`, { count: number(count) });
   }),
   'env.libraryLoading': (_, e) => yes(e.library?.loading ?? false),

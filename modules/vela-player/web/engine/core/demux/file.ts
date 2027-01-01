@@ -191,53 +191,9 @@ export class PacketDemux {
       void indexing?.catch(() => {});
       const tracks: MediaTrack[] = [];
       for (const track of videos) {
-        const [codec, width, height, rotation, config, color, fieldOrder, language, internalCodecId] =
-          await Promise.all([
-            track.getCodec(),
-            track.getCodedWidth(),
-            track.getCodedHeight(),
-            track.getRotation(),
-            track.getDecoderConfig(),
-            track.getColorSpace(),
-            track.getFieldOrder(),
-            track.getLanguageCode(),
-            track.getInternalCodecId(),
-          ]);
-        // A codec WebCodecs has no registration for (MPEG-2, VC-1, MPEG-4 Part 2) still reaches its
-        // decoder package by name, with the container's extradata as its description.
-        const named = containerVideoCodec(codec, internalCodecId, config ? null : velaTrackPrivate(track, null));
-        // MPEG-4 Part 2, H.263, MS-MPEG4 and VC-1 packages read a BITMAPINFOHEADER description, and a
-        // decode-order VfW track is read through upstream's presentation-order restamping track.
-        const focused = await focusedVideoConfiguration(named.codec, track, internalCodecId, width, height);
-        const packetTrack = focused?.videoTrack ?? track;
-        const packageConfig =
-          named.codec !== 'unknown' && (!config || focused)
-            ? {
-                codec: named.codec,
-                ...((focused?.description ?? named.extradata) ? { description: (focused?.description ?? named.extradata)! } : {}),
-              }
-            : null;
-        const id = `video:${track.containerTrackId ?? track.id}`;
-        const actual: VideoTrack = {
-          id,
-          kind: 'video',
-          sourceIndex: null,
-          containerTrackId: track.containerTrackId,
-          codec: named.codec,
-          width,
-          height,
-          rotation,
-          fieldOrder,
-          language,
-          color,
-          config:
-            packageConfig ??
-            (config
-              ? { ...config, ...(config.description ? { description: copyBytes(config.description) } : {}) }
-              : null),
-        };
+        const { actual, packetTrack } = await describeVideo(track);
         tracks.push(actual);
-        this.tracks.set(id, packetTrack);
+        this.tracks.set(actual.id, packetTrack);
         onVideo?.(actual);
       }
       for (const track of audios) {
@@ -315,28 +271,32 @@ export class PacketDemux {
     // Container cues/sample tables locate a preceding random-access packet.
     // Decode audio preroll too; the output stage trims PCM at the exact target.
     // getFirst preserves negative AAC priming at the start instead of skipping it.
+    const prerollSeconds = Math.max(0, querySeconds - 0.1);
     let packet = await read(() =>
       track instanceof InputVideoTrack
         ? reader.getKeyAt(querySeconds, { skipLiveWait: !!this.liveEnded })
         : querySeconds === 0
           ? reader.getFirst({ skipLiveWait: !!this.liveEnded })
-          : reader.getAt(Math.max(0, querySeconds - 0.1), { skipLiveWait: !!this.liveEnded }),
+          : reader.getAt(prerollSeconds, { skipLiveWait: !!this.liveEnded }),
     );
     if (!packet) {
       const first = await read(() =>
         track instanceof InputVideoTrack ? reader.getFirstKey() : reader.getFirst(),
       );
-      // A track starting after the target needs its first packet. EOF must never
-      // wrap to packet zero and silently replay the beginning of the title.
-      if (first && first.timestamp * 1e6 + this.originUs >= positionUs) packet = first;
+      // A track starting after the asked time needs its first packet: audio is asked for a little
+      // early, and at the start of a live window its first packet can lie between the two. EOF must
+      // never wrap to packet zero and silently replay the beginning of the title.
+      const asked = track instanceof InputVideoTrack ? querySeconds : prerollSeconds;
+      if (first && first.timestamp >= asked) packet = first;
     }
+    let period: string | undefined;
     while (packet || (this.liveEnded && !this.liveEnded())) {
       if (!packet) {
         await delay(100, signal);
         packet = await read(() =>
           track instanceof InputVideoTrack
             ? reader.getKeyAt(querySeconds, { skipLiveWait: true })
-            : reader.getAt(Math.max(0, querySeconds - 0.1), { skipLiveWait: true }),
+            : reader.getAt(prerollSeconds, { skipLiveWait: true }),
         );
         continue;
       }
@@ -344,7 +304,16 @@ export class PacketDemux {
       if (packet.data.length > 16 * 1024 * 1024) throw new Error('Encoded packet exceeds decode budget');
       if (![packet.timestamp, packet.duration].every(Number.isFinite) || packet.duration < 0)
         throw new Error('Invalid encoded packet timing');
+      // Another encoder can take an HLS stream over, with its own init: its packets need its facts.
+      const segment = track instanceof InputVideoTrack ? packetSegment(packet) : null;
+      let video: VideoTrack | undefined;
+      if (segment && segment.period !== period && segment.track instanceof InputVideoTrack) {
+        const source = segment.track;
+        video = (await read(() => describeVideo(source, trackId))).actual;
+        period = segment.period;
+      }
       yield {
+        ...(video ? { video } : {}),
         trackId,
         epoch,
         data: packet.data,
@@ -418,4 +387,63 @@ function copyBytes(value: AllowSharedBufferSource): Uint8Array<ArrayBuffer> {
   return ArrayBuffer.isView(value)
     ? new Uint8Array(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
     : new Uint8Array(new Uint8Array(value));
+}
+
+/** A video track's decoder facts, and the track its packets are read from. */
+async function describeVideo(track: InputVideoTrack, id = `video:${track.containerTrackId ?? track.id}`) {
+  const [codec, width, height, rotation, config, color, fieldOrder, language, internalCodecId] =
+    await Promise.all([
+      track.getCodec(),
+      track.getCodedWidth(),
+      track.getCodedHeight(),
+      track.getRotation(),
+      track.getDecoderConfig(),
+      track.getColorSpace(),
+      track.getFieldOrder(),
+      track.getLanguageCode(),
+      track.getInternalCodecId(),
+    ]);
+  // A codec WebCodecs has no registration for (MPEG-2, VC-1, MPEG-4 Part 2) still reaches its
+  // decoder package by name, with the container's extradata as its description.
+  const named = containerVideoCodec(codec, internalCodecId, config ? null : velaTrackPrivate(track, null));
+  // MPEG-4 Part 2, H.263, MS-MPEG4 and VC-1 packages read a BITMAPINFOHEADER description, and a
+  // decode-order VfW track is read through upstream's presentation-order restamping track.
+  const focused = await focusedVideoConfiguration(named.codec, track, internalCodecId, width, height);
+  const packetTrack = focused?.videoTrack ?? track;
+  const packageConfig =
+    named.codec !== 'unknown' && (!config || focused)
+      ? {
+          codec: named.codec,
+          ...((focused?.description ?? named.extradata) ? { description: (focused?.description ?? named.extradata)! } : {}),
+        }
+      : null;
+  const actual: VideoTrack = {
+    id,
+    kind: 'video',
+    sourceIndex: null,
+    containerTrackId: track.containerTrackId,
+    codec: named.codec,
+    width,
+    height,
+    rotation,
+    fieldOrder,
+    language,
+    color,
+    config:
+      packageConfig ??
+      (config
+        ? { ...config, ...(config.description ? { description: copyBytes(config.description) } : {}) }
+        : null),
+  };
+  return { actual, packetTrack };
+}
+
+/** Where an HLS packet came from: its segment's own track, and the init and period it belongs to. */
+function packetSegment(packet: { _internal?: unknown }) {
+  const origin = packet._internal as {
+    segment?: { discontinuityNumber: number; initSegment?: { location: { path: string } } | null };
+    track?: InputTrack;
+  } | undefined;
+  if (!origin?.segment || !origin.track) return null;
+  return { track: origin.track, period: `${origin.segment.discontinuityNumber}:${origin.segment.initSegment?.location.path ?? ''}` };
 }

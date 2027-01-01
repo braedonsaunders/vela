@@ -86,7 +86,7 @@ async function pointerOf(browser: Browser) {
   };
 }
 
-/** The row's geometry as drawn: which row it is (the overflow row with More, or the full toolbar),
+/** The row's geometry as drawn: whether Start over fits in the toolbar,
  * its first and last faces against the timeline's ends, and Play's disc against the viewport's bottom. */
 function rowGeometry(browser: Browser) {
   return browser.evaluate(() => {
@@ -101,7 +101,7 @@ function rowGeometry(browser: Browser) {
       .filter((rect): rect is DOMRect => !!rect && rect.width > 0 && rect.top > scrub.bottom);
     const last = Math.max(...faces.map(rect => rect.right));
     return {
-      full: !document.querySelector('[data-testid="player-phone-controls"]'),
+      startOverOnBar: !!box('player-start-over'),
       toggle: { width: r(toggle.width), height: r(toggle.height) },
       disc: { width: r(play.width), height: r(play.height) },
       ends: { start: r(play.left - scrub.left), end: r(scrub.right - last) },
@@ -116,21 +116,17 @@ test('a phone\'s button row and full toolbar meet the timeline\'s ends with an o
   const restoreWatch = await watchState(browser);
   const pointer = await pointerOf(browser);
   const toggle = screen.getByTestId('player-toggle');
-  const phone = { full: false, toggle: { width: 44, height: 44 }, disc: { width: 40, height: 40 }, ends: { start: 0, end: 0 } };
+  const phone = { startOverOnBar: false, toggle: { width: 44, height: 44 }, disc: { width: 40, height: 40 }, ends: { start: 0, end: 0 } };
   try {
     // Play's disc ends where it did: 6 pt above the edge on a short landscape phone, 18 in portrait.
     // A landscape phone wide enough for the full toolbar (an iPhone 12's 844 pt) meets the timeline's
     // ends the same way. A narrow window driven by a mouse is compact too, and keeps the 48 pt Play and its row.
-    // The bar picks the full toolbar when its row is at least Play (44 pt on a phone, 52 with a mouse)
-    // plus 52 pt per other control wide, and the controls depend on the browser (picture in picture,
-    // fullscreen): 13 in Chromium, 12 where there is no picture in picture. So each width stays clear
-    // of that line for 10 to 14 controls: a 568 pt landscape phone (an iPhone SE, a 536 pt row) and a
-    // 560 pt window (528) are short of the 564 that 10 would take, and 844 (812) fits the 772 of 14.
+    // At the shorter widths Start over moves into More, leaving the remaining controls on the bar.
     for (const [viewport, coarse, want] of [
       [{ width: 568, height: 320 }, true, { ...phone, row: 6 }],
-      [{ width: 844, height: 390 }, true, { ...phone, full: true, row: 6 }],
+      [{ width: 844, height: 390 }, true, { ...phone, startOverOnBar: true, row: 6 }],
       [{ width: 440, height: 956 }, true, { ...phone, row: 18 }],
-      [{ width: 560, height: 480 }, false, { full: false, toggle: { width: 48, height: 48 }, disc: { width: 48, height: 48 }, ends: { start: 0, end: 6 }, row: 18 }],
+      [{ width: 560, height: 480 }, false, { startOverOnBar: false, toggle: { width: 48, height: 48 }, disc: { width: 48, height: 48 }, ends: { start: 0, end: 6 }, row: 18 }],
     ] as const) {
       // Off the watch route first, so the reload leaves no playback running.
       await app.open('/vela/');
@@ -142,6 +138,12 @@ test('a phone\'s button row and full toolbar meet the timeline\'s ends with an o
       await toggle.press('Enter');
       await expect(toggle).toHaveAttribute('aria-label', 'Play');
       await expect.poll(() => rowGeometry(browser), { message: `${viewport.width}×${viewport.height}` }).toEqual(want);
+      if (!want.startOverOnBar) {
+        await screen.getByTestId('player-more-button').press('Enter');
+        await expect(screen.getByTestId('player-start-over')).toBeVisible();
+        await pointer.page.keyboard.press('Escape');
+        await expect(screen.getByTestId('player-menu')).toBeHidden();
+      }
     }
   } finally {
     await app.open('/vela/');
@@ -155,8 +157,8 @@ test('the row follows a change of the primary pointer without a reload', async (
   const restoreWatch = await watchState(browser);
   const pointer = await pointerOf(browser);
   const toggle = screen.getByTestId('player-toggle');
-  const phone = { full: false, toggle: { width: 44, height: 44 }, disc: { width: 40, height: 40 }, ends: { start: 0, end: 0 }, row: 18 };
-  const mouse = { full: false, toggle: { width: 48, height: 48 }, disc: { width: 48, height: 48 }, ends: { start: 0, end: 6 }, row: 18 };
+  const phone = { startOverOnBar: false, toggle: { width: 44, height: 44 }, disc: { width: 40, height: 40 }, ends: { start: 0, end: 0 }, row: 18 };
+  const mouse = { startOverOnBar: false, toggle: { width: 48, height: 48 }, disc: { width: 48, height: 48 }, ends: { start: 0, end: 6 }, row: 18 };
   try {
     await app.open('/vela/');
     await pointer.use(true);

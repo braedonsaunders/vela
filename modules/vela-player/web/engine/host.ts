@@ -43,7 +43,7 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
     if (command.id <= lastCommand) return;
     lastCommand = command.id;
     let failure: Failure | undefined;
-    if (ambient && ['fullscreen', 'pip'].includes(command.type)) {
+    if (props.ambient && ['fullscreen', 'pip'].includes(command.type)) {
       failure = { kind: 'action', message: 'Preview controls are unavailable', recoverable: true };
     } else failure = await engine.command(command);
     if (disposed) return;
@@ -63,7 +63,7 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
       planSession = '';
       planRevision = -1;
     }
-    if ((next.ambient === true) !== ambient) throw new Error('Ambient mode requires a new player view');
+    engine.setAmbient(next.ambient === true);
     if (next.serverError !== lastServerError) {
       lastServerError = next.serverError;
       if (next.serverError) engine.rejectCommand(publicFailure(next.serverError).message);
@@ -120,6 +120,8 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
 
   function update(next: VelaPlayerProps) {
     if (disposed) return;
+    // Silence the departing preview before any authorization or decoder work.
+    if (props.ambient && next.ambient && next.sound?.muted && !surface.video.muted) engine.setSound({ muted: true });
     if (next.videoFill !== props.videoFill) {
       surface.video.style.objectFit = next.videoFill ? 'cover' : 'contain';
     }
@@ -128,7 +130,7 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
     const captionOnly = next.captionInsets !== props.captionInsets &&
       next.plan === props.plan && next.session === props.session && next.command === props.command &&
       next.warmAdmission === props.warmAdmission && next.recoveryRefusal === props.recoveryRefusal &&
-      next.serverError === props.serverError && next.sound === props.sound && next.audioShaping === props.audioShaping && next.videoFill === props.videoFill;
+      next.ambient === props.ambient && next.serverError === props.serverError && next.sound === props.sound && next.audioShaping === props.audioShaping && next.videoFill === props.videoFill;
     props = next;
     if (captionOnly) return;
     const currentRevision = ++revision;

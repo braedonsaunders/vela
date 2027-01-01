@@ -5,9 +5,10 @@
 import type { Snapshot } from '@vela/player-api';
 import { beginGuideUpdate, followsGuideUpdates, guideLineupReading, guideListingsStale, guideUpdateImmediate, guideUpdatePending, guideViewportLineup, hasGuideUpdateSupport, subscribeGuideUpdates, calendarDay, localeContext, guideViewOf, launchDestination, liveTvDestination, refreshGuideLineup, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings, type LiveTvEntry } from '@vela/core';
 import { guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow } from '@vela/core';
-import { advanceGuideClock, guideCalendarDays, guideOpeningFrame, guideOpeningRows, guideFocus, loadGuide, loadGuideRunway, time, guideRetry, LiveRecordings, VelaError, warmGuideListings, type Images, type GuideChannel, type GuideModel, type GuideRunwayModel, type RecordingOffer, type RecordingsApi } from '@vela/core';
-import type { Channel } from '@vela/protocol/types';
+import { advanceGuideClock, guideOpeningFrame, guideOpeningRows, loadGuide, loadGuideRunway, time, guideRetry, LiveRecordings, VelaError, warmGuideListings, type Images, type GuideChannel, type GuideModel, type GuideProgramme, type GuideRunwayModel, type RecordingOffer, type RecordingsApi, guideCalendarDays, guideFocus } from '@vela/core';
+import type { Channel, LivePreviewMode } from '@vela/protocol/types';
 import type { LiveSource } from './source';
+import { guidePreviewModes, type GuideWatchOrigin } from './phone-activation';
 import { Tile, type TileSurface, type TileView } from './tile';
 import { Zap } from './zap';
 import { guideFailure, navigationTiming } from './diagnostics';
@@ -102,7 +103,8 @@ export interface LiveOptions {
   scope: string;
   images?: Images;
   /** Whether a guide may tune by itself, only after an explicit action, or not at all. */
-  previewMode?: import('@vela/protocol/types').LivePreviewMode;
+  previewAudio?: import('./tile').PreviewAudio;
+  previewMode?: LivePreviewMode;
   /** Where the viewer's current channel is remembered across launches. */
   memory: { get(key: string): string | null; set(key: string, value: string): void };
   openingMemory?: { read(): string | null; write(value: string): void; clear(): void };
@@ -114,12 +116,18 @@ export interface LiveOptions {
   onActivity?(): void;
   watchLineup?(): () => void;
   /** Open full-screen live watch; `replace` swaps the watched channel in place. */
-  openWatch(channelId: string, replace: boolean): void;
+  openWatch(channelId: string, replace: boolean, promote?: boolean, origin?: GuideWatchOrigin): void;
+  openGuide?(): void;
   /** Open a programme from the channel's archive full screen (features.liveCatchUp): an ended one, or
    * with `from: 'start'` the one on air from its beginning. Absent: the host has no catch-up. */
   openCatchUp?(channelId: string, programmeId: string, from: 'start' | undefined, replace: boolean, range?: import('@vela/core').ArchiveRange): void;
   /** What the server offers for catch-up and timeshift; absent: neither. */
   catchUp?: import('@vela/core').CatchUpOffer;
+  /** Extra actions supplied by the live provider for this viewer. */
+  programmeActions?(channel: GuideChannel, programme: GuideProgramme): {
+    reminder?: import('./tv-programme-options').ProgrammeMenuCapability;
+    hide?: import('./tv-programme-options').ProgrammeMenuCapability;
+  };
   /** Recording from the guide (features.liveRecording); absent where this viewer cannot record. */
   recordings?: { offer: RecordingOffer; api: RecordingsApi };
 }
@@ -184,6 +192,15 @@ export class LiveController {
   private readEpoch = 0;
   private guideVisit = 0;
   private guideCovered = false;
+  private retainCoveredPreview = false;
+
+  get guidePreviewRetained(): boolean { return this.retainCoveredPreview; }
+
+  retainGuidePreview(retain: boolean): void {
+    if (this.retainCoveredPreview === retain) return;
+    this.retainCoveredPreview = retain;
+    this.sync();
+  }
   private guideRevealing = false;
   private visibleRows?: string[];
   private calendar = 0;
@@ -243,6 +260,8 @@ export class LiveController {
   private inputRestTimer?: ReturnType<typeof setTimeout>;
   private guideRest?: { done: Promise<void>; release(): void };
   private openingLineupReady = false;
+  /** Counts the lineups this guide has started over from; a read that finishes for an older one says nothing about this one. */
+  private lineupEpoch = 0;
   private openingTuneOrder: readonly string[] | undefined;
   private retainedIds: string[] = [];
   private unavailableTimer: ReturnType<typeof setTimeout> | undefined;
@@ -251,6 +270,10 @@ export class LiveController {
   private viewportTimer: ReturnType<typeof setTimeout> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private ambientAllowed = true;
+  private ambientForeground = true;
+  private previewPipCandidate: string | undefined;
+  private previewPipOwner: string | undefined;
+  private previewPipTransition: ReturnType<typeof setTimeout> | undefined;
   private visible = true;
   private quiet = false;
   private canPreview = false;
@@ -267,7 +290,8 @@ export class LiveController {
     this.tile = new Tile(
       options.source,
       () => this.emit(),
-      id => this.watchNow(id, false),
+      (id, promote, origin) => this.watchNow(id, false, promote, origin),
+      options.previewAudio,
     );
     this.homeZap = new Zap(
       HOME_ZAP_WAIT,
@@ -299,7 +323,7 @@ export class LiveController {
     this.guideViewState = guideViewOf(options.guideView);
     this.current = this.compose();
     // A mode other than automatic publishes a view, which reads every field above.
-    this.tile.setMode(options.previewMode ?? 'auto');
+    this.tile.setMode(this.guidePreviewMode);
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -365,6 +389,7 @@ export class LiveController {
         this.guideCovered = false;
         this.guideRevealing = false;
         this.guideVisit++;
+        this.opensUprightGuide = false;
         this.touchLanding = undefined;
         this.timing.clear(this.fallbackLineupTimer);
         this.fallbackLineupTimer = undefined;
@@ -393,6 +418,8 @@ export class LiveController {
       this.sync();
     };
   }
+
+  get guideInForeground(): boolean { return this.visible; }
 
   get guideIsCovered(): boolean { return this.guideCovered; }
 
@@ -452,8 +479,52 @@ export class LiveController {
     this.sync();
   }
 
+  /** The playing phone preview that the host can take into PiP. */
+  setPreviewPipCandidate(sessionId: string | undefined): void {
+    this.previewPipCandidate = sessionId;
+  }
+
+  get guidePictureInPictureHeld(): boolean {
+    return this.previewPipOwner !== undefined || this.previewPipTransition !== undefined;
+  }
+
+  previewPictureInPicture(sessionId: string, active: boolean, closed: boolean): void {
+    if (active) {
+      if (!this.tile.ownsSurface('preview', sessionId)) return;
+      this.clearPreviewPipTransition();
+      this.previewPipOwner = sessionId;
+    } else {
+      if (this.previewPipOwner !== sessionId) return;
+      this.previewPipOwner = undefined;
+      if (!closed && !this.visible) this.awaitPreviewPip();
+      if (!closed) this.viewerActive();
+    }
+    this.sync();
+  }
+
+  private clearPreviewPipTransition(): void {
+    this.timing.clear(this.previewPipTransition);
+    this.previewPipTransition = undefined;
+  }
+
+  private awaitPreviewPip(): void {
+    this.clearPreviewPipTransition();
+    // AppState and the OS PiP callback can arrive in either order.
+    this.previewPipTransition = this.timing.set(() => {
+      this.previewPipTransition = undefined;
+      this.sync();
+    }, 1500);
+  }
+
   /** The app is in the foreground (the tab is visible). */
   setVisible(visible: boolean): void {
+    if (visible && !this.visible) {
+      if (this.guidePictureInPictureHeld) this.viewerActive();
+      this.clearPreviewPipTransition();
+    } else if (!visible && this.visible && this.previewPipCandidate &&
+        this.tile.ownsSurface('preview', this.previewPipCandidate) && !this.previewPipOwner) {
+      this.awaitPreviewPip();
+    }
     this.visible = visible;
     if (!visible) {
       this.refreshOnStart = true;
@@ -463,8 +534,9 @@ export class LiveController {
   }
 
   /** Only the ambient tile follows viewer idleness. The guide and full-screen watch stay open. */
-  setAmbientAllowed(allowed: boolean): void {
+  setAmbientAllowed(allowed: boolean, foreground = allowed): void {
     this.ambientAllowed = allowed;
+    this.ambientForeground = foreground;
     this.sync();
   }
 
@@ -736,6 +808,7 @@ export class LiveController {
     if (drive === 'left' || drive === 'right') this.tvBackward = drive === 'left';
     const channels = tvRunwayRows(rows, first, last).map(row => ({
       id: row.id, kind: 'tv' as const, name: row.name, number: row.number, favorite: row.favorite, artwork: [], archiveDays: row.archiveDays,
+      ...(row.failing && { failing: row.failing }),
     }));
     this.tvViewport = { rows: channels, at, backward: this.tvBackward };
     this.requestTvRunway(channels, at, this.tvBackward, opening);
@@ -990,6 +1063,55 @@ export class LiveController {
 
   // ---- The tile ----
 
+  private get favouriteKey(): string { return `guide-favourites:${this.options.scope}`; }
+
+  readGuideFavourites(): ReadonlyMap<string, boolean> {
+    try {
+      const stored: unknown = JSON.parse(this.options.memory.get(this.favouriteKey) ?? '[]');
+      if (Array.isArray(stored)) return new Map(stored.filter(entry =>
+        Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'boolean'));
+    } catch { /* Unreadable preference data leaves the source favourites in place. */ }
+    return new Map();
+  }
+
+  favouriteGuideChannel(choices: ReadonlyMap<string, boolean>, channel: GuideChannel): ReadonlyMap<string, boolean> {
+    const next = new Map(choices);
+    next.set(channel.id, !channel.favorite);
+    this.options.memory.set(this.favouriteKey, JSON.stringify([...next]));
+    return next;
+  }
+
+  guideProgrammeActions(channel: GuideChannel, programme: GuideProgramme) {
+    return this.options.programmeActions?.(channel, programme);
+  }
+
+  private get previewKey(): string { return `guide-preview:${this.options.scope}`; }
+  private get favouritesFirstKey(): string { return `guide-favourites-first:${this.options.scope}`; }
+
+  /** The preview behaviours this viewer can pick from; empty where the guide has no preview. */
+  get guidePreviewModes(): readonly LivePreviewMode[] {
+    return this.canPreview ? guidePreviewModes(this.options.previewMode ?? 'auto') : [];
+  }
+
+  /** The viewer's remembered behaviour while the server still allows it, else the server's. */
+  get guidePreviewMode(): LivePreviewMode {
+    const offered = this.options.previewMode ?? 'auto';
+    const kept = this.options.memory.get(this.previewKey);
+    return guidePreviewModes(offered).find(mode => mode === kept) ?? offered;
+  }
+
+  setGuidePreview(mode: LivePreviewMode): void {
+    if (!this.guidePreviewModes.includes(mode)) return;
+    this.options.memory.set(this.previewKey, mode);
+    this.tile.setMode(mode);
+    this.sync();
+  }
+
+  get guideFavouritesFirst(): boolean { return this.options.memory.get(this.favouritesFirstKey) !== 'no'; }
+  set guideFavouritesFirst(first: boolean) { this.options.memory.set(this.favouritesFirstKey, first ? 'yes' : 'no'); }
+
+  get guidePreviewEnabled(): boolean { return this.canPreview && this.tile.previewEnabled; }
+
   /** Put a channel on the monitor; a live home remembers it as the viewer's current channel. */
   preview(channelId: string): void {
     this.tile.retune(channelId);
@@ -1015,6 +1137,8 @@ export class LiveController {
   };
 
   private opensGuide = false;
+  private opensUprightGuide = false;
+  private keepsGuideWatchPlace = false;
 
   private held = false;
   private heldTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1053,11 +1177,19 @@ export class LiveController {
     return opens;
   }
 
+  /** Keep the place even when a watch lasted past the ordinary return-to-now interval. */
+  takeGuideWatchPlace(): boolean {
+    const keep = this.keepsGuideWatchPlace;
+    this.keepsGuideWatchPlace = false;
+    return keep;
+  }
+
   /** Show the owned live session full screen. */
-  watch(channelId: string, retainGuide = false): void {
+  watch(channelId: string, retainGuide = false, promote?: boolean, origin?: GuideWatchOrigin): void {
     if (!channelId) return;
+    this.keepsGuideWatchPlace = origin !== undefined;
     const covered = retainGuide && this.coverGuide();
-    this.tile.watch(channelId);
+    this.tile.watch(channelId, promote, origin);
     if (covered) this.sync();
   }
 
@@ -1086,13 +1218,23 @@ export class LiveController {
   }
 
   enterWatch(channelId: string): void {
+    if (channelId && this.recentWatch[0] !== channelId) {
+      this.recentWatch = [channelId, ...this.recentWatch.filter(id => id !== channelId)].slice(0, 12);
+    }
     this.tile.enterWatch(channelId);
     this.releaseGuide();
   }
 
-  leaveWatch(channelId: string): void {
-    if (this.tile.target !== channelId) return;
-    this.tile.leaveWatch();
+  takeUprightGuideOpening(): boolean {
+    const opens = this.opensUprightGuide;
+    this.opensUprightGuide = false;
+    return opens;
+  }
+
+  leaveWatch(channelId: string, sidewaysGuide = false): void {
+    if (this.tile.target !== channelId || !this.tile.view().fullscreen) return;
+    if (sidewaysGuide) this.opensUprightGuide = true;
+    this.tile.leaveWatch(!sidewaysGuide);
     this.sync();
   }
 
@@ -1104,6 +1246,10 @@ export class LiveController {
     this.tile.tuneIn();
   }
 
+  restorePreviewMute(choice: boolean | null): void { this.tile.restorePreviewMute(choice); }
+
+  setListening(playing: boolean): void { this.tile.setListening(playing); }
+
   toggleMute(): void {
     this.tile.toggleMute();
   }
@@ -1114,8 +1260,8 @@ export class LiveController {
     this.tile.tuneIn();
   }
 
-  tileSnapshot(snapshot: Snapshot, surface: TileSurface): boolean {
-    const playing = this.tile.snapshot(snapshot, surface);
+  tileSnapshot(snapshot: Snapshot, surface: TileSurface, reportSound = true): boolean {
+    const playing = this.tile.snapshot(snapshot, surface, reportSound);
     if (playing) this.remember(this.tile.target);
     return playing;
   }
@@ -1130,7 +1276,7 @@ export class LiveController {
   tileFailed(sessionId: string, refusedRevision?: number): void {
     if (!this.tile.ownsSurface('preview', sessionId)) return;
     if (refusedRevision !== undefined && this.tile.view().plan?.revision !== refusedRevision) return;
-    this.tile.fail();
+    this.tile.pictureFailed();
   }
 
   // ---- Flicking ----
@@ -1182,6 +1328,7 @@ export class LiveController {
 
   dispose(): void {
     this.releaseTvTimeHold();
+    this.clearPreviewPipTransition();
     clearTimeout(this.heldTimer);
     this.clockWork.clear();
     this.disposed = true;
@@ -1271,9 +1418,28 @@ export class LiveController {
     try { storage.clear(); } catch { /* The server read still proceeds. */ }
   }
 
-  private watchNow(channelId: string, replace: boolean): void {
+  private recentWatch: string[] = [];
+
+  recentWatchChannels(): readonly string[] { return this.recentWatch; }
+
+  /** The channel last on show full screen: the one opened from the guide, or the one flicked to from there. */
+  get watchedChannel(): string | undefined { return this.recentWatch[0]; }
+
+  /** The time the guide's clock is set to when it runs. */
+  clockNow(): number { return this.timing.now(); }
+
+  openWatchGuide(): void { this.options.openGuide?.(); }
+
+  pickWatchChannel(id: string, playing: string): void {
+    this.watchZap.cancel();
+    if (id !== playing && guideRowById(this.channels(), id)) this.watchNow(id, true);
+  }
+
+  private watchNow(channelId: string, replace: boolean, promote?: boolean, origin?: GuideWatchOrigin): void {
+    this.recentWatch = [channelId, ...this.recentWatch.filter(id => id !== channelId)].slice(0, 12);
     this.remember(channelId);
-    this.options.openWatch(channelId, replace);
+    if (origin) this.options.openWatch(channelId, replace, promote, origin);
+    else this.options.openWatch(channelId, replace, promote);
   }
 
   private get active(): boolean {
@@ -1494,6 +1660,7 @@ export class LiveController {
     this.tvViewport = undefined;
     this.tvVerticalPage = undefined;
     this.openingLineupReady = false;
+    this.lineupEpoch++;
     this.openingTuneOrder = undefined;
     this.completed.clear();
     this.viewportCompleted.clear();
@@ -1526,8 +1693,16 @@ export class LiveController {
     this.clockUntil = 0;
   }
 
+  private measuredGuideSpan: number | undefined;
+
+  setGuideSpan(minutes: number): void {
+    if (this.measuredGuideSpan === minutes) return;
+    this.measuredGuideSpan = minutes;
+    this.updateLiveWidth();
+  }
+
   private get liveWindow(): number {
-    return guideVisibleMinutes(this.guideViewState.zoom, this.guideWidth) + GUIDE_TIME_RESERVE;
+    return (this.measuredGuideSpan ?? guideVisibleMinutes(this.guideViewState.zoom, this.guideWidth)) + GUIDE_TIME_RESERVE;
   }
 
   /** Reserve calendar geometry before the adjacent listings arrive. */
@@ -1710,9 +1885,13 @@ export class LiveController {
       ? useOpeningRows && this.guide?.partialLineup ? base
         : openingChannel ? [openingChannel] : []
       : undefined;
+    const lineupEpoch = this.lineupEpoch;
     const onLineupReady = opening && useOpeningRows ? () => {
-      if (cancelled() || this.openingLineupReady) return;
+      // The rows this read was for may be off screen, or the guide behind a channel, by the time the whole
+      // lineup is here. It is the same lineup all the same, and nothing asks for it a second time.
+      if (this.disposed || this.lineupEpoch !== lineupEpoch || this.openingLineupReady) return;
       this.openingLineupReady = true;
+      this.fetchQueued = true;
       this.scheduleFetch(0);
     } : undefined;
     const openingRows = !foreground && readingGuide && !this.guide ? this.rememberedOpening(openingChannel) : undefined;
@@ -2013,12 +2192,16 @@ export class LiveController {
   }
 
   private updateTile(): void {
-    const inGuide = !this.guideCovered && (this.surfaces.get('guide')?.previews ?? 0) > 0;
+    const inGuide = (!this.guideCovered || this.retainCoveredPreview) && (this.surfaces.get('guide')?.previews ?? 0) > 0;
     const ambient = inGuide || (this.surfaces.get('home')?.previews ?? 0) > 0;
+    // A foreground touch guide can sit under a dialog in another window of the same app.
+    const allowed = inGuide && this.retainCoveredPreview ? this.ambientForeground : this.ambientAllowed;
     if (!inGuide) this.openingTuneOrder = undefined;
     const opening = this.load === 'loading' ? this.openingTuneOrder : undefined;
+    const ready = ambient && this.visible && (this.load === 'ready' || Boolean(opening?.length));
     this.tile.update({
-      open: ambient && this.ambientAllowed && this.visible && (this.load === 'ready' || Boolean(opening?.length)),
+      open: this.guidePictureInPictureHeld || ready && allowed,
+      resting: ready && !allowed,
       order: this.guide?.tuneOrder ?? opening ?? [],
       remembered: this.options.memory.get(this.rememberKey) ?? '',
       quiet: this.quiet,

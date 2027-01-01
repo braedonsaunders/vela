@@ -4,7 +4,7 @@ import { useSheetLength } from '../../sheet-styles';
 // playlists, liked albums and artists (music) or the books and shows under way (spoken word).
 // Collapsed it is an icon rail. Embedded (Your Library on a phone or a TV) it is a plain list.
 import { joinMeta } from '../../meta-line';
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Platform, ScrollView, Text, View } from 'react-native';
 import { durationLabel, msg, number, type Card, type PlaylistModel } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
@@ -12,6 +12,8 @@ import { FocusPressable as Pressable } from '../../focus';
 import { focusTarget } from '../../escape';
 import { systemTvFocus } from '../../tv-focus';
 import { NO_RING, Glyph, useInteraction } from '../../widgets/common/controls';
+import { anchorOf, ToolbarChoices, type Anchor } from '../../widgets/common/choice-panel';
+import { Button } from '../../widgets/library/toolbar-controls';
 import { alpha, Cover, useMediaLook } from '../../widgets/media/parts';
 import { placeOf, useMusic } from './app';
 import { listenedFraction, listeningWords } from './listening';
@@ -28,11 +30,11 @@ function LibraryHeading({ rail, embedded, onToggle }: { rail: boolean; embedded:
   const m = useMediaLook();
   if (rail) return <IconButton symbol="library" label={msg('music.expandLibrary')} onPress={onToggle} size={40} iconSize={24} testID="music-library-expand" />;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(4) }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(4), flexShrink: 1, minWidth: 0 }}>
       {embedded ? null : <IconButton symbol="sidebar" label={msg('music.collapseLibrary')} onPress={onToggle} size={34} iconSize={20} testID="music-library-collapse" />}
-      <View accessibilityRole="header" style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(12), paddingLeft: m.look.sheetPx(embedded ? 0 : 2) }}>
+      <View accessibilityRole="header" style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(12), paddingLeft: m.look.sheetPx(embedded ? 0 : 2), flexShrink: 1, minWidth: 0 }}>
         {embedded ? <Glyph symbol="library" size={24} color={m.ui.inkSecondary} /> : null}
-        <Text style={m.text({ 'font-size': '16px', 'font-weight': '750', color: '$ui.inkSecondary' })}>{msg('music.yourLibrary')}</Text>
+        <Text numberOfLines={1} style={[m.text({ 'font-size': '16px', 'font-weight': '750', color: '$ui.inkSecondary' }), { flexShrink: 1 }]}>{msg('music.yourLibrary')}</Text>
       </View>
     </View>
   );
@@ -59,7 +61,10 @@ function MusicSidebar({ rail, onToggle, embedded = false }: { rail: boolean; onT
   const [selectedFilter, setFilter] = useState<Filter>('all');
   const filters = (['playlists', 'albums', 'artists'] as const).filter(item => item === 'playlists' ? playlistsAvailable !== false : canShowLiked);
   const filter = selectedFilter !== 'all' && filters.includes(selectedFilter) ? selectedFilter : 'all';
-  const [toolsOpen, setToolsOpen] = useState(false);
+  const tools = [
+    ...(importAvailable ? [{ id: 'import', label: msg('music.import'), testID: 'music-tools-import' }] : []),
+    ...(duplicatesAvailable ? [{ id: 'duplicates', label: msg('music.duplicates.menu'), testID: 'music-tools-duplicates' }] : []),
+  ];
   // Embedded in a page that scrolls (Your Library on a phone): a plain list.
   const List = (embedded ? View : ScrollView) as typeof ScrollView;
   const entries: { card: Card; subtitle: string }[] = [
@@ -67,7 +72,6 @@ function MusicSidebar({ rail, onToggle, embedded = false }: { rail: boolean; onT
     ...(filter === 'all' || filter === 'albums' ? liked.albums.map(a => ({ card: a, subtitle: `${msg('media.ui.album')} · ${a.media?.byline ?? ''}` })) : []),
     ...(filter === 'all' || filter === 'artists' ? liked.artists.map(a => ({ card: a, subtitle: msg('media.ui.artist') })) : []),
   ];
-  const toolsActive = app.place.kind === 'import' || app.place.kind === 'duplicates';
   return (
     <View style={{ flex: 1 }} testID="music-library" accessibilityLabel={msg('music.yourLibrary')} {...({ role: 'navigation' } as object)}>
       {embedded ? null : <>
@@ -80,67 +84,15 @@ function MusicSidebar({ rail, onToggle, embedded = false }: { rail: boolean; onT
       </>}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: rail ? 'center' : 'space-between', paddingHorizontal: m.look.sheetPx(rail ? 0 : 16), paddingTop: m.look.sheetPx(14), paddingBottom: m.look.sheetPx(8) }}>
         <LibraryHeading rail={rail} embedded={embedded} onToggle={onToggle} />
-        {!rail && (playlistsAvailable !== false || toolsAvailable) ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(4) }}>
-            {playlistsAvailable !== false ? <IconButton symbol="playlist-add" label={msg('music.newPlaylist')} size={34} iconSize={19} onPress={() => app.drawer({ mode: 'create' })} testID="music-new-playlist" /> : null}
-            {toolsAvailable ? (
-              <IconButton
-                symbol="sliders"
-                label={msg('music.libraryTools')}
-                size={34}
-                iconSize={17}
-                active={toolsOpen || toolsActive}
-                onPress={() => setToolsOpen(open => !open)}
-                testID="music-library-tools"
-              />
-            ) : null}
-          </View>
-        ) : null}
+        {!rail && <View style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(4) }}>
+          {!!filters.length && <ListeningChoices title={msg('library.filters')} icon="filter" testID="music-library-filters"
+            items={[{ id: 'all', label: msg('library.filter.all') }, ...filters.map(id => ({ id, label: msg(`music.${id}`) }))]}
+            selected={filter} onChoose={id => setFilter(id as Filter)} />}
+          {playlistsAvailable !== false && <IconButton symbol="playlist-add" label={msg('music.newPlaylist')} size={34} iconSize={19} onPress={() => app.drawer({ mode: 'create' })} testID="music-new-playlist" />}
+          {toolsAvailable && <ListeningChoices title={msg('music.libraryTools')} icon="sliders" testID="music-library-tools"
+            items={tools} selected={app.place.kind} onChoose={id => { if (id === 'import' || id === 'duplicates') app.go({ kind: id }); }} />}
+        </View>}
       </View>
-      {!rail && toolsAvailable && toolsOpen ? (
-        <View
-          testID="music-library-tools-menu"
-          style={{
-            marginHorizontal: m.look.sheetPx(12),
-            marginBottom: m.look.sheetPx(10),
-            padding: m.look.sheetPx(6),
-            borderRadius: m.look.sheetPx(12),
-            backgroundColor: alpha(m.ui.ink, 0.06),
-            borderWidth: m.look.sheetPx(1),
-            borderColor: m.ui.glassEdge,
-            gap: m.look.sheetPx(2),
-          }}>
-          {importAvailable ? (
-            <LibraryToolItem
-              symbol="playlist-add"
-              label={msg('music.import')}
-              active={app.place.kind === 'import'}
-              testID="music-tools-import"
-              onPress={() => {
-                setToolsOpen(false);
-                app.go({ kind: 'import' });
-              }}
-            />
-          ) : null}
-          {duplicatesAvailable ? (
-            <LibraryToolItem
-              symbol="layers"
-              label={msg('music.duplicates.menu')}
-              active={app.place.kind === 'duplicates'}
-              testID="music-tools-duplicates"
-              onPress={() => {
-                setToolsOpen(false);
-                app.go({ kind: 'duplicates' });
-              }}
-            />
-          ) : null}
-        </View>
-      ) : null}
-      {!rail && filters.length ? (
-        <View style={{ flexDirection: 'row', gap: m.look.sheetPx(8), paddingHorizontal: m.look.sheetPx(16), paddingBottom: m.look.sheetPx(10) }} accessibilityRole="radiogroup">
-          {filters.map(f => <Chip key={f} label={msg(`music.${f}`)} on={filter === f} onPress={() => setFilter(filter === f ? 'all' : f)} />)}
-        </View>
-      ) : null}
       <List style={embedded ? undefined : { flex: 1 }} {...(embedded ? {} : { contentContainerStyle: { paddingHorizontal: 8, paddingBottom: 12 } })}>
         <View style={embedded ? { paddingHorizontal: m.look.sheetPx(8) } : undefined}>
         {canShowLiked && (filter === 'all' || filter === 'playlists')
@@ -156,46 +108,19 @@ function MusicSidebar({ rail, onToggle, embedded = false }: { rail: boolean; onT
   );
 }
 
-function LibraryToolItem({
-  symbol,
-  label,
-  active,
-  testID,
-  onPress,
-}: {
-  symbol: string;
-  label: string;
-  active: boolean;
-  testID: string;
-  onPress(): void;
+function ListeningChoices({ title, icon, items, testID, selected, onChoose }: {
+  title: string; icon: string; items: readonly { id: string; label: string; testID?: string }[];
+  testID: string; selected: string; onChoose(id: string): void;
 }) {
-  const m = useMediaLook();
-  const { state, handlers } = useInteraction();
-  const lit = state.hover || state.focus;
-  return (
-    <Pressable
-      {...handlers}
-      onPress={onPress}
-      testID={testID}
-      accessibilityRole="menuitem"
-      accessibilityLabel={label}
-      style={[
-        NO_RING,
-        {
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: m.look.sheetPx(10),
-          paddingHorizontal: m.look.sheetPx(10),
-          paddingVertical: m.look.sheetPx(8),
-          borderRadius: m.look.sheetPx(8),
-          backgroundColor: active ? alpha(m.ui.accent, 0.16) : lit ? m.ui.control : 'transparent',
-        },
-        transition('background-color', 120),
-      ]}>
-      <Glyph symbol={symbol} size={17} color={active ? m.ui.accent : lit ? m.ui.ink : m.ui.inkSecondary} />
-      <Text style={m.text({ 'font-size': '14px', 'font-weight': '650', color: active ? m.ui.accent : '$ui.ink' })}>{label}</Text>
-    </Pressable>
-  );
+  const button = useRef<ComponentRef<typeof Button>>(null);
+  const [open, setOpen] = useState<{ anchor?: Anchor }>();
+  const active = !!selected && selected !== 'all' && items.some(item => item.id === selected);
+  return <>
+    <Button ref={button} testID={testID} label={title} icon={icon} iconOnly selected={active} expanded={!!open}
+      onPress={() => anchorOf(button.current, anchor => setOpen({ anchor }))} />
+    {open && <ToolbarChoices title={title} items={items} anchor={open.anchor} selected={selected}
+      onChoose={id => { setOpen(undefined); onChoose(id); }} onClose={() => setOpen(undefined)} />}
+  </>;
 }
 
 /** Your Library for spoken word: the library's books or shows, the viewer's under way first, with
@@ -235,12 +160,11 @@ function SpokenSidebar({ rail, onToggle, embedded = false }: { rail: boolean; on
       </>}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: rail ? 'center' : 'flex-start', paddingHorizontal: m.look.sheetPx(rail ? 0 : 16), paddingTop: m.look.sheetPx(14), paddingBottom: m.look.sheetPx(8) }}>
         <LibraryHeading rail={rail} embedded={embedded} onToggle={onToggle} />
+        {!rail && <ListeningChoices title={msg('library.filters')} icon="filter" testID="music-library-filters"
+          items={[{ id: '', label: msg('library.filter.all') },
+            ...words.filters.filter(f => f.role !== 'saved' || favoritesAllowed).map(f => ({ id: f.role, label: msg(f.label) }))]}
+          selected={filter} onChoose={setFilter} />}
       </View>
-      {!rail ? (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: m.look.sheetPx(8), paddingHorizontal: m.look.sheetPx(16), paddingBottom: m.look.sheetPx(10) }} accessibilityRole="radiogroup">
-          {words.filters.filter(f => f.role !== 'saved' || favoritesAllowed).map(f => <Chip key={f.role} label={msg(f.label)} on={filter === f.role} onPress={() => setFilter(filter === f.role ? '' : f.role)} />)}
-        </View>
-      ) : null}
       <List style={embedded ? undefined : { flex: 1 }} {...(embedded ? {} : { contentContainerStyle: { paddingHorizontal: 8, paddingBottom: 12 } })}>
         <View style={embedded ? { paddingHorizontal: m.look.sheetPx(8) } : undefined}>
           {shown.map(card => {

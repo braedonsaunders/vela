@@ -66,6 +66,8 @@ export interface VelaPlatform {
   /** Start an account-authorization window from the viewer's press, before network work loses
    * the browser's user gesture. Browser and desktop hosts provide this; TVs and native apps do not. */
   beginExternalAuth?(): ExternalAuthWindow;
+  /** Hosts that link with both PINs can check Plex again when the viewer returns to the app. */
+  onPlexForeground?(listener: () => void): () => void;
   /** This device plays YouTube trailers in YouTube's privacy-enhanced embed when the server allows it
    * (platformEmbedsTrailers: browsers, desktops, phones and tablets; never TVs). */
   trailerEmbed?: boolean;

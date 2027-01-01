@@ -57,6 +57,7 @@ export class Session {
   private readonly connections = new Map<string, Connection>();
   private readonly resetListeners = new Set<(kind: ResetKind, refused?: boolean) => void>();
   private readonly serverSessionListeners = new Set<(id: string) => void>();
+  private readonly sessionEndRevisions = new Map<string, number>();
   private readonly forgetListeners = new Set<(id: string) => void>();
   private relocator: PlexRelocatorHandle | undefined;
   /** The server last read as selected: undefined before the first read, '' while there is none. */
@@ -236,6 +237,15 @@ export class Session {
 
   serverSessionChanged(id: string): void {
     for (const listener of this.serverSessionListeners) listener(id);
+  }
+
+  /** Let background work notice sign-out before the old credential is cleared. */
+  noteSessionEnd(id: string): void {
+    this.sessionEndRevisions.set(id, this.sessionEndRevision(id) + 1);
+  }
+
+  sessionEndRevision(id: string): number {
+    return this.sessionEndRevisions.get(id) ?? 0;
   }
 
   /** The viewer signed in or out: everything read for the previous viewer is dropped. */
@@ -432,7 +442,7 @@ export class Session {
     if (this.ownerRevision !== undefined && (revision ?? -1) < this.ownerRevision) return;
     this.ownerRevision = revision;
     const next = ownerOnly && this.features
-      ? { ...this.features, favorites: features.favorites, playlists: features.playlists, calendar: features.calendar, watchlist: features.watchlist, clientDiagnostics: features.clientDiagnostics }
+      ? { ...this.features, favorites: features.favorites, playlists: features.playlists, calendar: features.calendar, watchlist: features.watchlist, liveReminders: features.liveReminders, clientDiagnostics: features.clientDiagnostics }
       : features;
     this.features = next;
     this.publishOwnerFeatures?.(ownerFeatures(next));

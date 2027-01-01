@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { GuideChannel, GuideProgramme } from '@vela/core';
+import { guideCellTitleFits, guideCellInset } from '../src/widgets/guide/geometry';
 import { rowDrawing } from '../src/widgets/guide/drawing';
 import type { GuideLook } from '../src/widgets/guide/look';
 
@@ -16,7 +17,7 @@ test('native rows use shared time geometry and retain complete programme bounds 
   expect(drawing.originX).toBe(720);
   expect(drawing.width).toBe(1080);
   expect(drawing.cells[0]).toMatchObject({ x: -358, width: 1076, elapsed: 540, title: 'Sport', detail: '90 min left' });
-  expect(drawing.cells[1]).toMatchObject({ x: 722, width: 26, title: '', detail: '' });
+  expect(drawing.cells[1]).toMatchObject({ x: 722, width: 26, title: 'News', detail: '' });
   expect(drawing.cells[0]!.label).toContain('Sport');
   expect(drawing.cells[1]!.label).toContain('News');
   expect(drawing.cells[1]!.label).toContain('Sports');
@@ -26,4 +27,12 @@ test('native rows use shared time geometry and retain complete programme bounds 
     6, 96, { from: 120, to: 300 }, 150, look, false, undefined, true, true, false);
   expect(touch.cells[0]!.android?.label).toContain('Sports. Sport. 1 PM');
   expect(touch.cells[0]!.label).toBe('');
+});
+
+test('programme titles follow painted width even for a short duration', () => {
+  expect(guideCellInset(55)).toBe(5);
+  expect(guideCellTitleFits(55, 16)).toBe(true);
+  expect(guideCellTitleFits(42, 14)).toBe(true);
+  expect(guideCellTitleFits(26, 14)).toBe(false);
+  expect(guideCellInset(80)).toBe(12);
 });

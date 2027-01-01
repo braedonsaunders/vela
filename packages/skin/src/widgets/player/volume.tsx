@@ -14,6 +14,7 @@ interface Props {
   send(command: CommandInput): void;
   onActive(active: boolean): void;
   slider: boolean;
+  hideMute?: boolean;
   showMutedLevel?: boolean;
   NativeSlider?: React.ComponentType<NativeControlsVolumeProps>;
 }
@@ -26,18 +27,18 @@ export function volumeSliderWidth(look: PlayerLook) {
   return look.size(SLIDER_WIDTH) + look.size(SLIDER_MARGIN) + look.size(VOLUME_GAP);
 }
 
-export function Volume({ look, view, send, onActive, slider, NativeSlider, showMutedLevel }: Props) {
+export function Volume({ look, view, send, onActive, slider, NativeSlider, showMutedLevel, hideMute }: Props) {
   const silent = view.muted || view.volume <= 0;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: look.size(VOLUME_GAP) }}>
-      <ChromeButton
+      {!hideMute ? <ChromeButton
         look={look}
         icon={silent ? 'speakerMute' : 'speaker'}
         label={view.muted ? msg('ui.unmute') : msg('ui.mute')}
         selected={view.muted}
         testID="player-mute"
         onPress={() => send({ type: 'mute', muted: !view.muted })}
-      />
+      /> : null}
       {slider && NativeSlider ? (
         <NativeSlider level={showMutedLevel ? view.volume : silent ? 0 : view.volume} label={msg('ui.volume')}
           track={look.size(4)} knob={look.size(12)} trackColor={look.trackStrong} ink={look.ink}

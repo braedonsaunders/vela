@@ -108,6 +108,38 @@ test('look further ahead during a fast forward scroll', () => {
 const { planCollection } = await import('../../src/collection/plan');
 const { ROOT_TEXT } = await import('../../src/text-inheritance');
 
+test('TV poster shelves share their heading gutter at every interface size', async () => {
+  const { velaBase } = await import('../../src/resolve/base');
+  const { boxTranslation, filled } = await import('../../src/render-shared');
+  const { tvPixelScale } = await import('../../src/tv-pixel-scale');
+  const doc = resolveDocument({ ...velaBase, routes: { ...velaBase.routes, library: { type: 'use', template: 'velaRow' } } },
+    1920, 'en', undefined, { tv: true });
+  const shelf = doc.routes.library;
+  if (shelf?.kind !== 'box') throw Error('expected a shelf');
+  const [heading, rail] = shelf.children;
+  if (heading?.kind !== 'widget' || heading.widget !== 'rowLink' || rail?.kind !== 'box') throw Error('expected a heading and poster rail');
+  const card = { id: 'one', kind: 'movie', name: 'One', poster: '/poster', contextParts: [], genres: [] } as Partial<Card> as Card;
+  const row = { id: 'row', name: 'Continue Watching', items: [card], presentation: '' } as NonNullable<Ctx['row']>;
+  const ctx = { index: 0, row };
+  const env = { route: 'library', load: 'ready', tv: true } as Env;
+  const translateHeading = boxTranslation(filled(heading.base.style, ctx, env, false), ROOT_TEXT.fontSize);
+  for (const width of [960, 1920]) {
+    const height = width * 9 / 16;
+    for (const [tvInterfaceSize, multiplier] of [['small', 1], ['normal', 1.2], ['large', 1.4]] as const) {
+      const viewport = { width, height, tvInterfaceSize, pxScale: tvPixelScale(width, height, tvInterfaceSize),
+        insets: { top: 0, bottom: 0, left: 0, right: 0 } };
+      const host = { doc, env, viewport, nativeCollections: { NativeRows: () => null, NativeGrid: () => null },
+        image: (uri: string) => ({ uri }), dispatch() {}, setQuery() {}, setFlag() {}, loadMore() {} } satisfies SkinHost;
+      const lane = planCollection(rail, ctx, host, ROOT_TEXT, width, 1, false, true, true)?.lanes[0]?.lane;
+      const headingStyle = translateHeading(viewport).style;
+      expect(headingStyle.paddingLeft).toBe(lane?.leading);
+      expect(headingStyle.paddingRight).toBe(lane?.trailing);
+      expect(lane?.cardWidth).toBeCloseTo(width * 0.124 * multiplier, 1);
+      expect(lane?.columnGap).toBeCloseTo(18 * viewport.pxScale);
+    }
+  }
+});
+
 test.each(skins)('%s preserves the Home shell and plans compatible shelves and a sparse grid', async id => {
   const module = await import(id === 'cinematic' ? '@vela/protocol/fixtures/skins/cinematic' : `@vela/protocol/fixtures/skins/${id}/document`);
   const doc = resolveDocument(module.cinematicDoc ?? module.default, 1920);
@@ -226,6 +258,47 @@ test('the fixed track reserves focus-only captions and ignores absolute artwork'
     { kind: 'image', parent: 1, style: { position: 'absolute', height: 1000 }, uri: '/art', fit: 'cover' },
     { kind: 'text', parent: 0, style: { lineHeight: 12 }, text: 'Title', lines: 2 },
   ], 100, 1.5)).toBe(194);
+});
+
+test('a card title keeps the line limit its skin gives it', async () => {
+  const { cinematicDoc } = await import('@vela/protocol/fixtures/skins/cinematic');
+  const card = { id: 'one', kind: 'movie', name: 'Coastal Anthology: Five Years of Driftwood', contextParts: [], genres: [] } as Partial<Card> as Card;
+  for (const [width, lines] of [[390, 2], [1024, 1]] as const) {
+    const cards: RNode[] = [];
+    visit(resolveDocument(cinematicDoc, width).routes.library, repeat => { if (repeat.over === 'library.items') cards.push(repeat.item); });
+    const compiler = compileCollectionCard(cards[0]!);
+    if ('unsupported' in compiler) throw Error(compiler.unsupported);
+    const drawn = compiler.bind('one', { index: 0, card }, { route: 'library', tv: false } as Env, {
+      viewport: { width, height: 800, insets: { top: 0, bottom: 0, left: 0, right: 0 } }, image: uri => ({ uri }) });
+    expect(drawn.rest.flatMap(command => command.kind === 'text' && command.text === card.name ? [command.lines] : [])).toContain(lines);
+  }
+});
+
+test('a shelf reserves the lines its titles need, and a grid the most they may take', async () => {
+  const { collectionCardHeight } = await import('../../src/collection/plan');
+  const card = (text: string) => [{ kind: 'text' as const, parent: -1, style: { fontSize: 10, lineHeight: 12 }, text, lines: 2 }];
+  expect(collectionCardHeight(card('Short'), 100, 1, true)).toBe(12);
+  expect(collectionCardHeight(card('A much longer title'), 100, 1, true)).toBe(24);
+  expect(collectionCardHeight(card('A title that would take three lines or more'), 100, 1, true)).toBe(24);
+  expect(collectionCardHeight(card('海岸選集漂流木の五年間'), 100, 1, true)).toBe(24);
+  expect(collectionCardHeight(card('Short'), 100, 1)).toBe(24);
+});
+
+test('the fixed track reserves every line of a caption that wraps', async () => {
+  const { collectionCardHeight } = await import('../../src/collection/plan');
+  const context = (width: number) => collectionCardHeight([
+    { kind: 'box', parent: -1, style: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 10, columnGap: 22 } },
+    { kind: 'box', parent: 0, style: { position: 'relative', maxWidth: '100%' } },
+    { kind: 'text', parent: 1, style: { fontSize: 12, lineHeight: 15 }, text: 'Meridian Station' },
+    { kind: 'box', parent: 0, style: { position: 'relative', maxWidth: '100%' } },
+    { kind: 'text', parent: 3, style: { position: 'absolute', width: 22, fontSize: 12, lineHeight: 15 }, text: '·' },
+    { kind: 'text', parent: 3, style: { fontSize: 12, lineHeight: 15 }, text: 'Season 1' },
+    { kind: 'box', parent: 0, style: { position: 'relative', maxWidth: '100%' } },
+    { kind: 'text', parent: 6, style: { fontSize: 12, lineHeight: 15 }, text: 'Episode 2' },
+  ], width, 1);
+  expect(context(400)).toBe(15);
+  expect(context(160)).toBe(40);
+  expect(context(90)).toBe(65);
 });
 
 test('the search plan keeps its React header and accesses a distant card by index', async () => {

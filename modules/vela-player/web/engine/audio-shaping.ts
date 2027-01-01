@@ -1,5 +1,6 @@
 import type { AudioShapingDSP } from '@vela/player-api';
 import type { Snapshot } from './model';
+import { OutputPace } from './output-pace';
 import { loadProgrammeLoudness } from './programme-loudness-worklet';
 
 export type AudioShapingState = NonNullable<Snapshot['audioShapingState']>;
@@ -159,6 +160,7 @@ export class AudioShapingGraph {
 /** An element can only acquire one source node. Leave it on a neutral graph after a toggle off. */
 export class ElementAudioShaping {
   private context?: AudioContext;
+  private pace?: OutputPace;
   private source?: MediaElementAudioSourceNode;
   private graph?: AudioShapingGraph;
   private settings?: AudioShapingDSP;
@@ -167,6 +169,9 @@ export class ElementAudioShaping {
   private disposed = false;
 
   constructor(private readonly element: HTMLMediaElement, private readonly changed: () => void) {}
+
+  // An element routed through a context plays at that context's speed.
+  private readonly paced = () => this.pace?.set(!!this.source && !this.element.paused);
 
   get state(): AudioShapingState {
     if (this.failed) return 'unavailable';
@@ -178,6 +183,7 @@ export class ElementAudioShaping {
     void this.context.resume().then(() => {
       if (this.disposed || this.failed || !this.settings) return;
       if (!this.source) this.source = this.context!.createMediaElementSource(this.element);
+      this.paced();
       this.configure();
       this.changed();
     }).catch(() => {
@@ -209,6 +215,8 @@ export class ElementAudioShaping {
     if (!this.context) {
       try {
         this.context = new AudioContext({ latencyHint: 'interactive' });
+        this.pace = new OutputPace(this.context);
+        for (const event of ['play', 'pause', 'ended']) this.element.addEventListener(event, this.paced);
         const page = this.element.ownerDocument;
         page.addEventListener('pointerdown', this.resume);
         page.addEventListener('keydown', this.resume);
@@ -224,6 +232,7 @@ export class ElementAudioShaping {
     this.disposed = true;
     this.element.ownerDocument.removeEventListener('pointerdown', this.resume);
     this.element.ownerDocument.removeEventListener('keydown', this.resume);
+    for (const event of ['play', 'pause', 'ended']) this.element.removeEventListener(event, this.paced);
     this.source?.disconnect();
     this.graph?.dispose();
     void this.context?.close().catch(() => {});

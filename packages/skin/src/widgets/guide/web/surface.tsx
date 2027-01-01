@@ -1,10 +1,12 @@
+import { guideChannelFailureLabel } from '../channel-failure';
+import { guideChannelStarLabel } from '../channel-star';
 import { viewportGuideDay } from '../viewport-day';
 import { restingGuideName } from '../name-motion';
 import { WebGuideNameMotion } from './name-motion';
 import { msg, type RecordingMark } from '@vela/core';
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { NativeGuideProps, NativeGuideSurface } from '../native-grid';
-import { cellId, gapId, railId } from '../geometry';
+import { cellId, gapId, programmeBox, railId } from '../geometry';
 import { firstEndingAfter, GuideEngine, type Direction } from './engine';
 import { GuidePainter } from './paint';
 
@@ -12,6 +14,9 @@ type Target = { id: string; label: string; channel: string; index: number; minut
   recording?: RecordingMark; left: number; top: number; width: number; height: number; rail?: boolean };
 type Nodes = { root: HTMLDivElement; canvas: HTMLCanvasElement; scroll: HTMLDivElement; spacer: HTMLDivElement;
   buttons: HTMLDivElement; textSize: HTMLSpanElement; top: HTMLButtonElement };
+import { GUIDE_HOLD_MS, guideBackAction, guideSelectAction, opensTvGuideGroups } from '../tv-guide-keys';
+import { isTvFormFactor } from '../../../tv-focus';
+
 const directions = new Set<string>(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown']);
 const REST_WINDOW = 120;
 const WINDOW_INTERVAL = 100;
@@ -88,9 +93,20 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     scrollTop = scroll.scrollTop;
   }
 
-  function scrollChanged() {
+  // Safari can report the viewer's last scroll only once the page they opened covers the guide, or not
+  // at all when the guide is hidden first. The offsets themselves are already right.
+  function keepScroll() {
     const nextLeft = scroll.scrollLeft * scrollDirection(), nextTop = scroll.scrollTop;
-    if (!read().active || root.clientHeight === 0 || nextLeft === left && nextTop === scrollTop) return;
+    if (!nativeScroll || root.clientHeight === 0 || nextLeft === left && nextTop === scrollTop) return;
+    left = nextLeft;
+    scrollTop = nextTop;
+    engine.scroll(left, scrollTop);
+  }
+
+  function scrollChanged() {
+    if (!read().active) { keepScroll(); return; }
+    const nextLeft = scroll.scrollLeft * scrollDirection(), nextTop = scroll.scrollTop;
+    if (root.clientHeight === 0 || nextLeft === left && nextTop === scrollTop) return;
     if (!nativeScroll) {
       // A focus or layout update can nudge the browser's scroll offset. A
       // keyboard step, including one waiting for listings, owns it until
@@ -139,9 +155,10 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     const channel = engine.channels[index];
     if (!channel) return;
     const row = engine.rows.get(channel.id);
-    const rowTop = index * engine.rowHeight + 5;
+    const box = programmeBox(engine.rowHeight);
+    const rowTop = index * engine.rowHeight + box.top;
     const top = Math.max(rowTop, engine.y);
-    const height = Math.max(1, Math.min(rowTop + engine.rowHeight - 11, engine.y + engine.body) - top);
+    const height = Math.max(1, Math.min(rowTop + box.height, engine.y + engine.body) - top);
     const bounds = (start: number, end: number) => {
       const left = Math.max(engine.x + 6, Math.min(engine.x + engine.timeline - 7, start * engine.scale + 2));
       const right = Math.min(engine.x + engine.timeline - 6, end * engine.scale - 2);
@@ -166,11 +183,12 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   function channelTarget(index: number, minute: number): Target | undefined {
     const channel = engine.channels[index];
     if (!channel) return;
-    const rowTop = index * engine.rowHeight + 5;
+    const box = programmeBox(engine.rowHeight);
+    const rowTop = index * engine.rowHeight + box.top;
     const top = Math.max(rowTop, engine.y);
-    return { id: `guide-empty-${channel.id}`, label: msg('ui.watchChannel', { channel: channel.name }), channel: channel.id, index, minute,
+    return { id: `guide-empty-${channel.id}`, label: guideChannelFailureLabel(msg('ui.watchChannel', { channel: channel.name }), engine.channelFailure(channel)), channel: channel.id, index, minute,
       left: engine.x + engine.rail + 6, top, width: Math.max(1, engine.timeline - 12),
-      height: Math.max(1, Math.min(rowTop + engine.rowHeight - 11, engine.y + engine.body) - top) };
+      height: Math.max(1, Math.min(rowTop + box.height, engine.y + engine.body) - top) };
   }
 
   function marker(node: HTMLButtonElement, mark: 'replay' | 'recording', testId: string | undefined, left: number) {
@@ -218,7 +236,8 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   function railTarget(index: number): Target | undefined {
     const channel = engine.channels[index];
     if (!channel) return;
-    return { id: railId(channel.id), label: msg('ui.watchChannel', { channel: channel.name }),
+    return { id: railId(channel.id), label: guideChannelFailureLabel(guideChannelStarLabel(msg('ui.watchChannel', { channel: channel.name }),
+      engine.favourite(channel)), engine.channelFailure(channel)),
       channel: channel.id, index, minute: engine.minute, rail: true,
       left: scroll.scrollLeft * scrollDirection(), top: index * engine.rowHeight, width: engine.rail, height: engine.rowHeight };
   }
@@ -319,24 +338,25 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       }
     }
     for (const node of orderedNodes) setParked(node, motion && node !== activeButton());
-    top.hidden = engine.y < engine.body;
+    top.hidden = read().topInToolbar === true || engine.y < engine.body;
   }
 
-  function sendSelection(press = false, target?: Target) {
+  function sendSelection(press = false, target?: Target, options = false) {
     const props = read();
     const focus = target ?? selectedTarget();
     const channel = focus?.channel ?? engine.channel?.id;
     if (!channel) return;
     const minute = focus?.minute ?? engine.minute;
-    const key = `${channel}:${focus?.programme ?? ''}:${Math.floor(minute)}:${openingSelection}`;
-    if (!press && key === selectionKey) return;
+    const focused = Boolean(activeButton());
+    const key = `${channel}:${focus?.programme ?? ''}:${Math.floor(minute)}:${openingSelection}:${focused}`;
+    if (!press && !options && key === selectionKey) return;
     selectionKey = key;
     // The hit target and its airing time belong to the same painted listings.
     // A newer controller read can arrive between drawing the button and Select.
     const watch = press && focus && !focus.programme;
     props.onProgramme({ nativeEvent: { channel, minute, id: focus?.programme,
-      press, focused: Boolean(activeButton()), startsAt: engine.data?.startsAt, opening: openingSelection && !press,
-      action: watch ? 'watch' : !press ? 'details' : undefined } });
+      press, focused, startsAt: engine.data?.startsAt, opening: openingSelection && !press,
+      action: options ? 'options' : watch ? 'watch' : !press ? 'details' : undefined } });
   }
 
   function publishWindow(now: number, resting: boolean) {
@@ -374,6 +394,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     if ((!moving && !firstPicture) || focusRequest) moveScroller();
     const changed = x !== engine.x || y !== engine.y;
     painter.focusRail(focusRail);
+    painter.showFocus(!read().panelOpen);
     const repaint = dirty || changed || index !== engine.index || minute !== engine.minute;
     if (repaint) {
       const diagnostics = read().diagnostics;
@@ -447,22 +468,55 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     names.stop();
     engine.stop();
     held = undefined;
+    clearTimeout(pendingLeft);
+    pendingLeft = undefined;
+    backStart = undefined;
+    selectStart = undefined;
     invalidate();
   }
 
   function keyDown(event: KeyboardEvent) {
     const target = metadata.get(event.target as HTMLButtonElement);
-    if (!read().active || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (!read().active || read().panelOpen || event.altKey || event.metaKey || event.ctrlKey) return;
     const key = event.key;
     if (key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
       engine.stop();
       held = undefined;
+      if (read().holdBack) { backStart ??= event.timeStamp; return; }
       read().onExit({ nativeEvent: { toolbar: false, escape: true } });
       return;
     }
     if (!target) return;
+    if (key === 'ArrowLeft' && isTvFormFactor() && (pendingLeft !== undefined ||
+        !event.repeat && opensTvGuideGroups(target.minute, read().data.now))) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (pendingLeft === undefined) pendingLeft = setTimeout(() => {
+        pendingLeft = undefined;
+        if (!read().active) return;
+        held = key;
+        names.stop();
+        nativeScroll = false;
+        engine.keyDown('ArrowLeft', view.performance.now());
+        selectionPending = true;
+        invalidate();
+      }, GUIDE_HOLD_MS);
+      return;
+    }
+    if (isTvFormFactor() && (key === 'ContextMenu' || key === 'Menu' || key === 'F10' && event.shiftKey)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat && target.programme) sendSelection(false, target, true);
+      return;
+    }
+    if (isTvFormFactor() && key === 'Enter' && target.programme) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) selectStart = { at: event.timeStamp, target };
+      return;
+    }
     if (key === 'Enter') {
       // Activate the programme on this keydown. The next listings frame can
       // move a transparent button before the browser dispatches its click.
@@ -514,7 +568,29 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     invalidate();
   }
 
+  let selectStart: { at: number; target: Target } | undefined;
+  let backStart: number | undefined;
+  let pendingLeft: ReturnType<typeof setTimeout> | undefined;
   function keyUp(event: KeyboardEvent) {
+    if (event.key === 'Enter' && selectStart) {
+      const { at, target } = selectStart;
+      selectStart = undefined;
+      const options = guideSelectAction(event.timeStamp - at) === 'options';
+      if (read().active) sendSelection(!options, target, options);
+      return;
+    }
+    if (event.key === 'Escape' && backStart !== undefined) {
+      const heldBack = guideBackAction(event.timeStamp - backStart, true, true) === 'watchPreview';
+      backStart = undefined;
+      if (read().active) read().onExit({ nativeEvent: { toolbar: false, escape: !heldBack, heldBack } });
+      return;
+    }
+    if (event.key === 'ArrowLeft' && pendingLeft !== undefined) {
+      clearTimeout(pendingLeft);
+      pendingLeft = undefined;
+      if (read().active) read().onExit({ nativeEvent: { toolbar: false, groups: true } });
+      return;
+    }
     if (held !== event.key) return;
     held = undefined;
     engine.keyUp();
@@ -641,6 +717,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
 
   return {
     update(props: NativeGuideProps) {
+      if (!props.active) keepScroll();
       const resizedLineup = props.channels.length !== engine.channels.length;
       if (engine.channels !== props.channels) names.stop();
       const oldChannel = engine.channel?.id;
@@ -659,7 +736,8 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       else if (resizedLineup) layout();
       if (engine.setCommand(props.command)) {
         if (!props.command.retainPosition) { nativeScroll = false; names.stop(); }
-        focusRequest = props.command.focus;
+        focusRequest = !props.panelOpen && (props.command.focus || !!(props.command.restoreSelection && activeButton()));
+        if (focusRequest) selectionKey = '';
         // A retained opening command may arrive after the viewer has already
         // entered the rail. Keep the lane while a grid button holds focus.
         if (focusRequest && (!props.command.retainPosition || !activeButton())) focusRail = false;
@@ -673,6 +751,8 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       invalidate();
     },
     dispose() {
+      clearTimeout(pendingLeft);
+      keepScroll();
       disposed = true;
       names.dispose();
       reduceMotion.removeEventListener?.('change', motionPreferenceChanged);
@@ -736,6 +816,17 @@ function CanvasGuide(props: NativeGuideProps) {
       <canvas ref={canvas} aria-hidden="true"
         style={{ ...layer, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 1, transform: 'translateZ(0)' }} />
     </div>
+    {props.data.web?.touch ? (['earlier', 'later'] as const).map(action => (
+      <button key={action} type="button" className="vela-guide-time-action"
+        onClick={() => props.onProgramme({ nativeEvent: { channel: '', minute: 0, press: false, action } })}>
+        {msg(action === 'earlier' ? 'ui.earlierProgrammes' : 'ui.laterProgrammes')}
+      </button>
+    )) : null}
+    <style>{'.vela-guide-time-action:not(:focus){position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}.vela-guide-time-action:focus{position:relative;z-index:3}'}</style>
+    {props.data.web?.touch ? <button type="button" aria-label={msg('live.jumpToNow')}
+      onClick={() => props.onProgramme({ nativeEvent: { channel: '', minute: 0, press: false, action: 'now' } })}
+      style={{ position: 'absolute', top: 0, insetInlineStart: props.data.rail, insetInlineEnd: 0,
+        height: props.data.web.ruler, zIndex: 2, border: 0, background: 'transparent' }} /> : null}
     <button ref={top} type="button" hidden data-testid="guide-back-to-top" aria-label={msg('live.backToTop')}
       style={{ position: 'absolute', bottom: 16, insetInlineEnd: 16, zIndex: 3, borderRadius: look?.radiusControl ?? 20,
         padding: '9px 14px', fontSize: '0.875rem', cursor: 'pointer', color: look?.ink, background: look?.ui.popover,

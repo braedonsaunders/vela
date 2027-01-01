@@ -1,4 +1,6 @@
+import type { GuideChannelIdentity } from './channel-layout';
 import { guideClockChannel, msg, type GuideChannel } from '@vela/core';
+import type { PhoneGuideActivation } from './phone-activation';
 import { RULER } from './geometry';
 import type { GuideLook } from './look';
 
@@ -7,6 +9,14 @@ export interface TouchGuideStyle {
   nowList: boolean;
   small: boolean;
   phone: boolean;
+  fixedPreview?: boolean;
+  compactRows?: boolean;
+  landscapeRows?: boolean;
+  landscapeCell?: { top: number; height: number; title: number; detail: number; gap: number; edge: number };
+  topInToolbar?: boolean;
+  compactHeader?: boolean;
+  identity?: GuideChannelIdentity;
+  activation?: PhoneGuideActivation;
   ruler: number;
   controlRadius: number;
   bottom: number;
@@ -18,7 +28,7 @@ export interface TouchGuideStyle {
   fontScale: number;
   colours: Record<string, string>;
   fonts: Record<string, string>;
-  labels: { watch: string; details: string; top: string; guide: string; empty: string };
+  labels: { watch: string; details: string; top: string; guide: string; earlier: string; later: string; empty: string };
   rows: { id: string; favourite: boolean; group: string; now: string; airing: boolean; progress: number; remaining: string; next: string; watch: string; unavailable: boolean; empty: boolean; loading: boolean }[];
 }
 
@@ -36,7 +46,7 @@ export function nativeTouchData(
     colours: { ruler: look.ruler, edge: look.edge, edgeStrong: look.edgeStrong, hour: look.hour, half: look.half,
       now: look.now, liveInk: look.liveInk, quiet: look.inkQuiet, secondary: look.inkSecondary, cell: look.cell,
       cellHover: look.cellHover, track: look.track, shadow: look.shadow, popover: look.ui.popover },
-    labels: { watch: msg('live.watch'), details: msg('cardMenu.openDetails'), top: msg('live.backToTop'), empty: msg('live.noListings'),
+    labels: { earlier: msg('ui.earlierProgrammes'), later: msg('ui.laterProgrammes'), watch: msg('live.watch'), details: msg('cardMenu.openDetails'), top: msg('live.backToTop'), empty: msg('live.noListings'),
       guide: msg(nowList ? 'live.onNow' : 'ui.programmeGuideUseArrowKeysToMoveAndEnterToWatch') },
     rows: visible.map(original => {
       if (nativeAndroid && !nowList) {

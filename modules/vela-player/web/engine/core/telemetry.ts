@@ -1,13 +1,26 @@
 import type { CoreState, CoreContext } from './runtime-state';
 
+function bufferedUntil(context: CoreContext, position: number) {
+  const video = context.scheduler.bufferedEnd(position);
+  return context.session.audio
+    ? Math.min(video, context.decode.epoch?.audioBufferedUntilUs ?? position)
+    : video;
+}
+
+/** Playback wants to run and has nothing left to show. */
+export function playbackStarved(context: CoreContext): boolean {
+  if (!context.intent.playing) return false;
+  if (!context.decode.epoch || context.lifecycle.state === 'loading') return true;
+  const position = context.clock.time();
+  // The frame on show can outlast the halted clock by its own length.
+  return bufferedUntil(context, position) <= position + 100_000;
+}
+
 export function snapshotCore(context: CoreContext): CoreState {
   const position = context.clock.time(),
     run = context.decode.epoch;
   if (context.session.source?.kind === 'file') context.session.source.reader.advance(position);
-  const videoEnd = context.scheduler.bufferedEnd(position);
-  const bufferedEnd = context.session.audio
-    ? Math.min(videoEnd, run?.audioBufferedUntilUs ?? position)
-    : videoEnd;
+  const bufferedEnd = bufferedUntil(context, position);
   const network =
     context.session.source?.kind === 'file'
       ? context.session.source.reader.bandwidth

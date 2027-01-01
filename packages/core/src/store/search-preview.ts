@@ -1,20 +1,28 @@
 import type { Card } from '../models';
 import { normalizeQuery } from './search-list';
 
-export class SearchCache<T> {
-  private readonly entries = new Map<string, T>();
+/** An earlier answer is drawn while the server is asked again only this long: enough for typing back
+ * and forth. An older one may name titles the server no longer lists, or miss new ones. */
+export const SEARCH_CACHE_MS = 30_000;
 
-  constructor(private readonly limit = 16) {}
+export class SearchCache<T> {
+  private readonly entries = new Map<string, { value: T; at: number }>();
+
+  constructor(private readonly limit = 16, private readonly maxAgeMs = SEARCH_CACHE_MS) {}
 
   get(key: string): T | undefined {
-    const value = this.entries.get(key);
-    if (value !== undefined) this.set(key, value);
-    return value;
+    const entry = this.entries.get(key);
+    if (!entry) return undefined;
+    this.entries.delete(key);
+    if (Date.now() - entry.at >= this.maxAgeMs) return undefined;
+    // Used again, so evicted last; its age still counts from the server's answer.
+    this.entries.set(key, entry);
+    return entry.value;
   }
 
   set(key: string, value: T): void {
     this.entries.delete(key);
-    this.entries.set(key, value);
+    this.entries.set(key, { value, at: Date.now() });
     if (this.entries.size > this.limit) this.entries.delete(this.entries.keys().next().value!);
   }
 

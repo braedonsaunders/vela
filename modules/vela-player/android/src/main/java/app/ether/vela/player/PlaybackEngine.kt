@@ -92,6 +92,8 @@ internal class Media3Engine(
   private val canRejectVideoTrial: () -> Boolean = { false },
   initialShaping: ShapingSettings? = null,
   private var continuation: AdaptiveContinuation? = null,
+  /** Opened as a preview, also when the same engine later carries full screen. */
+  opensAsPreview: Boolean = preview,
 ) : PlaybackEngine {
   override val state = PlayerState().also {
     it.format.displayHdr = { if (preview) emptyList() else PlayerCapabilities.displayHdr(context, activeMode = true) }
@@ -121,7 +123,7 @@ internal class Media3Engine(
   }
   private val backBufferMs = if (preview || shared || live) 0 else 15_000
   private var bufferStart: Double? = null
-  private val buffering = playbackBuffering(preview || shared, live, lowLatency, fastLivePreview = preview)
+  private val buffering = playbackBuffering(preview || shared, live, lowLatency, fastLivePreview = opensAsPreview)
   private val subtitleDelay = SubtitleDelay()
   /** Only full-screen TV video is eligible. The codec decision is held for the loaded item. */
   private val tunnels = !preview && !shared && context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
@@ -129,6 +131,7 @@ internal class Media3Engine(
     if (tunnels) TunneledDecoders.warmLiveCodecs()
   }
   private var loadCanTunnel = false
+  private val holdsTunnel: Boolean get() = !released && selector.parameters.tunnelingEnabled && player.playbackState != Player.STATE_IDLE
   private var pendingTunnelCheck: Any? = null
   override val preparingSource: Boolean get() = pendingTunnelCheck != null
   private val tunneledStore = if (tunnels) TunneledAttemptStore(context) else null
@@ -685,6 +688,7 @@ internal class Media3Engine(
     state.localSeekRange = null
     bufferStart = null
     state.format.videoColor = null
+    state.joiningLive = position == null && plan?.live == true && !plan.startOver
     state.position = position ?: 0.0
     refused = false
     selectedVideoSupport = VideoSupport.NONE
@@ -763,15 +767,21 @@ internal class Media3Engine(
   private fun prepareLoad(item: MediaItem, startMs: Long, plan: PlaybackPlan?) {
     pendingTunnelCheck = null
     val required = if (tunnels) TunneledVideo.requiredMimes(plan) else null
+    // A TV shows one tunneled picture. While another player still holds it (the guide keeps the last
+    // channel standing under the next), a second one loses its picture when the first is released.
+    fun tunnelFree() = tunnelOwner.let { it == null || it === this || !it.holdsTunnel }
 
     fun applyDecision(unsupported: Set<String>) {
-      loadCanTunnel = required != null && unsupported.isEmpty()
+      val free = tunnelFree()
+      loadCanTunnel = required != null && unsupported.isEmpty() && free
+      if (loadCanTunnel) tunnelOwner = this
       val speed = player.playbackParameters.speed
       val reason = when {
         !tunnels -> "ineligible-player"
         plan?.audioOnly == true -> "audio-only"
         required == null -> "unknown-video-codecs"
         unsupported.isNotEmpty() -> "no-tunneled-hardware-decoder:${unsupported.joinToString(",")}"
+        !free -> "tunnel-in-use"
         !tunneledPlayback.enabled(true, 1f) -> "renderer-rejected"
         speed != 1f -> "non-unit-speed"
         else -> "all-codecs-supported"
@@ -805,7 +815,7 @@ internal class Media3Engine(
     }
 
     val unsupported = TunneledVideo.unsupported(required.orEmpty()) { TunneledDecoders.support[it] == true }
-    val enabled = required != null && unsupported.isEmpty() &&
+    val enabled = required != null && unsupported.isEmpty() && tunnelFree() &&
       tunneledPlayback.enabled(true, player.playbackParameters.speed)
     // Stop the outgoing item before changing its selector parameters.
     if (enabled != selector.parameters.tunnelingEnabled) player.stop()
@@ -929,7 +939,10 @@ internal class Media3Engine(
     val mediaPosition = positionMs / 1000.0
     state.livePosition = (windowStart ?: 0.0) + mediaPosition
     val position = mediaPosition.coerceAtLeast(0.0)
-    state.position = windowStart?.plus(position) ?: timeline.titleTime(position)
+    if (window != null && window.durationMs > 0) state.joiningLive = false
+    // Before the playlist has loaded, "0" would be the start of the rewind window, hours behind live.
+    state.position = plan?.timeshiftClock?.edgeSeconds?.takeIf { state.joiningLive }
+      ?: windowStart?.plus(position) ?: timeline.titleTime(position)
     val ready = player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_ENDED
     val seek = subtitleSeek
     if (seek != null && seek.landed(positionMs, ready, android.os.SystemClock.elapsedRealtime())) {
@@ -1244,6 +1257,7 @@ internal class Media3Engine(
     windowed.release()
     startupSelector?.finish()
     player.release()
+    if (tunnelOwner === this) tunnelOwner = null
     allocator.trim()
     fontLoader?.shutdownNow()
     ass?.release()
@@ -1267,6 +1281,9 @@ internal class Media3Engine(
 }
 
 private const val RELEASE_AFTER_STOP_MS = 1_000L
+
+/** The player that last took the TV's tunneled video path. Main thread only. */
+private var tunnelOwner: Media3Engine? = null
 
 /** The codec list is process-wide. Only the worker fills missing entries, including negative results. */
 private object TunneledDecoders {

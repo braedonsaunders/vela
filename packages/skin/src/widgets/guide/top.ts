@@ -2,13 +2,13 @@
 // scrolling back: Back (Menu on tvOS) or Escape hands focus to the bar's Live TV destination.
 // Pressing the Live TV destination again while it is showing, or Back to top, does the scrolling.
 import { useEffect, useRef } from 'react';
-import { focusElement, focusPressDoing } from '../../escape';
-import { liveDestinations } from './navigation';
+import { focusPressDoing } from '../../escape';
+import { guideWayOut } from './navigation';
 
 /** Focus the top bar where the guide lives: its Live TV destination, else More (which holds it),
  * else Home. False when the shell draws none of them. */
 export function focusShellNavigation(liveLibraries: readonly string[]): boolean {
-  return focusPressDoing(liveDestinations(liveLibraries)) || focusElement('vela-more-trigger') || focusPressDoing(['home:']);
+  return focusPressDoing(guideWayOut(liveLibraries));
 }
 
 const listeners = new Set<() => void>();

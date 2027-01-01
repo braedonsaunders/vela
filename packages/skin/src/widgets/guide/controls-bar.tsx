@@ -22,6 +22,7 @@ import { holdBack } from '../../menu-key';
 import { GuideRegion, useGuideNavigation } from './focus';
 import { useHost } from '../../host';
 import { blurSurfaceBackground } from '../../backdrop-blur';
+import { guideDaysFit, guideMenuFrame, TOUCH_GUIDE_TOOLBAR, TOUCH_GUIDE_TOOLBAR_GAP } from './phone-layout';
 import { menuRoom } from './geometry';
 
 /** The compact scale on a phone (vela-base/look.ts `phone`): 36pt controls whose touch reaches 44pt. */
@@ -44,6 +45,7 @@ export function Chip({
   nativeID,
   sectionEntry,
   compact = false,
+  phone = false,
 }: {
   look: GuideLook;
   label: string;
@@ -56,8 +58,10 @@ export function Chip({
   sectionEntry?: boolean;
   /** A phone's chip: drawn 36pt tall, reaching the 44pt touch target (COMPACT). */
   compact?: boolean;
+  phone?: boolean;
 }) {
   if (compact) height = COMPACT.size;
+  if (phone) height = PHONE_CONTROL.size;
   return (
     <Press
       lift
@@ -67,7 +71,7 @@ export function Chip({
       selected={on}
       onPress={onPress}
       onLayout={onLayout}
-      hitSlop={compact ? COMPACT.slop : undefined}
+      hitSlop={phone ? PHONE_CONTROL.slop : compact ? COMPACT.slop : undefined}
       style={({ hovered, focused, pressed }: Interaction) => ({
         flexDirection: 'row',
         alignItems: 'center',
@@ -100,6 +104,7 @@ export function IconButton({
   testID,
   nativeID,
   dimmed,
+  round = false,
 }: {
   look: GuideLook;
   label: string;
@@ -112,8 +117,9 @@ export function IconButton({
   testID?: string;
   nativeID?: string;
   dimmed?: boolean;
+  round?: boolean;
 }) {
-  const size = phone ? PHONE_CONTROL.size : compact ? COMPACT.size : 44;
+  const size = phone ? PHONE_CONTROL.size : round ? 44 : compact ? COMPACT.size : 44;
   return (
     <Press
       lift
@@ -123,7 +129,7 @@ export function IconButton({
       nativeID={nativeID}
       role="button"
       onPress={onPress}
-      hitSlop={phone ? PHONE_CONTROL.slop : compact ? COMPACT.slop : undefined}
+      hitSlop={phone ? PHONE_CONTROL.slop : round ? undefined : compact ? COMPACT.slop : undefined}
       style={({ hovered, focused, pressed }) => ({
         width: phone ? PHONE_CONTROL.target : size,
         opacity: dimmed ? 0.6 : 1,
@@ -131,7 +137,7 @@ export function IconButton({
         alignItems: 'center',
         justifyContent: 'center',
         flexShrink: 0,
-        borderRadius: look.radiusControl,
+        borderRadius: round ? size / 2 : look.radiusControl,
         borderWidth: 1,
         borderColor: look.edge,
         backgroundColor: hovered ? look.controlHover : look.control,
@@ -175,6 +181,9 @@ export function DayChips({
     const metricsNow = metrics.current;
     if (!pendingReveal.current || !chip || !view || !metricsNow.width || !metricsNow.content) return;
     pendingReveal.current = false;
+    // A browser reports a scroll late: Now pressed right after one still has to bring the day back.
+    const node = Platform.OS === 'web' ? view.getScrollableNode() as { scrollLeft?: number } | null : null;
+    if (node?.scrollLeft !== undefined) metricsNow.offset = node.scrollLeft;
     const x = dayChipOffset(chip.x, chip.width, metricsNow.offset, metricsNow.width, metricsNow.content);
     if (Math.abs(x - metricsNow.offset) < 0.5) return;
     metricsNow.offset = x;
@@ -290,6 +299,7 @@ export function Segments<T extends string | number>({
   label,
   compact = false,
   phone = false,
+  whole = false,
 }: {
   look: GuideLook;
   options: { value: T; label: string; name: string }[];
@@ -299,6 +309,7 @@ export function Segments<T extends string | number>({
   /** A phone's switch: 44pt overall, each segment 36pt reaching the switch's full height. */
   compact?: boolean;
   phone?: boolean;
+  whole?: boolean;
 }) {
   return (
     <View
@@ -311,7 +322,7 @@ export function Segments<T extends string | number>({
         backgroundColor: phone ? undefined : look.control,
         borderWidth: phone ? 0 : 1,
         borderColor: look.edge,
-        flexShrink: phone ? 1 : 0,
+        flexShrink: phone && !whole ? 1 : 0,
         minWidth: phone ? options.length * PHONE_CONTROL.target + (options.length - 1) * 2 : undefined,
       }}
     >
@@ -331,7 +342,7 @@ export function Segments<T extends string | number>({
             onPress={() => onPick(o.value)}
             hitSlop={phone ? PHONE_CONTROL.slop : compact ? { top: 4, bottom: 4 } : undefined}
             style={({ focused }) => ({
-              ...(phone ? { minHeight: PHONE_CONTROL.size, flexShrink: 1, minWidth: PHONE_CONTROL.target } : controlHeight(compact ? COMPACT.size : 44)),
+              ...(phone ? { minHeight: PHONE_CONTROL.size, flexShrink: whole ? 0 : 1, minWidth: PHONE_CONTROL.target } : controlHeight(compact ? COMPACT.size : 44)),
               paddingHorizontal: phone ? 7 : 12,
               justifyContent: 'center',
               borderRadius: look.radiusControl,
@@ -365,9 +376,9 @@ const MENU_HEIGHT = 320;
 const MENU_ROW = 40;
 /** Touch apps give an open menu its own window: a native list hanging outside the toolbar gets no touches on Android. */
 const FLOATS = Platform.OS !== 'web' && !Platform.isTV;
-type MenuAnchor = { right: number; bottom: number };
+type MenuAnchor = { left: number; right: number; top: number; bottom: number };
 
-function useGuideMenu(gap: number, covered = false) {
+function useGuideMenu(gap: number, covered = false, floating = FLOATS) {
   const [open, showOpen] = useState(false);
   const navigation = useGuideNavigation();
   const setOpen = (next: boolean) => { navigation?.menu(next); showOpen(next); };
@@ -381,14 +392,16 @@ function useGuideMenu(gap: number, covered = false) {
     if (!open && !Platform.isTV) {
       setAnchor(undefined);
       box.current?.measureInWindow((x, y, width, height) => {
-        setRoom(menuRoom(MENU_HEIGHT, viewport.height - viewport.insets.bottom, y + height + gap));
-        setAnchor({ right: x + width, bottom: y + height + gap });
+        const bounds = { left: x, top: y - gap, right: x + width, bottom: y + height + gap };
+        setRoom(floating ? guideMenuFrame(viewport.width, viewport.height, bounds, 200, MENU_HEIGHT, viewport.insets).maxHeight
+          : menuRoom(MENU_HEIGHT, viewport.height - viewport.insets.bottom, bounds.bottom));
+        setAnchor(bounds);
       });
     }
     setOpen(!open);
   };
   // A turned device moves the chip away from its open menu.
-  useEffect(() => { if (FLOATS && open) setOpen(false); }, [viewport.width]);
+  useEffect(() => { if (floating && open) setOpen(false); }, [viewport.width]);
   useEffect(() => { if (covered) setOpen(false); }, [covered]);
   // An open menu closes on Escape (Back natively), returning focus to its chip, and on the web on
   // a press anywhere outside it.
@@ -410,13 +423,13 @@ function useGuideMenu(gap: number, covered = false) {
       if (node && !node.contains(event.target as globalThis.Node)) setOpen(false);
     };
     document.addEventListener('keydown', onKey, true);
-    document.addEventListener('pointerdown', onDown, true);
+    if (!floating) document.addEventListener('pointerdown', onDown, true);
     return () => {
       release();
       document.removeEventListener('keydown', onKey, true);
       document.removeEventListener('pointerdown', onDown, true);
     };
-  }, [open]);
+  }, [open, floating]);
   return { open, close: () => setOpen(false), box, room, anchor, toggle };
 }
 
@@ -476,20 +489,17 @@ export function GuideMenuItems<T extends string | number>({ look, options, selec
   return Platform.isTV ? <TVFocusGuideView autoFocus trapFocusUp trapFocusDown trapFocusLeft trapFocusRight style={{ flexShrink: 1 }}>{list}</TVFocusGuideView> : list;
 }
 
-function GuideMenuPopover({ look, top, room, maxWidth, anchor, onClose, children }: {
-  look: GuideLook; top: number | '100%'; room: number; maxWidth?: number; anchor?: MenuAnchor; onClose(): void; children: React.ReactNode;
+function GuideMenuPopover({ look, top, room, maxWidth, anchor, onClose, children, floating = FLOATS }: {
+  look: GuideLook; top: number | '100%'; room: number; maxWidth?: number; floating?: boolean; anchor?: MenuAnchor; onClose(): void; children: React.ReactNode;
 }) {
   const { viewport } = useHost();
-  if (FLOATS && !anchor) return null;
+  if (floating && !anchor) return null;
   const panel = (
     <View
       style={{
         position: 'absolute',
-        top: FLOATS ? anchor!.bottom : top,
-        right: FLOATS ? Math.max(0, viewport.width - anchor!.right) : 0,
-        minWidth: 200,
-        maxWidth,
-        maxHeight: room,
+        ...(floating ? guideMenuFrame(viewport.width, viewport.height, anchor!, maxWidth ?? 240, room, viewport.insets)
+          : { top, right: 0, minWidth: 200, maxWidth, maxHeight: room }),
         paddingVertical: 6,
         borderRadius: 14,
         // Over a grid of text: nothing of it may show through.
@@ -502,7 +512,7 @@ function GuideMenuPopover({ look, top, room, maxWidth, anchor, onClose, children
       {children}
     </View>
   );
-  return FLOATS ? <Modal visible transparent animationType="none" statusBarTranslucent navigationBarTranslucent
+  return floating ? <Modal visible transparent animationType="none" statusBarTranslucent navigationBarTranslucent
     onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
     <View style={StyleSheet.absoluteFill}>
       <Pressable accessible={false} onPress={onClose} style={StyleSheet.absoluteFill} />
@@ -519,6 +529,7 @@ export function FilterMenu({
   onPick,
   compact = false,
   maxWidth,
+  phone = false,
 }: {
   look: GuideLook;
   filter: ChannelFilter;
@@ -526,22 +537,25 @@ export function FilterMenu({
   onPick(f: ChannelFilter): void;
   /** A phone's row has no room for the name in force: an icon, tinted while a choice narrows the guide. */
   compact?: boolean;
+  phone?: boolean;
   /** The open menu's limit, where a long group name would reach past the screen. */
   maxWidth?: number;
 }) {
   const gap = compact ? 6 : 0;
-  const { open, close, box, room, anchor, toggle } = useGuideMenu(gap);
+  const floating = phone || FLOATS;
+  const { open, close, box, room, anchor, toggle } = useGuideMenu(gap, false, floating);
   return (
     <GuideRegion.Provider value={open ? 'header' : 'toolbar'}>
     <View ref={box} style={{ position: 'relative', zIndex: 20 }}>
-      {compact ? (
+      {compact || phone ? (
         <IconButton
           look={look}
           label={`${msg('live.filter')}: ${filterLabel(filter)}`}
           glyph="sliders"
           color={filter === 'listed' || filter.startsWith('group:') ? look.accent : look.inkSecondary}
           onPress={toggle}
-          compact
+          compact={compact}
+          phone={phone}
         />
       ) : <Chip
         look={look}
@@ -556,7 +570,7 @@ export function FilterMenu({
           <Glyph name="forward-chevron" size={12} color={look.inkSecondary} />
         </View>
       </Chip>}
-      {open ? <GuideMenuPopover look={look} top={(compact ? COMPACT.size : 44) + gap} room={room} maxWidth={maxWidth} anchor={anchor} onClose={close}>
+      {open ? <GuideMenuPopover floating={floating} look={look} top={(compact ? COMPACT.size : 44) + gap} room={room} maxWidth={maxWidth} anchor={anchor} onClose={close}>
         <GuideMenuItems look={look} options={channelFilterOptions(groups)} selected={filter} room={room - 14} maxWidth={maxWidth} onClose={close} onPick={value => {
           onPick(value);
           close();
@@ -600,6 +614,77 @@ export function DayMenu({ look, model, viewportDay, onPick, covered }: {
   );
 }
 
+/** A compact trigger for the same guide popover and menu items used by the day and filter menus. */
+export function GuideChoiceButton<T extends string | number>({ look, label, glyph, color, on, options, selected, onPick, covered, testID, padded = true, remote = false, region = 'toolbar' }: {
+  look: GuideLook;
+  label: string;
+  glyph: string;
+  color?: string;
+  on?: boolean;
+  options: { value: T; label: string }[];
+  selected: T | '';
+  onPick(value: T): void;
+  covered?: boolean;
+  testID?: string;
+  padded?: boolean;
+  remote?: boolean;
+  region?: 'header' | 'toolbar';
+}) {
+  const floating = !remote;
+  const { open, close, box, room, anchor, toggle } = useGuideMenu(0, covered, floating);
+  return <GuideRegion.Provider value={open ? 'header' : region}>
+    <View ref={box} collapsable={false} style={{ flexShrink: 0, paddingVertical: padded ? PHONE_CONTROL.slop.top : 0, zIndex: open ? 20 : 0 }}>
+      <IconButton look={look} label={label} glyph={glyph} color={color} on={on || open} phone={!remote} compact={remote} testID={testID} onPress={toggle} />
+      {open ? <GuideMenuPopover floating={floating} look={look} top="100%" room={room} maxWidth={240} anchor={anchor} onClose={close}>
+        <GuideMenuItems<T | ''> look={look} options={options} selected={selected} room={room - 14} maxWidth={240} lines={2}
+          onClose={close} onPick={value => {
+            if (value !== '') onPick(value);
+            close();
+            restoreFocus(box.current as unknown as HTMLElement | null);
+          }} />
+      </GuideMenuPopover> : null}
+    </View>
+  </GuideRegion.Provider>;
+}
+
+/** The touch toolbar measures localized day chips once, outside the grid. */
+export function TouchGuideToolbar({ look, model, viewportDay, onDay, side, covered, leading, sideways, children }: {
+  look: GuideLook; model: GuideModel; viewportDay?: number; onDay(day: number): void;
+  side: number; covered: boolean; leading?: React.ReactNode; sideways?: boolean; children: React.ReactNode;
+}) {
+  const [width, setWidth] = useState(0);
+  const [fixed, setFixed] = useState(0);
+  const [daysWidth, setDaysWidth] = useState(0);
+  const shownDay = viewportDay ?? model.day;
+  const dayChips = model.days.filter(day => day.offset === 0 || day.offset === 1).map(day => (
+    <Chip key={day.offset} look={look} label={day.label} on={day.offset === shownDay} onPress={() => onDay(day.offset)} phone>
+      <Line look={look} size={13} weight={650} color={day.offset === shownDay ? look.inkInverse : look.ink}>{day.label}</Line>
+    </Chip>
+  ));
+  const gap = 4;
+  const showDays = guideDaysFit(width, fixed + 2 * gap + PHONE_CONTROL.target + (leading ? PHONE_CONTROL.target + gap : 0), daysWidth ? daysWidth + dayChips.length * gap : Infinity);
+  const currentDay = model.days.find(day => day.offset === shownDay);
+  return <View style={{ paddingHorizontal: side, paddingTop: sideways ? 0 : TOUCH_GUIDE_TOOLBAR_GAP, zIndex: 10 }}>
+    <View onLayout={event => setWidth(event.nativeEvent.layout.width)}
+      style={{ flexDirection: 'row', alignItems: 'center', gap, minHeight: TOUCH_GUIDE_TOOLBAR }}>
+      {leading}
+      {showDays ? dayChips : null}
+      <GuideChoiceButton look={look} label={currentDay ? `${msg('live.day')}: ${currentDay.label}` : msg('live.day')}
+        glyph="calendar" options={model.days.map(day => ({ value: day.offset, label: `${day.label} ${day.date}` }))}
+        selected={shownDay} onPick={onDay} covered={covered} testID="guide-day-menu" />
+      <View style={{ flex: 1, minWidth: 0 }} />
+      <View onLayout={event => setFixed(event.nativeEvent.layout.width)}
+        style={{ flexDirection: 'row', alignItems: 'center', gap, flexShrink: 0 }}>
+        {children}
+      </View>
+    </View>
+    <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants"
+      style={{ position: 'absolute', opacity: 0, flexDirection: 'row', width: 4096 }}>
+      <View onLayout={event => setDaysWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', gap }}>{dayChips}</View>
+    </View>
+  </View>;
+}
+
 /** The owner's named Guides as tabs over the lineup; a channel may sit in several. */
 export function GuideTabs({
   look,
@@ -611,7 +696,7 @@ export function GuideTabs({
 }: {
   look: GuideLook;
   model: GuideModel;
-  tab: string;
+  tab: string | undefined;
   onPick(id: string): void;
   side: number;
   small: boolean;

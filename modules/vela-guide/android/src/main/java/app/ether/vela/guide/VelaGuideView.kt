@@ -55,7 +55,8 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     GuidePreviewMotion.hold(rootView, hold)
   }
   private val lineupDelivery = GuideLineupDelivery<GuideLineup, GuideData>()
-  private val lineupDecoder = GuideDecoder(::decodeTouchLineup) { value ->
+  private val railCache = GuideTVRailCache()
+  private val lineupDecoder = GuideDecoder(railCache::decode) { value ->
     pendingLineup = null
     lineupDelivery.lineup(value.generation, value.value)
     applyPending()
@@ -94,7 +95,9 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private var hasDrawing = false
   private val frame = Choreographer.FrameCallback(::advance)
   private val logoQuiet = Runnable(::loadVisibleLogos)
+  private var pendingGroupLeft = false
   private val startHeldTime = Runnable {
+    pendingGroupLeft = false
     if (heldKey == KeyEvent.KEYCODE_DPAD_LEFT || heldKey == KeyEvent.KEYCODE_DPAD_RIGHT) {
       data?.let { beginTimeTravel(heldKey, it) }
     }
@@ -126,7 +129,39 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   /** Called by the Activity before its React remote pipeline. Back stays with the page. */
-  fun hasGuideFocus(): Boolean = active && isFocused
+  internal var holdBack = false
+
+  fun handleGuideBack(event: KeyEvent): Boolean {
+    if (!holdBack || !hasGuideFocus()) return false
+    if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+      val held = event.eventTime - event.downTime >= 350L
+      onExit(mapOf("toolbar" to false, "escape" to !held, "heldBack" to held))
+    }
+    return true
+  }
+
+  private var coveredByPanel = false
+
+  fun setPanelOpen(value: Boolean) {
+    if (coveredByPanel == value) return
+    coveredByPanel = value
+    updateFocusability()
+    if (value) {
+      nameMotion.stop()
+      if (isFocused) clearFocus()
+    } else {
+      fulfillFocus()
+    }
+    requestFrame()
+  }
+
+  private fun updateFocusability() {
+    val acceptsFocus = active && !coveredByPanel
+    isFocusableInTouchMode = acceptsFocus
+    isFocusable = acceptsFocus
+  }
+
+  fun hasGuideFocus(): Boolean = active && !coveredByPanel && isFocused
 
   /** Diagnostic builds: what the page behind the guide paints, and switches to measure each part's cost. */
   private fun measureLayers() {
@@ -314,6 +349,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       if (isFocused && positioned && (oldCell?.id != cell?.id ||
           oldCell?.clock?.name != cell?.clock?.name || oldCell?.label != cell?.label)) selectionChanged()
     }
+    if (isFocused) updateAccessibility(announce = false)
     requestFrame()
   }
 
@@ -324,16 +360,24 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     pendingFocus = false
     command = Command(raw["channel"] as? String ?: "", (raw["minute"] as? Number)?.toDouble() ?: 0.0,
       (raw["startsAt"] as? Number)?.toLong(), raw["focus"] as? Boolean == true,
-      (raw["left"] as? Number)?.toDouble(), raw["retainPosition"] == true)
+      (raw["left"] as? Number)?.toDouble(), raw["retainPosition"] == true,
+      (raw["topRow"] as? Number)?.toInt(), raw["awaitChannel"] == true, raw["restoreSelection"] == true)
     applyCommand()
   }
 
   private fun applyCommand(): Boolean {
     val next = command ?: return false
     val current = data ?: return false
-    if (!ready) return false
+    if (!ready || next.awaitChannel && !lineup.index.containsKey(next.channel)) return false
     if (next.retainPosition && positioned) {
       command = null
+      if (next.restoreSelection) {
+        lineup.index[next.channel]?.let { selected = it }
+        val delta = ((next.startsAt ?: current.startsAt) - current.startsAt) / 60_000.0
+        minute = clampMinute(next.minute + delta, current.minutes)
+        selectionChanged()
+        requestFrame()
+      }
       pendingFocus = next.focus && !isFocused
       fulfillFocus()
       return true
@@ -358,7 +402,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     val left = next.left?.plus(delta) ?: (minute - timelineWidth / current.scale / 3)
     horizontal.snap(guideTimeOffset(left, current.scale, timelineWidth, current.minutes))
     lineupAnchored = false
-    vertical.snap(((selected - 1).coerceAtLeast(0) * current.row.toDouble()).coerceIn(0.0,
+    vertical.snap(((next.topRow ?: selected - 1).coerceAtLeast(0) * current.row.toDouble()).coerceIn(0.0,
       maxOf(0.0, lineup.channels.size * current.row.toDouble() - bodyHeight)))
     positioned = true
     val wasFocused = isFocused
@@ -371,14 +415,13 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   private fun fulfillFocus() {
-    if (active && pendingFocus && ready && isAttachedToWindow && requestFocus()) pendingFocus = false
+    if (active && !coveredByPanel && pendingFocus && ready && isAttachedToWindow && requestFocus()) pendingFocus = false
   }
 
   fun setActive(value: Boolean) {
     if (active == value) return
     active = value
-    isFocusableInTouchMode = value
-    isFocusable = value
+    updateFocusability()
     importantForAccessibility = if (value) IMPORTANT_FOR_ACCESSIBILITY_YES else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     if (value) {
       windowGate.reset()
@@ -455,9 +498,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     if (!ready || event.isCanceled) return true
     if (diagnostics) metrics.key(event.eventTime)
     when (keyCode) {
-      KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-        if (event.repeatCount == 0) performClick()
-      }
+      KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_MENU -> Unit
       else -> {
         if (heldKey == KeyEvent.KEYCODE_UNKNOWN) windowGate.reset()
         val began = heldKey != keyCode
@@ -484,10 +525,17 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
             onExit(mapOf("toolbar" to false, "navigation" to true))
           }
         } else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+          if (began && keyCode == KeyEvent.KEYCODE_DPAD_LEFT && current.listingMinute >= 0 &&
+              (minute <= current.listingMinute || selectedCell(current)?.let { current.listingMinute >= it.start && current.listingMinute < it.end } == true)) {
+            pendingGroupLeft = true
+            postDelayed(startHeldTime, 350L)
+            return true
+          }
+          if (pendingGroupLeft) return true
           if (event.repeatCount > 0) {
             beginTimeTravel(keyCode, current)
             val repeatMs = event.eventTime - timeKeyAt
-            if (repeatMs < 200L) travelSpeed = timeDirection(keyCode) * guideTravelSpeed(repeatMs)
+            if (repeatMs < 200L) travelSpeed = timeDirection(keyCode) * guideTravelSpeed(repeatMs, SystemClock.uptimeMillis() - heldAt)
           } else {
             step(keyCode, current)
             reportWindow(current, trailing = true)
@@ -510,9 +558,20 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
     if (!isGuideKey(keyCode) || !active) return super.onKeyUp(keyCode, event)
+    if (!event.isCanceled && hasGuideFocus()) {
+      when (keyCode) {
+        KeyEvent.KEYCODE_MENU -> emitProgramme(false, true, "options")
+        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+          if (event.eventTime - event.downTime >= 350L) emitProgramme(false, true, "options")
+          else performClick()
+        }
+      }
+    }
     if (heldKey == keyCode) {
       if (diagnostics) Log.i("VelaGuide", "preview key-up ${event.eventTime} received ${SystemClock.uptimeMillis()}")
+      val groups = pendingGroupLeft && !event.isCanceled && isFocused
       endDirection()
+      if (groups) onExit(mapOf("toolbar" to false, "groups" to true))
     }
     return true
   }
@@ -520,7 +579,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private fun isGuideKey(key: Int): Boolean = when (key) {
     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
-    KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN -> true
+    KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_MENU -> true
     else -> false
   }
 
@@ -603,6 +662,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   private fun endDirection(wasFocused: Boolean = isFocused) {
     removeCallbacks(startHeldTime)
+    pendingGroupLeft = false
     removeCallbacks(holdPreviewForTravel)
     val hadInput = heldKey != KeyEvent.KEYCODE_UNKNOWN
     heldKey = KeyEvent.KEYCODE_UNKNOWN
@@ -657,7 +717,11 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   private fun selectedLabel(current: GuideData?): String {
     val channel = lineup.channels.getOrNull(selected) ?: return ""
-    return selectedCell(current)?.accessibilityLabel(channel.name) ?: channel.name
+    val label = selectedCell(current)?.accessibilityLabel(channel.name, current?.style?.reminderLabel.orEmpty()) ?: channel.name
+    val favourite = rows[channel.id]?.favourite ?: channel.favourite
+    val marker = current?.style?.favouriteLabel.orEmpty()
+    val failure = current?.style?.channelFailures?.get(channel.failing)?.label
+    return listOfNotNull(label, marker.takeIf { favourite && it.isNotEmpty() }, failure).joinToString(", ")
   }
 
   private fun updateAccessibility(announce: Boolean) {
@@ -676,11 +740,11 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     updateAccessibility(announce = true)
   }
 
-  private fun emitProgramme(press: Boolean, focused: Boolean) {
+  private fun emitProgramme(press: Boolean, focused: Boolean, action: String? = null) {
     val channel = lineup.channels.getOrNull(selected) ?: return
     refocusPending = false
     onProgramme(mapOf("channel" to channel.id, "minute" to minute, "startsAt" to data?.startsAt,
-      "press" to press, "focused" to focused))
+      "press" to press, "focused" to focused, "action" to action))
   }
 
   private fun align(followTime: Boolean = false, followRow: Boolean = true) {
@@ -771,7 +835,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     reportWindow(data ?: current, windowAtRest && !moving && !held)
     removeCallbacks(logoQuiet)
     if (!moving && !held) postDelayed(logoQuiet, 110)
-    if (moving || held || !isFocused || !hasWindowFocus() || !current.nameMotion) nameMotion.stop()
+    if (moving || held || !hasGuideFocus() || !hasWindowFocus() || !current.nameMotion) nameMotion.stop()
     else nameMotion.rest(selected)
     if (moving || travelSpeed != 0.0 || diagnostics && (held || metrics.awaitingDraw())) scheduleFrame()
     else lastFrame = 0L
@@ -823,7 +887,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   private fun prepareDrawing(current: GuideData) {
     renderer.prepare(current, lineup.channels, rows, logos, panelWidth, panelHeight, density,
-      horizontal.position, vertical.position, selected, minute, isFocused)
+      horizontal.position, vertical.position, selected, minute, hasGuideFocus())
     logos.recycle(lineup.channels, lineup.index, renderer.firstRow, renderer.lastRow)
   }
 
@@ -866,7 +930,25 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   private data class Command(val channel: String, val minute: Double, val startsAt: Long?, val focus: Boolean,
-    val left: Double?, val retainPosition: Boolean, var appliedMinute: Double? = null)
+    val left: Double?, val retainPosition: Boolean, val topRow: Int?, val awaitChannel: Boolean, val restoreSelection: Boolean, var appliedMinute: Double? = null)
 
   private fun clampMinute(value: Double, minutes: Double) = value.coerceIn(0.0, minutes - 0.01)
+}
+
+/** Revisit a group using its decoded immutable rail. A new generation still pairs with fresh listings. */
+private class GuideTVRailCache {
+  private val large = android.util.LruCache<Long, GuideLineup>(4)
+  private val small = android.util.LruCache<Long, GuideLineup>(16)
+
+  fun decode(wire: String): GuideTouchLineup {
+    if (wire.startsWith("{")) return decodeTouchLineup(wire)
+    val first = wire.indexOf(':')
+    val second = wire.indexOf(':', first + 1)
+    val generation = wire.substring(0, first).toLong()
+    val id = wire.substring(first + 1, second).toLong()
+    val lineup = large.get(id) ?: small.get(id) ?: decodeLineup(wire.substring(second + 1)).also {
+      (if (it.channels.size > 1000) large else small).put(id, it)
+    }
+    return GuideTouchLineup(generation, lineup)
+  }
 }

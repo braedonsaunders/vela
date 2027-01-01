@@ -672,9 +672,9 @@ describe('Live TV catch-up release gate', () => {
       await expect.poll(() => browser.evaluate(() => {
         const status = document.querySelector('[data-testid="player-live-status"]')?.getBoundingClientRect();
         const chip = document.querySelector('[data-testid="player-go-live"]');
-        const controls = document.querySelector('[data-testid="player-phone-controls"]');
+        const scrubber = document.querySelector('[data-testid="player-scrub"]')?.getBoundingClientRect();
         const button = chip?.getBoundingClientRect();
-        return !!(status && button && controls && !controls.contains(chip)
+        return !!(status && button && scrubber && button.bottom <= scrubber.top
           && button.left >= status.right && button.top <= status.top && button.bottom >= status.bottom);
       })).toBe(true);
       await app.screenshot('compact-go-live');

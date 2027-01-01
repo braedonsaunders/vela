@@ -5,7 +5,7 @@ const rowKeys = new WeakMap<GuideChannel, string>();
 export function rowContentKey(channel: GuideChannel): string {
   let key = rowKeys.get(channel);
   if (key === undefined) {
-    key = JSON.stringify([channel.id, channel.number, channel.name, channel.logo, channel.favorite, channel.listed, channel.listingsLoaded, channel.listingsUnavailable,
+    key = JSON.stringify([channel.id, channel.number, channel.name, channel.logo, channel.favorite, channel.failing, channel.listed, channel.listingsLoaded, channel.listingsUnavailable,
       channel.programmes.map(p => [p.id, p.name, p.at, p.span, p.episode, p.tone])]);
     rowKeys.set(channel, key);
   }

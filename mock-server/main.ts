@@ -3,6 +3,7 @@ import { crewCredits, crewProfile } from './crew';
 import { IMAGE_SUBTITLE_RESOURCE } from './image-subtitles';
 import { mockJellyfin } from './jellyfin';
 import { calendarFeature, calendarFlags, calendarResponse } from './calendar';
+import { liveReminderFeature, liveReminderRoute, reminderAdmin, reminderFull } from './live-reminders';
 import { liveRecordingFeature, liveRecordingRoute } from './live-recording';
 import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEnabled, discMenusFeature, discTitles, multiDiscVersions } from './disc';
 import { applyOfflineWatch, downloadFeature, downloadOptions, downloadReads, issueDownload, prepareDownload, preparedDownload, preparedDownloadStates, serveDownload } from './downloads';
@@ -192,6 +193,8 @@ const rasterArtwork = process.env.VELA_MOCK_RASTER_ART === '1'
   ? rasterArtworkCache(process.env.VELA_MOCK_RASTER_ART_ROOT ?? join(mediaRoot, 'raster-artwork'))
   : undefined;
 // Sports: its plugin screens and surfaces (screens.ts) and multiview.
+const remindersFeature = liveReminderFeature();
+if (remindersFeature) capabilities.features.liveReminders = remindersFeature;
 if (sportsEnabled) Object.assign(capabilities.features, { multiview: { available: true, maxTiles: 4 } });
 Object.assign(capabilities.features, catchUpFeature());
 const liveRecording = liveRecordingFeature();
@@ -1492,7 +1495,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const items = liked.map(t => ({ id: t.id, kind: 'title' as const, title: present(g, t), likedAt, receiptToken: receipt(g, `favorites:${t.id}`) }));
     return json({ ...page(items, url, g, `favorites:${role}:${mac(JSON.stringify(liked.map(t => t.id)))}`, 100), total: items.length } satisfies V.FavoriteTitlesPage);
   }
-  if (method === 'GET' && path === '/events') return serverEvents(req, () => !g.revoked && g.expires > Date.now());
+  if (method === 'GET' && path === '/events') return serverEvents(req, () => !g.revoked && g.expires > Date.now(), { id: g.viewer.id, deviceId: g.device.id });
   if (method === 'POST' && path === '/auth/revoke') { if (body.refreshToken !== g.refresh) fail('auth', 'invalid_refresh', 'Refresh does not belong to this grant'); revoke(g); return json({ accepted: true }); }
   if (method === 'GET' && path === '/watchlist') {
     if (!capabilities.features.watchlist?.available) fail('not-found', 'feature_unavailable', 'Watchlist is unavailable');
@@ -1874,6 +1877,9 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     endGroup(g.id, decodeURIComponent(multiviewMatch[1]!), fail, id => { const s = sessions.get(id); if (s && s.plan.state !== 'ended') applyCommand(s, { kind: 'stop', idempotencyKey: 'multiview-end', sourceGeneration: s.plan.sourceGeneration, seekGeneration: s.plan.seekGeneration }); });
     return json({ accepted: true });
   }
+  const reminder = liveReminderRoute(method, path, url, body, { id: g.viewer.id, deviceId: g.device.id },
+    guideProgramme, id => faults.noLiveChannels ? undefined : channelById.get(id), fail);
+  if (reminder) return reminder;
   const recordingAnswer = liveRecordingRoute(method, path, url, body, g.viewer.id, fail, guideProgramme,
     (channelId, from, until) => guide(from, until, [channelId]));
   if (recordingAnswer) {
@@ -1882,16 +1888,20 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       : json(recordingAnswer);
   }
   if (method === 'GET' && path === '/live/channels') {
-    const lineup = faults.noLiveChannels ? [] : channels;
+    const lineup = faults.noLiveChannels ? [] : faults.failingChannels
+      ? channels.map((channel, index): V.Channel => index < 2
+        ? { ...channel, failing: index === 0 ? 'recently' : 'for_a_day' } : channel)
+      : channels;
+    const revision = `${faults.noLiveChannels}:${faults.failingChannels}`;
     const batch = capabilities.features.liveLineupBatch;
     if (url.searchParams.get('compact') === '1' && batch?.available) {
       const input = Number(url.searchParams.get('limit'));
       const limit = Number.isInteger(input) && input > 0 ? Math.min(input, batch.maxLimit) : 50;
       const query = new URL(url);
       query.searchParams.set('limit', String(limit));
-      return cached(req, page(lineup, query, g, `channels:compact:${limit}:${faults.noLiveChannels}`, 50, batch.maxLimit), g.id);
+      return cached(req, page(lineup, query, g, `channels:compact:${limit}:${revision}`, 50, batch.maxLimit), g.id);
     }
-    return cached(req, page(lineup, url, g, `channels:${faults.noLiveChannels}`), g.id);
+    return cached(req, page(lineup, url, g, `channels:${revision}`), g.id);
   }
   if (method === 'GET' && path === '/live/guide') {
     const from = Date.parse(url.searchParams.get('from') ?? ''), until = Date.parse(url.searchParams.get('until') ?? '');
@@ -1944,6 +1954,9 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       return json(s.plan);
     }
     const channel = channels.find(c => c.id === body.channelId);
+    const fullReminders = channel && reminderFull();
+    if (fullReminders) fail('capacity', 'provider_connection_cap', 'No stream is free right now.',
+      { retry: { allowed: false }, details: { provider: 'Mock Live TV', max: 1, inUse: 1, ...(fullReminders === 'recording' && { recording: true }) } }, 409);
     if (channel && faults.liveTuneDelayMs) await Bun.sleep(faults.liveTuneDelayMs);
     const title = videoChild ?? allTitles.find(t => t.id === body.titleId), extra = extras.find(e => e.id === body.extraId);
     if (!title && !extra && !channel) fail('not-found', 'title_not_found', 'Playback target not found');
@@ -2270,6 +2283,7 @@ async function dispatch(req: Request): Promise<Response> {
   if (url.pathname.startsWith('/__admin/')) {
     if (req.method === 'GET' && url.pathname === '/__admin/trailer-embed') return json(trailerEmbed);
     if (req.method === 'POST' && url.pathname === '/__admin/trailer-embed') { const state = trailerEmbedAdmin(await req.json()); advertiseTrailerEmbed(); return json(state); }
+    if (req.method === 'POST' && url.pathname === '/__admin/reminders') return json(reminderAdmin(await req.json()));
     if (req.method === 'POST' && url.pathname === '/__admin/lineup') {
       const change = await req.json();
       const { add, remove, listing } = change;
@@ -2623,6 +2637,7 @@ async function dispatch(req: Request): Promise<Response> {
   if (packFile) return packFile;
   if (!url.pathname.startsWith('/vela/v0/')) fail('not-found', 'endpoint_not_found', 'Endpoint not found');
   if (req.method !== 'POST' && req.method !== 'DELETE' && req.method !== 'PATCH' && req.method !== 'PUT') return api(req, url, undefined);
+  const reminderMutation = /^\/vela\/v0\/live\/reminders(?:\/[^/]+(?:\/answer)?)?$/.test(url.pathname);
   const recordingDelete = req.method === 'DELETE' && /^\/vela\/v0\/live\/(recordings|recording-rules)\/[^/]+$/.test(url.pathname);
   const recordingMutation = recordingDelete || (req.method === 'POST' &&
     (url.pathname === '/vela/v0/live/recordings' || url.pathname === '/vela/v0/live/recording-rules'));
@@ -2631,7 +2646,11 @@ async function dispatch(req: Request): Promise<Response> {
     if (!liveRecordingFeature()?.available) fail('policy', 'feature_unavailable', 'Live TV recording is unavailable');
   }
   let raw: string, body: any; try { raw = await req.text(); if (raw.length > 262144) fail('request', 'body_too_large', 'Body exceeds 256KiB'); if (!raw && req.method === 'DELETE' && /^\/vela\/v0\/disc-sessions\/[^/]+$/.test(url.pathname)) return api(req, url, undefined);
-    body = !raw && recordingDelete && liveRecordingFeature()?.bodylessDelete ? {} : JSON.parse(raw); } catch (e) { if (e instanceof Response) throw e; fail('request', 'invalid_json', 'JSON object required'); }
+    body = !raw && (reminderMutation || recordingDelete && liveRecordingFeature()?.bodylessDelete) ? {} : JSON.parse(raw); } catch (e) { if (e instanceof Response) throw e; fail('request', 'invalid_json', 'JSON object required'); }
+  if (reminderMutation) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail('request', 'invalid_json', 'JSON object required');
+    return api(req, url, body);
+  }
   if (url.pathname === `/vela/v0/titles/${counterTitle.id}/launch` && req.method === 'POST') return api(req, url, body);
   if (url.pathname === '/vela/v0/live/guide/window') {
     if (!body || typeof body !== 'object' || Array.isArray(body)) fail('request', 'invalid_json', 'JSON object required');

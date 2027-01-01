@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { sectionChoicePlacement, sectionChoiceScrollAnchor } from '../src/blocks/section-choice';
+import { sectionChoicePlacement, sectionChoiceRelease, sectionChoiceScrollAnchor } from '../src/blocks/section-choice';
 
 test('a league chip stays at the tap when a preceding shelf gets shorter', () => {
   const oldTop = 1275;
@@ -37,4 +37,14 @@ test('the mounted choice section is the scroll anchor when shelves are inserted 
   expect(sectionChoiceScrollAnchor(sections([featured, live, selector, results]), selector)).toEqual({ minIndexForVisible: 2 });
   expect(sectionChoiceScrollAnchor(sections([live, selector, results]), selector)).toEqual({ minIndexForVisible: 1 });
   expect(sectionChoiceScrollAnchor(sections([live, results]), selector)).toBeUndefined();
+});
+
+test('the space above a shorter page goes once it is out of sight, and the page stays where it is', () => {
+  const held = sectionChoicePlacement(525, 875, 940);
+  expect(sectionChoiceRelease(held.leadingSpace, held.leadingSpace - 1, held.minimumContentHeight)).toBeUndefined();
+  const y = held.leadingSpace + 60;
+  const released = sectionChoiceRelease(held.leadingSpace, y, held.minimumContentHeight)!;
+  const chipOnScreen = 525 + held.leadingSpace - y;
+  expect(525 - released.offset).toBe(chipOnScreen);
+  expect(sectionChoiceRelease(0, 300, 940)).toBeUndefined();
 });

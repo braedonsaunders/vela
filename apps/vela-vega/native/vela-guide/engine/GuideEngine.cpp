@@ -85,8 +85,14 @@ RGBA over(RGBA foreground, RGBA background) {
     return result;
 }
 
+struct ChannelFailure {
+    std::string label, sign;
+    RGBA fill, ink, railInk, railOnInk;
+    float minSize, tileFraction, inset;
+};
+
 struct Channel {
-    std::string id, name, number, logo, group, monogram;
+    std::string id, name, number, logo, group, monogram, failing;
     bool favourite = false;
 };
 
@@ -98,6 +104,7 @@ Channel channelFrom(const Json& raw) {
     result.logo = raw.get("logo").string;
     result.group = raw.get("group").string;
     result.favourite = raw.get("favourite").flag();
+    result.failing = raw.get("failing").string;
     // Keep UTF-8 codepoints intact in channel initials.
     size_t count = 0;
     for (unsigned char byte : result.name) {
@@ -150,7 +157,7 @@ struct Row {
 
 struct Tick {
     double minute;
-    std::string label;
+    std::string label, shortLabel;
     bool hour;
 };
 
@@ -195,6 +202,7 @@ struct Data {
     std::vector<Json> digits;
     mutable std::unordered_map<int, std::string> remainingLabels;
     Style look;
+    std::unordered_map<std::string, ChannelFailure> channelFailures;
 };
 
 float dimension(const Json& raw, float fallback, double low = 0, double high = 100000) {
@@ -203,6 +211,13 @@ float dimension(const Json& raw, float fallback, double low = 0, double high = 1
 
 Data dataFrom(const Json& raw) {
     Data data;
+    for (const auto& [key, status] : raw.get("channelFailures").object) {
+        const auto fill = colour(status.get("fill"), 0);
+        data.channelFailures.emplace(key, ChannelFailure{status.get("label").string, status.get("sign").string,
+            fill, colour(status.get("ink"), 0), colour(status.get("railInk"), fill), colour(status.get("railOnInk"), fill),
+            dimension(status.get("minSize"), 12, 1, 24), dimension(status.get("tileFraction"), 1.0 / 3, 0, 1),
+            dimension(status.get("inset"), 3, 0, 12)});
+    }
     data.startsAt = raw.get("startsAt").numeric();
     data.origin = data.startsAt / millisecondsPerMinute;
     data.minutes = std::clamp(raw.get("minutes").numeric(1), 1.0, 1e7);
@@ -279,7 +294,7 @@ Data dataFrom(const Json& raw) {
     if (data.watch.empty()) data.watch = raw.get("watchLabel").string;
 
     for (const auto& tick : raw.get("ticks").array) {
-        data.ticks.push_back({tick.get("minute").numeric(), tick.get("label").string, tick.get("hour").flag()});
+        data.ticks.push_back({tick.get("minute").numeric(), tick.get("label").string, tick.get("shortLabel").string, tick.get("hour").flag()});
     }
     std::sort(data.ticks.begin(), data.ticks.end(), [](const Tick& a, const Tick& b) { return a.minute < b.minute; });
     const auto& ranges = raw.get("loadedRanges");
@@ -584,6 +599,19 @@ struct GuideEngine::State {
         const auto* row = rowFor(channels[selected]);
         return row ? row->at(data.origin + minute) : nullptr;
     }
+    const ChannelFailure* failureFor(const Channel& channel) const {
+        if (channel.failing.empty()) return nullptr;
+        const auto status = data.channelFailures.find(channel.failing);
+        return status == data.channelFailures.end() ? nullptr : &status->second;
+    }
+
+    std::string_view failureLabel() const {
+        if (!channels.empty()) {
+            if (const auto* failure = failureFor(channels[selected])) return failure->label;
+        }
+        return {};
+    }
+
     std::string_view label() const {
         if (const auto* cell = selectedCell()) {
             if (!cell->label.empty()) return cell->label;
@@ -596,9 +624,10 @@ struct GuideEngine::State {
         resetName();
         const auto oldChannel = channels.empty() ? std::string() : channels[selected].id;
         const auto oldMinute = minute;
+        const std::string oldFailure(failureLabel());
         hasChannels = true;
         setLineup(std::move(next));
-        if (ready() && (oldChannel != channels[selected].id || oldMinute != minute)) programme(false);
+        if (ready() && (oldChannel != channels[selected].id || oldMinute != minute || oldFailure != failureLabel())) programme(false);
     }
 
     void setLineup(std::vector<Channel> next) {
@@ -928,15 +957,18 @@ struct GuideEngine::State {
             }
             if (!label->second.empty()) detailText = &label->second;
         }
-        const bool detail = !detailText->empty() && w > 44;
+        const bool compact = w < 64;
+        const float inset = compact ? 5 : 12;
+        const float minimum = 2.25f * s.titleSize;
+        const bool detail = !detailText->empty() && !compact;
         const float titleY = middle - (detail ? 12 : 0);
         canvas.clip(left, top, w, h);
-        float labelX = left + 12;
-        if (!cell.title.empty() && replay && w > 29) {
+        float labelX = left + inset;
+        if (!compact && !cell.title.empty() && replay && w - 2 * inset - 17 >= minimum) {
             drawReplay(canvas, labelX + 5, titleY);
             labelX += 17;
         }
-        if (!cell.title.empty() && !cell.recording.empty() && (!clocked || now < cell.end) && right - labelX > 10) {
+        if (!compact && !cell.title.empty() && !cell.recording.empty() && (!clocked || now < cell.end) && right - labelX - inset - 13 >= minimum) {
             const bool conflict = cell.recording == "conflict";
             const float radius = s.small ? 3.5f : 4.f;
             canvas.round(labelX, titleY - radius, radius * 2, radius * 2, radius,
@@ -946,7 +978,7 @@ struct GuideEngine::State {
         // The current clip still follows every frame. Reuse text shaping for
         // nearby widths while a partially visible cell slides past an edge.
         const float labelRight = movingEdge ? left + 8 * std::floor(w / 8) : right;
-        canvas.text(labelX, titleY, labelRight - labelX - 10, s.titleSize,
+        if (labelRight - labelX - inset >= minimum) canvas.text(labelX, titleY, labelRight - labelX - inset, s.titleSize,
                     airing ? s.liveInk : s.programmeInk, s.titleFont, cell.title, 600);
         if (detail) canvas.text(left + 12, middle + 12, labelRight - left - 22, s.detailSize, s.detailInk, s.font, *detailText);
         canvas.pop();
@@ -1021,8 +1053,8 @@ struct GuideEngine::State {
 
     static constexpr float nameLine = 18;
 
-    float nameWidth(bool favourite) const {
-        return rail() - 154 - (favourite ? 16 : 0);
+    float nameWidth() const {
+        return rail() - 154;
     }
 
     float nameTop(float rowY) const {
@@ -1036,8 +1068,7 @@ struct GuideEngine::State {
     std::optional<NameCaption> nameCaption() const {
         if (!ready() || !focused || data.look.small || !data.nameMotion) return {};
         const auto& channel = channels[selected];
-        const auto* row = rowFor(channel);
-        const float width = nameWidth(row ? row->favourite.value_or(channel.favourite) : channel.favourite);
+        const float width = nameWidth();
         const float top = nameTop(static_cast<float>(ruler() + selected * static_cast<double>(data.row) - y));
         if (channel.name.empty() || width < 1 || top < ruler() || top + nameLine * 2 > height) return {};
         const auto& look = data.look;
@@ -1063,9 +1094,17 @@ struct GuideEngine::State {
             canvas.sink.image((tileLeft + 6) * density, (tileTop + 6) * density, (tileWidth - 12) * density,
                               (tileHeight - 12) * density, s.logoRadius * density, logo);
         }
+        const auto* status = failureFor(channel);
+        if (status) {
+            const float x = tileLeft + status->inset, y = tileTop + status->inset;
+            const float size = std::max(status->minSize, tileHeight * status->tileFraction);
+            canvas.round(x, y, size, size, size / 2, status->fill);
+            canvas.round(x + 0.5f, y + 0.5f, size - 1, size - 1, size / 2, status->ink, 1);
+            canvas.text(x, y + size / 2, size, size * 0.75f, status->ink, {}, status->sign, 800, TextAlign::Center);
+        }
         const bool favourite = row ? row->favourite.value_or(channel.favourite) : channel.favourite;
         if (favourite) {
-            canvas.text(rail() - 22, s.small ? rowY + 11 : mid - 12, 16, 14, s.accent,
+            canvas.text(tileLeft + tileWidth - 16, tileTop + 8, 14, 14, s.accent,
                         {}, "★", 600, TextAlign::Center);
         }
         if (s.small) {
@@ -1074,9 +1113,13 @@ struct GuideEngine::State {
             return;
         }
         canvas.text(16, mid, 42, 18, s.secondary, s.medium, channel.number, 620, TextAlign::Right);
-        if (const auto width = nameWidth(favourite); width > 0 && !channel.name.empty()) {
+        if (const auto width = nameWidth(); width > 0 && !channel.name.empty()) {
             canvas.sink.textBlock(140 * density, nameTop(rowY) * density, width * density,
                                   nameLine * 2 * density, nameStyle(), channel.name, 2, nameLine * density);
+        }
+        if (status) {
+            canvas.text(140, mid + 13, nameWidth(), 15, selection ? status->railOnInk : status->railInk, s.font, status->label);
+            return;
         }
         auto progress = row ? row->progress : std::optional<float>{};
         if (row && data.clockMinute) {
@@ -1143,10 +1186,13 @@ struct GuideEngine::State {
             const float at = timeX(tick->minute);
             const float mark = tick->hour ? 10 : 6;
             canvas.rect(at, ruler() - mark, 1, mark, tick->hour ? s.edgeStrong : s.edge);
-            const bool overlapsNow = nowVisible && !data.nowLabel.empty() && at + 92 > pillX && at + 10 < pillX + pillWidth;
-            if (!overlapsNow && at + 92 <= width) {
-                canvas.text(at + 10, ruler() / 2, 82, 16, tick->hour ? s.ink : s.secondary,
-                            tick->hour ? s.bold : s.font, tick->label, tick->hour ? 680 : 400);
+            const float start = at + 10;
+            float room = width - start;
+            if (nowVisible && !data.nowLabel.empty() && start < pillX + pillWidth) room = pillX - start - 4;
+            const bool full = room >= 82;
+            if (full || room >= 52) {
+                canvas.text(start, ruler() / 2, full ? 82 : room, 16, tick->hour ? s.ink : s.secondary,
+                            tick->hour ? s.bold : s.font, full ? tick->label : tick->shortLabel, tick->hour ? 680 : 400);
             }
         }
         if (nowVisible && !data.nowLabel.empty()) {
@@ -1241,7 +1287,7 @@ std::optional<GuideEngine::Delivery> GuideEngine::applyData(DataPacket& packet) 
         const auto oldX = s.x, oldY = s.y;
         const auto oldSelection = s.selected;
         const bool fontChanged = s.data.look.bold != next.look.bold;
-        const std::string oldLabel(s.label());
+        const std::string oldLabel(s.label()), oldFailure(s.failureLabel());
         const bool wasPositioned = s.positioned;
         bool edgeArrived = false;
         if (s.hasData) {
@@ -1297,7 +1343,7 @@ std::optional<GuideEngine::Delivery> GuideEngine::applyData(DataPacket& packet) 
             }
             s.requestedMinute.reset();
         }
-        if (edgeArrived || (!wasPositioned && s.positioned) || (s.focused && oldLabel != s.label())) s.programme(false);
+        if (edgeArrived || (!wasPositioned && s.positioned) || (s.focused && (oldLabel != s.label() || oldFailure != s.failureLabel()))) s.programme(false);
         if (s.nameRest) {
             const auto caption = s.nameCaption();
             if (oldX != s.x || oldY != s.y || oldSelection != s.selected || fontChanged ||
@@ -1372,6 +1418,14 @@ void GuideEngine::setCommand(std::string_view json) noexcept {
         if (raw.get("retainPosition").flag() && state->positioned) {
             // The host can restore physical focus before the retained route
             // asks for it. Publish the existing cursor so JS can own Back again.
+            if (raw.get("restoreSelection").flag()) {
+                const auto found = state->index.find(raw.get("channel").string);
+                if (found != state->index.end()) state->selected = found->second;
+                const double delta = (raw.get("startsAt").numeric(state->data.startsAt) - state->data.startsAt) / millisecondsPerMinute;
+                state->minute = state->boundedMinute(raw.get("minute").numeric() + delta);
+                state->resetName();
+                state->dirty = true;
+            }
             if (raw.get("focus").flag()) reportFocusedProgramme();
             return;
         }
@@ -1537,11 +1591,14 @@ std::string_view GuideEngine::accessibilityLabel() const noexcept {
 std::string GuideEngine::accessibilityDescription() const {
     if (!state) return {};
     const auto* cell = state->selectedCell();
-    if (!cell || !cell->clock) return std::string(state->label());
-    std::string label = state->channels[state->selected].name;
-    label += ", " + cell->clock->name;
-    const auto& time = cell->detail.empty() ? cell->clock->startLabel : cell->detail;
-    if (!time.empty()) label += ", " + time;
+    std::string label(state->label());
+    if (cell && cell->clock) {
+        label = state->channels[state->selected].name + ", " + cell->clock->name;
+        const auto& time = cell->detail.empty() ? cell->clock->startLabel : cell->detail;
+        if (!time.empty()) label += ", " + time;
+    }
+    const auto failure = state->failureLabel();
+    if (!failure.empty()) label.append(", ").append(failure);
     return label;
 }
 

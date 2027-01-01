@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FocusBoundary } from '../src/focus-boundary';
 import { useNativeDismissal } from '../src/native-dismissal';
+import { useAutomaticPictureInPicturePreference } from '../src/automatic-picture-in-picture-preference';
 import { useVideoUpscalingPreference } from '../src/video-upscaling-preference';
 import { useDisplayMatchingPreferences } from '../src/display-matching-preferences';
 import { backToOrigin } from '../src/router';
@@ -71,6 +72,7 @@ function SettingsPage({ active }: { active: boolean }) {
     updater.setAboutOpen(true);
     return () => updater.setAboutOpen(false);
   }, [active, updater]);
+  const automaticPiP = useAutomaticPictureInPicturePreference(active);
   const upscaling = useVideoUpscalingPreference(active);
   return (
     <SafeAreaView edges={tv ? ['left', 'right'] : undefined} style={[{ flex: 1, backgroundColor: ui.page }, tvPadding]}>
@@ -83,7 +85,7 @@ function SettingsPage({ active }: { active: boolean }) {
         { id: 'viewer-away', name: 'Ask after time away', enabled: true, current: String(prompt.awayHours),
           choices: VIEWER_AWAY_HOURS.map(hours => ({ value: String(hours), label: viewerAwayLabel(hours) })),
           pick: value => { const hours = VIEWER_AWAY_HOURS.find(hours => String(hours) === value); if (hours !== undefined) setPrompt({ ...prompt, awayHours: hours }); } },
-      ]} displayMatching={displayMatching} upscaling={upscaling} keyboard={offersTvKeyboardPreference() ? {
+      ]} displayMatching={displayMatching} upscaling={upscaling} automaticPiP={automaticPiP} keyboard={offersTvKeyboardPreference() ? {
         enabled: velaKeyboard,
         setEnabled: enabled => {
           setTvKeyboardPreference(enabled);

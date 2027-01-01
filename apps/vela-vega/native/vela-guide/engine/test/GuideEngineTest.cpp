@@ -61,6 +61,8 @@ struct Probe : DrawSink {
     int rails = 0;
     int selectedOutlines = 0;
     bool railProgress = false;
+    RGBA failureInk = 0;
+    int failureSigns = 0;
     bool emptyLabel = false;
     float firstTick = std::numeric_limits<float>::infinity();
     float firstRail = std::numeric_limits<float>::infinity();
@@ -87,7 +89,7 @@ struct Probe : DrawSink {
         ++calls;
         if (colour == fixtureAccent) ++replayLines;
     }
-    void text(float, float y, float, TextStyle, std::string_view value) override {
+    void text(float x, float y, float, TextStyle style, std::string_view value) override {
         ++calls;
         if (value == "Listing") {
             ++cells;
@@ -99,6 +101,8 @@ struct Probe : DrawSink {
             }
         }
         if (value == "★") ++favs;
+        if (value == "!") ++failureSigns;
+        if (x == 140 && value == "Failed recently") failureInk = style.rgba;
         if (value == "10:20 AM") ++nowLabels;
         if (value == "TODAY" || value == "TUESDAY, JUNE 16" || value == "TOMORROW") dayLabel = value;
         if (value == "No listings") emptyLabel = true;
@@ -235,6 +239,34 @@ std::string payload(int first, int count, int from, int to, int64_t start = 0, b
          << "\"loadedRanges\":[{\"from\":" << from << ",\"to\":" << to << "}],\"rows\":[" << rows.str()
          << "],\"drawings\":[" << drawings.str() << "],\"ticks\":[" << tick.str() << "]}";
     return json.str();
+}
+
+void channelFailuresReplaceRailProgress() {
+    GuideEngine engine;
+    const auto healthy = lineup(2);
+    auto failing = healthy;
+    replace(failing, "\"id\":\"0\"", "\"id\":\"0\",\"failing\":\"recently\"");
+    auto data = payload(0, 2, 0, 120);
+    replace(data, "\"id\":\"0\"", "\"id\":\"0\",\"android\":{\"progress\":50}");
+    constexpr auto failures = R"("channelFailures":{"recently":{"label":"Failed recently","sign":"!","fill":"#f2c94c","ink":"#000000","railInk":"#ffee99","railOnInk":"#976200","minSize":12,"tileFraction":0.333333,"inset":3}},)";
+    data.insert(1, failures);
+    engine.setSize(800, 280, 1);
+    engine.setChannels(failing);
+    engine.setData(data);
+    engine.setCommand(R"({"serial":0,"channel":"0","minute":15,"left":0})");
+    engine.advance(second);
+    auto selected = draw(engine);
+    CHECK(selected.failureInk == 0x976200ff && selected.failureSigns == 1 && !selected.railProgress);
+    engine.setCommand(R"({"serial":1,"channel":"1","minute":15,"left":0})");
+    engine.advance(2 * second);
+    allocations = 0;
+    countAllocations = true;
+    auto unselected = draw(engine);
+    countAllocations = false;
+    CHECK(allocations == 0 && unselected.failureInk == 0xffee99ff && !unselected.railProgress);
+    engine.setChannels(healthy);
+    auto cleared = draw(engine);
+    CHECK(!cleared.failureInk && cleared.failureSigns == 0 && cleared.railProgress);
 }
 
 void logosFollowThePaintRows() {
@@ -693,6 +725,7 @@ int main(int argc, char** argv) {
     CHECK(argc == 2);
     viewportDayAndRestingCaption();
     capturedPayload(argv[1]);
+    channelFailuresReplaceRailProgress();
     logosFollowThePaintRows();
     rowDeltasKeepConfirmedRowsAndTickNatively();
     compactListingsUseViewerTimeAndNativeEpisodeText();

@@ -13,11 +13,11 @@ export { advanceGuideClock, guideCalendarDays, guideFocus, guideOpeningFrame, gu
 export { beginGuideUpdate, followsGuideUpdates, guideLineupReading, guideListingsStale, guideUpdateImmediate, guideUpdatePending, guideViewportLineup, hasGuideUpdateSupport, subscribeGuideUpdates } from './live/guide';
 export { guideModelTrace, setGuideTraceSink } from './live/diagnostics';
 export {
-  guideClockChannel, guideClockChannelById, guideClockEpoch, guideClockProgramme,
+  guideClockChannel, guideClockChannelById, guideClockEpoch, guideClockProgramme, guideClockReplay,
   guideClockRows, guideClockSnapshot, guideClockSource, guideProgrammeAt, guideProgrammeFacts, placeGuideChannel, placeGuideProgramme,
   type GuideProgrammeFacts,
 } from './live/guide-clock';
-export { copyGuideRows, guideListedRows, guideRailAt, guideRowById, guideRowIndex, guideRowsBasis, guideRowsBetween, keepGuideRows, restoredGuideRow, setGuideRowsBasis } from './live/guide-rows';
+export { copyGuideRows, guideListedRows, guideFavouriteRows, guideGroupRows, projectedGuideGroup, guideRailAt, guideRowById, guideRowIndex, guideRowsBasis, guideRowsBetween, keepGuideRows, restoredGuideRow, setGuideRowsBasis } from './live/guide-rows';
 export { guideRetry } from './live/retry';
 export { liveSearch } from './live/search';
 export { catchUpErrorMessage, catchUpOffer, catchUpPictureTime, catchUpRefusal, catchUpRefusalMessage, catchUpRequest, clampSeek, delayedScores, delayLabel, LIVE_SLACK_SECONDS, pictureTime, programmeCatchUp, SPOILER_DELAY_SECONDS, stepLandsLive, timeshiftWindow, watchFromStart, windowFraction, type ArchiveRange, type CatchUpKind, type CatchUpOffer, type CatchUpRefusal, type DelayedScores, type EngineWindow, type TimeshiftWindow } from './live/timeshift';
@@ -52,8 +52,10 @@ export { coldVersion, hasColdVersion, withSessionVersions, type SessionVersions 
 export { playingRelease, withPlaying } from './store/playing-release';
 export { commandOrigin, type CommandOrigin } from './store/command-failure';
 export { isUnreleased, releaseLabel, unreleasedMessage } from './release-date';
-export { startRefusal, startRetry, versionUnavailableReason, type StartRefusal } from './store/start-retry';
+export { finalRefusal, serverRefused, startRefusal, startRetry, versionUnavailableReason, type StartRefusal } from './store/start-retry';
 export type { DownloadOptions, WatchRequest, VersionItem, TitleVersions, RememberedVersionChoice, ClearVersionChoiceResponse, HistoryRecapPeriod, PlaylistImportFormat, ImportSource, PlaylistImportUnmatched } from './wire';
+export { reminderNow, type RemindersState } from './store/reminders';
+export type { ReminderMode, ReminderLeadMinutes, ReminderNotice, ReminderPreferences } from './wire';
 export type { LiveState, LiveTvAccess } from './store/live';
 export { backoffMs } from './live/events';
 export { liveEventRef } from './protocol/events';
@@ -98,7 +100,7 @@ export type { SeriesTracksState } from './store/series-tracks';
 export { arrangeLibraries, libraryQualifiers, orderLibraries, shownHeroCards, withoutHiddenLibraries, type LibraryOrder, type LibraryQualifier, type OrderedLibrary } from './library-order';
 export { homeHiddenLibraries, LIVE_TV_DESTINATION_ID, manageableLibraries, viewerLibraryOrder, type LibraryOrdersState } from './store/library-orders';
 export { libraryFilters, libraryViewKey, viewerLibraryView, type LibraryFilters, type LibraryViewChoice } from './store/library-views';
-export { DEFAULT_GUIDE_VIEW, guideViewChoice, guideViewKey, guideViewOf, storedGuideViews, viewerGuideView, type GuideView, type GuideViewChoice, type GuideViewsState, type GuideZoom } from './store/guide-views';
+export { DEFAULT_GUIDE_VIEW, guideViewChoice, guideViewKey, guideViewOf, guideScaleOf, storedGuideViews, viewerGuideView, type GuideView, type GuideViewChoice, type GuideViewsState, type GuideScale, type GuideZoom } from './store/guide-views';
 export { autoplayNext, current as currentInQueue, queuedNext, sourceNext, upNext, type AudioQueue, type RepeatMode } from './audio/queue';
 export { albumOrder, audioCardsOf, listenFrom, playStart, resumePoint } from './audio/cards';
 export { audioKey, isLiked, likedTitleIds, nextRate, playingItem, runAudioKey, setTitleLiked, type AudioKeyCommand, type AudioKeyInput } from './audio/keys';

@@ -1,5 +1,7 @@
 export const GUIDE_NAME_REST = 1000;
 export const GUIDE_NAME_END_PAUSE = 850;
+export const GUIDE_NAME_MIN_TRAVEL = 750;
+export const GUIDE_NAME_SPEED = 32;
 
 export function restingGuideName<T>(hovered: T | undefined, chosen: T | undefined, allowed: boolean, held: boolean, scrolling: boolean) {
   return allowed && !held && !scrolling ? hovered ?? chosen : undefined;
@@ -7,7 +9,7 @@ export function restingGuideName<T>(hovered: T | undefined, chosen: T | undefine
 
 export function guideNameTravel(content: number, available: number) {
   const distance = content - available;
-  return available > 0 && distance > 0 ? { distance, duration: Math.max(750, distance / 32 * 1000) } : undefined;
+  return available > 0 && distance > 0 ? { distance, duration: Math.max(GUIDE_NAME_MIN_TRAVEL, distance / GUIDE_NAME_SPEED * 1000) } : undefined;
 }
 
 /** Match the wide rail's two-line block. The last line is ellipsized by the painter. */
@@ -25,6 +27,11 @@ export function guideNameLines(name: string, width: number, measure: (text: stri
   const rest = chars.slice(low).join('');
   const boundary = /\s+\S*$/.exec(prefix);
   const breakWord = !/^\s/.test(rest) && boundary && boundary.index > 0 ? boundary.index : undefined;
+  if (breakWord === undefined && !/^\s/.test(rest) && !/\s$/.test(prefix)) {
+    const wordEnd = name.search(/\s/u);
+    const first = wordEnd < 0 ? name : name.slice(0, wordEnd);
+    return { first, second: wordEnd < 0 ? '' : name.slice(wordEnd).trimStart(), overflow: true };
+  }
   const first = breakWord === undefined ? prefix.trimEnd() : prefix.slice(0, breakWord);
   const second = (breakWord === undefined ? rest : prefix.slice(breakWord) + rest).trimStart();
   return { first, second, overflow: measure(second) > width };

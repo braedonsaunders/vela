@@ -21,8 +21,22 @@ struct ListRow: Decodable, Equatable {
     let accessory: String?
     let album: String?
     let favoriteAction: String?
+    let status: ListRowStatus?
 
     var selectable: Bool { kind != "heading" && disabled != true }
+}
+
+struct ListRowStatus: Decodable, Equatable {
+    let label: String, sign: String
+    let fill: Int64?, ink: Int64?
+    let text: String?
+    let pill: Pill?
+    let minSize: CGFloat?, tileFraction: CGFloat?, inset: CGFloat?
+
+    struct Pill: Decodable, Equatable {
+        let size: CGFloat, paddingX: CGFloat, paddingY: CGFloat, radius: CGFloat
+        let weight: Int
+    }
 }
 
 struct ListIcon: Decodable, Equatable, Hashable {

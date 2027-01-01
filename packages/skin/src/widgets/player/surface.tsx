@@ -5,7 +5,7 @@ import { HostContext, type SkinHost } from '../../host';
 import { WatchPlayerChrome } from './chrome';
 import { PlayerChromeContext, type PlayerChromeState } from './context';
 import type { CaptionInsets } from '@vela/player-api';
-import { watchFrames } from './fold-layout';
+import { watchPictureFrame } from './fold-layout';
 import { usePlayerLook } from './look';
 
 interface Props {
@@ -13,6 +13,7 @@ interface Props {
   state: PlayerChromeState;
   /** A disc popup temporarily takes over input above the same playing picture. */
   overlay?: ReactNode;
+  externalPicture?: boolean;
   children: ReactNode | ((insets: CaptionInsets | undefined) => ReactNode);
 }
 
@@ -26,23 +27,24 @@ export function WatchSurface(props: Props) {
   );
 }
 
-function WatchStage({ host, children, overlay }: Props) {
+function WatchStage({ host, state, children, overlay, externalPicture }: Props) {
   const [insets, setInsets] = useState<CaptionInsets>();
   const [cursorHidden, setCursorHidden] = useState(false);
   const look = usePlayerLook();
-  const { picture } = watchFrames(host.viewport);
+  const pip = state.pictureInPictureWindow === true;
+  const picture = watchPictureFrame(host.viewport, pip);
 
   return (
-    <View style={styles.stage} testID="watch-stage"
+    <View style={externalPicture ? { flex: 1 } : styles.stage} testID="watch-stage"
       {...(Platform.OS === 'web' ? { dataSet: { velaDirectionScope: '' } } : {})}
       nativeID={host.playerPointer && !overlay && cursorHidden ? 'watch-stage-cursor-hidden' : undefined}>
       <View pointerEvents="box-none" testID="watch-picture"
-        style={[StyleSheet.absoluteFill, picture, { backgroundColor: look.page, overflow: 'hidden' }]}>
+        style={[StyleSheet.absoluteFill, picture, { backgroundColor: externalPicture ? undefined : look.page, overflow: 'hidden' }]}>
         {typeof children === 'function' ? children(insets) : children}
       </View>
-      <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 1 }]}>
+      {!pip && <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 1 }]}>
         {overlay ?? <WatchPlayerChrome onCaptionInsets={setInsets} onCursorHidden={host.playerPointer ? setCursorHidden : undefined} />}
-      </View>
+      </View>}
     </View>
   );
 }

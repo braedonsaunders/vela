@@ -10,6 +10,8 @@ export interface RouteFocus {
   focused(target?: Focusable): void;
   /** A detail action took ownership of focus. */
   claim(): void;
+  /** The viewer asked for the content again: what arrives now takes focus as in a route that opens. */
+  reopen(): void;
 }
 
 type Cancel = () => void;
@@ -17,6 +19,8 @@ type Cancel = () => void;
 interface FocusEnvironment {
   autonomousFocus?: boolean;
   move(target: Focusable, opened: number): void;
+  /** Takes a request that has to wait: a notice over the page has the focus. */
+  defer?(request: () => void): boolean;
   viewerMovedSince(opened: number): boolean;
   pressedSince(opened: number): boolean;
   activeElement(): unknown;
@@ -38,10 +42,10 @@ const PRIMARY_WAIT_MS = 500;
 const SETTLED_MS = 700;
 
 export function firstFocus({
-  move, viewerMovedSince, pressedSince, activeElement, whenLaidOut, autonomousFocus = true, now = Date.now, schedule = after,
+  move, defer, viewerMovedSince, pressedSince, activeElement, whenLaidOut, autonomousFocus = true, now = Date.now, schedule = after,
 }: FocusEnvironment): RouteFocus {
-  const opened = now();
-  const deadline = opened + OPENING_MS;
+  let opened = now();
+  let deadline = opened + OPENING_MS;
   let settled = false;
   let priority = 0;
   let requested: Focusable | undefined;
@@ -57,7 +61,8 @@ export function firstFocus({
     retry?.();
   };
   const focus = (target: Focusable, rank: number, titlePrimary: boolean, attached: () => boolean,
-    fromLayout = false, request = () => move(target, opened)) => {
+    fromLayout = false, place = () => move(target, opened)) => {
+    const request = () => { if (!defer?.(place)) place(); };
     if (!attached() || !open(titlePrimary) || !takesOpeningFocus(rank, priority, viewerMovedSince(opened))) return;
     priority = rank;
     titleRequest = titlePrimary;
@@ -106,5 +111,15 @@ export function firstFocus({
       }
     },
     claim: settle,
+    reopen() {
+      settle();
+      opened = now();
+      deadline = opened + OPENING_MS;
+      settled = false;
+      priority = 0;
+      requested = focused = layoutTarget = undefined;
+      titleRequest = false;
+      retry = fallback = undefined;
+    },
   };
 }

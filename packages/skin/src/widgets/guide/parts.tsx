@@ -4,11 +4,11 @@ import { RegisterSectionEntry } from '../../focus-boundary';
 // fitted on its neutral tile.
 import { isFocusVisible } from '../../focus-visible';
 import { GuideNativeFocus, GuideRegion, useGuideNavigation } from './focus';
-import type { Focusable } from '../../escape';
+import { focusTarget, type Focusable } from '../../escape';
 import { FocusPressable as Pressable } from '../../focus';
 import { Image } from 'expo-image';
 import Animated, { useAnimatedStyle, useSharedValue, useReducedMotion, withSpring, ReduceMotion, type SharedValue } from 'react-native-reanimated';
-import { useCallback, useState, useEffect, useRef, useId, useContext, type ReactNode } from 'react';
+import { memo, useCallback, useState, useEffect, useRef, useId, useContext, type ReactNode } from 'react';
 import { findNodeHandle, Platform, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { msg } from '@vela/core';
@@ -18,6 +18,8 @@ import { logoIdentity } from './logo';
 import { programmeFocusFrame, monogram } from './geometry';
 import { guideEscapeKey } from './navigation';
 import { remoteEventSource } from '../../tv-focus';
+import { guideFailureSignSize, guidePillMetrics, type GuideChannelFailure } from './channel-failure';
+import { guideChannelStar, guideChannelStarEdge, guideChannelStarPath } from './channel-star';
 import type { GuideLook } from './look';
 
 export function Glyph({ name, size, color }: { name: string; size: number; color: string }) {
@@ -111,10 +113,13 @@ interface PressProps {
   children: ReactNode | ((state: Interaction) => ReactNode);
   nativeID?: string;
   testID?: string;
+  focusID?: string;
   selected?: boolean;
   role?: 'button' | 'tab';
   toggled?: boolean;
   expanded?: boolean;
+  /** Drawn, but not taking presses yet. */
+  disabled?: boolean;
   /** Web keyboard: a key pressed while this has focus. */
   onKey?: (key: string, prevent: () => void, sequence?: number, repeat?: boolean) => void;
   onDirectionQuiet?(sequence: number): void;
@@ -124,6 +129,9 @@ interface PressProps {
   sectionEntry?: boolean;
   /** The surrounding TV focus guide already contains directional focus. */
   containedFocus?: boolean;
+  /** The control Up leads to, where the page names one. */
+  nextFocusUp?: number;
+  nextFocusDown?: number;
   /** Touch reach past the drawn edge (a phone's 36pt control in its 44pt target). */
   hitSlop?: number | { top?: number; bottom?: number; left?: number; right?: number };
 }
@@ -153,8 +161,12 @@ export function Press(props: PressProps) {
   const handlesKeys = Boolean(onKey);
   const handlesQuiet = Boolean(onDirectionQuiet);
   const { focusable } = props;
+  const focusID = props.focusID;
+  const registered = useRef<(() => void) | void>(undefined);
   const attachTarget = useCallback((target: Focusable | null) => {
     sectionEntry?.(target);
+    registered.current?.();
+    registered.current = focusTarget(focusID)(target);
     if (!navigation) return;
     navigation.register(id, target ? {
       target,
@@ -165,7 +177,7 @@ export function Press(props: PressProps) {
     } : null);
     if (target && (Platform.isTV || remoteEventSource() === 'android' && handlesKeys) && focusable !== false)
       setNode(findNodeHandle(target) ?? undefined);
-  }, [navigation, id, handlesKeys, handlesQuiet, region, focusable, focusChanged, sectionEntry]);
+  }, [navigation, id, handlesKeys, handlesQuiet, region, focusable, focusChanged, sectionEntry, focusID]);
   const [hovered, setHovered] = useState(false);
   const [pressed, setPressed] = useState(false);
   const state = { hovered, focused: focused && (framed || handlesKeys), pressed };
@@ -205,8 +217,8 @@ export function Press(props: PressProps) {
   return (
     <AnimatedPressable
       ref={attachTarget}
-      nextFocusDown={!props.containedFocus && navigation && directsDown ? nextDown : undefined}
-      nextFocusUp={!props.containedFocus && navigation && onKey ? node : undefined}
+      nextFocusDown={!props.containedFocus && navigation && directsDown ? nextDown : props.nextFocusDown}
+      nextFocusUp={!props.containedFocus && navigation && onKey ? node : props.nextFocusUp}
       nextFocusLeft={!props.containedFocus && navigation && onKey ? node : undefined}
       nextFocusRight={!props.containedFocus && navigation && onKey ? node : undefined}
       tvParallaxProperties={onKey ? { enabled: false } : undefined}
@@ -226,6 +238,7 @@ export function Press(props: PressProps) {
       accessibilityLabel={label}
       accessibilityState={selected === undefined && toggled === undefined && props.expanded === undefined
         ? undefined : { selected, expanded: props.expanded }}
+      disabled={props.disabled}
       {...(Platform.OS === 'web' && toggled !== undefined ? { 'aria-pressed': toggled } : {})}
       {...(Platform.OS === 'web' && selected !== undefined ? { 'aria-selected': selected } : {})}
       aria-expanded={props.expanded}
@@ -245,24 +258,45 @@ export function Press(props: PressProps) {
 
 /** The broadcast "LIVE" badge. */
 export function LiveBadge({ look, size = 12 }: { look: GuideLook; size?: number }) {
+  return <GuidePill look={look} size={size} fill={look.now} ink={look.liveInk} live>{msg('live.liveBadge')}</GuidePill>;
+}
+
+export function GuidePill({ look, size, fill, ink, live, label, children }: {
+  look: GuideLook; size: number; fill: string; ink: string; live?: boolean; label?: string; children: string;
+}) {
+  const { weight, paddingY, paddingX, radius } = guidePillMetrics(size);
   return (
     <View
+      accessible={label ? true : undefined}
+      accessibilityLabel={label}
       style={{
         flexDirection: 'row',
         gap: size * 0.5,
         alignItems: 'center',
-        paddingVertical: size < 9 ? 1 : 2,
-        paddingHorizontal: size < 9 ? 4 : 7,
-        borderRadius: size < 9 ? 4 : 6,
-        backgroundColor: look.now,
+        alignSelf: 'center',
+        flexShrink: 0,
+        paddingVertical: paddingY,
+        paddingHorizontal: paddingX,
+        borderRadius: radius,
+        backgroundColor: fill,
       }}
     >
-      <View style={{ width: size * 0.5, height: size * 0.5, borderRadius: size * 0.25, backgroundColor: look.liveInk }} />
-      <Line look={look} size={size} weight={750} color={look.liveInk} style={{ letterSpacing: size * 0.14 }}>
-        {msg('live.liveBadge')}
+      {live ? <View style={{ width: size * 0.5, height: size * 0.5, borderRadius: size * 0.25, backgroundColor: ink }} /> : null}
+      <Line look={look} size={size} weight={weight} color={ink} style={live ? { letterSpacing: size * 0.14 } : undefined}>
+        {children}
       </Line>
     </View>
   );
+}
+
+export function ChannelFailureSign({ status, tileHeight }: { status: GuideChannelFailure; tileHeight: number }) {
+  const { inset, fill, ink, sign } = status;
+  const size = guideFailureSignSize(status, tileHeight);
+  return <Text accessible={false} aria-hidden pointerEvents="none" allowFontScaling={false} style={{
+    position: 'absolute', top: inset - 1, start: inset - 1, width: size, height: size,
+    backgroundColor: fill, color: ink, borderColor: ink, borderWidth: 1, borderRadius: size / 2,
+    textAlign: 'center', fontWeight: '800', fontSize: size * 0.75, lineHeight: size - 2, includeFontPadding: false,
+  }}>{sign}</Text>;
 }
 
 /** A thin progress track, filled to `percent`. */
@@ -290,7 +324,7 @@ export function Progress({
 }
 
 /** A channel's logo contained on a neutral tile, or its monogram. */
-export function LogoTile({
+export const LogoTile = memo(function LogoTile({
   look,
   logo,
   name,
@@ -300,6 +334,8 @@ export function LogoTile({
   radius = 8,
   size = 13,
   padding = 6,
+  favourite = false,
+  failure,
 }: {
   look: GuideLook;
   logo: string;
@@ -310,6 +346,8 @@ export function LogoTile({
   radius?: number;
   size?: number;
   padding?: number;
+  favourite?: boolean;
+  failure?: GuideChannelFailure;
 }) {
   return (
     <View
@@ -319,6 +357,7 @@ export function LogoTile({
         flexShrink: 0,
         borderRadius: radius,
         overflow: 'hidden',
+        direction: 'ltr',
         padding,
         alignItems: 'center',
         justifyContent: 'center',
@@ -342,6 +381,15 @@ export function LogoTile({
           {monogram(name)}
         </Line>
       )}
+      {failure ? <ChannelFailureSign status={failure} tileHeight={height} /> : null}
+      {favourite ? (
+        <Svg width={guideChannelStar.size} height={guideChannelStar.size} pointerEvents="none"
+          style={{ position: 'absolute', top: guideChannelStar.inset - 1,
+            end: guideChannelStar.inset - 1 }}>
+          <Path d={guideChannelStarPath} fill="none" stroke={guideChannelStarEdge} strokeWidth={guideChannelStar.stroke} strokeLinejoin="round" />
+          <Path d={guideChannelStarPath} fill={look.accent} />
+        </Svg>
+      ) : null}
     </View>
   );
-}
+});

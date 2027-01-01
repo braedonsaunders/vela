@@ -49,6 +49,8 @@ const n = (value: unknown) => typeof value === 'number' ? value : 0;
 const dimension = (value: unknown, parent: number, fallback = 0): number => typeof value === 'number' ? value
   : typeof value === 'string' && value.endsWith('%') ? parent * Number.parseFloat(value) / 100 : fallback;
 
+const SIDE_PADDING = new Set(['padding', 'padding-left', 'padding-right']);
+
 function ownStyle(node: RNode, c: Ctx, host: SkinHost, inherited: InheritedText, focus = false) {
   const layer = node.states.find(state => holds(state.when, c, host.env))?.layer;
   const overlay = layer?.focus ?? node.base.focus ?? (host.env.tv ? layer?.hover ?? node.base.hover : undefined);
@@ -59,18 +61,53 @@ function ownStyle(node: RNode, c: Ctx, host: SkinHost, inherited: InheritedText,
   }));
   const text = inheritText(inherited, Object.fromEntries(Object.entries(rows).filter(([key]) => INHERITED.has(key))), host.viewport);
   const measure = { viewport: host.viewport, fontSize: text.fontSize, axis: 'x' as const, scaleViewportUnits: true };
-  return { ...boxStyle(rows, measure), text: textStyle(text.rows, measure).style, inherited: text };
+  // Interface size scales what a card measures in viewport units, not the page's side gutters: headings and
+  // toolbars keep those to the screen, and the cards start where they do.
+  const { paddingLeft, paddingRight } = boxStyle(Object.fromEntries(Object.entries(rows).filter(([key]) => SIDE_PADDING.has(key))),
+    { ...measure, scaleViewportUnits: false }).style;
+  const box = boxStyle(rows, measure);
+  const style = { ...box.style, ...(paddingLeft !== undefined && { paddingLeft }), ...(paddingRight !== undefined && { paddingRight }) };
+  return { ...box, style, text: textStyle(text.rows, measure).style, inherited: text };
 }
 
-/** Derive a fixed outer extent from the authored flow and max text lines. Native Yoga lays out
- * the individual commands at this width. Absolute artwork, badges and progress take no flow. */
-export function collectionCardHeight(commands: DrawingCommand[], width: number, fontScale: number): number {
+const fullWidth = /[\u1100-\u11ff\u2e80-\ua4cf\uac00-\ud7ff\uf900-\ufaff\uff00-\uffef]/g;
+
+/** Derive a fixed outer extent from the authored flow. Native Yoga lays out the individual commands
+ * at this width. Absolute artwork, badges and progress take no flow. A grid gives every card the
+ * most lines its text may take; a shelf knows its cards and passes `fitted` to reserve what they need. */
+export function collectionCardHeight(commands: DrawingCommand[], width: number, fontScale: number, fitted = false): number {
   const childLists: DrawingCommand[][] = Array.from({ length: commands.length + 1 }, () => []);
   const indexes = new Map<DrawingCommand, number>();
   commands.forEach((command, index) => {
     childLists[command.parent + 1]!.push(command);
     indexes.set(command, index);
   });
+  const letters = (text: string, style: DrawingCommand['style']) => {
+    const wide = text.match(fullWidth)?.length ?? 0;
+    return (wide + (text.length - wide) * (style.textTransform === 'uppercase' ? 0.7 : 0.58)) * (n(style.fontSize) || 16)
+      + text.length * n(style.letterSpacing);
+  };
+  // The renderer measures the text itself. Guess it on the wide side: a line too many is a gap, one too few is cut off.
+  const textWidth = (command: DrawingCommand): number => {
+    if (command.style.position === 'absolute') return 0;
+    const own = n(command.style.width) || (command.kind === 'text' ? letters(command.text, command.style) * fontScale
+      : Math.max(0, ...(childLists[indexes.get(command)! + 1] ?? []).map(textWidth)));
+    return own + n(command.style.paddingLeft) + n(command.style.paddingRight);
+  };
+  const wrappedHeight = (style: DrawingCommand['style'], flow: DrawingCommand[], heights: number[], width: number): number => {
+    if (style.flexWrap !== 'wrap') return Math.max(0, ...heights);
+    let used = 0, line = 0, total = 0;
+    flow.forEach((child, index) => {
+      const wide = Math.min(width, textWidth(child));
+      if (used && used + n(style.columnGap) + wide > width) {
+        total += line + n(style.rowGap);
+        used = 0; line = 0;
+      }
+      used += (used ? n(style.columnGap) : 0) + wide;
+      line = Math.max(line, heights[index]!);
+    });
+    return total + line;
+  };
   const height = (command: DrawingCommand, maxWidth: number): number => {
     const { style } = command;
     if (style.position === 'absolute') return 0;
@@ -81,10 +118,13 @@ export function collectionCardHeight(commands: DrawingCommand[], width: number, 
     const children = childLists[indexes.get(command)! + 1] ?? [];
     const flow = children.filter(child => child.style.position !== 'absolute');
     const heights = flow.map(child => height(child, innerWidth));
-    const childHeight = horizontal ? Math.max(0, ...heights)
+    const childHeight = horizontal ? wrappedHeight(style, flow, heights, innerWidth)
       : heights.reduce((sum, value) => sum + value, 0) + Math.max(0, heights.length - 1) * n(style.rowGap);
     const line = n(style.lineHeight) || (n(style.fontSize) || 16) * 1.24;
-    const measured = command.kind === 'text' ? line * fontScale * (command.lines ?? 1) + padding : childHeight + padding;
+    const lines = command.kind !== 'text' ? 0 : fitted
+      ? Math.min(command.lines ?? Infinity, Math.max(1, Math.ceil(letters(command.text, style) * fontScale / Math.max(1, innerWidth))))
+      : command.lines ?? 1;
+    const measured = command.kind === 'text' ? line * fontScale * lines + padding : childHeight + padding;
     return Math.max(n(style.minHeight), dimension(style.height, 0, n(style.aspectRatio) ? wide / n(style.aspectRatio) : measured))
       + n(style.marginTop) + n(style.marginBottom);
   };
@@ -202,8 +242,8 @@ function laneFor(box: Box, repeat: Repeat, ctx: Ctx, host: SkinHost, inherited: 
   const cardWidth = horizontal ? collectionCardWidth(drawing.rest) ?? 0 : (usable - gap * (columns - 1)) / columns;
   if (cardWidth <= 0) return;
   const track = (card: CollectionCard, width: number) => ({ width, height: Math.max(
-    collectionCardHeight(card.rest, width, fontScale),
-    card.focused ? collectionCardHeight(card.focused, width, fontScale) : 0,
+    collectionCardHeight(card.rest, width, fontScale, horizontal),
+    card.focused ? collectionCardHeight(card.focused, width, fontScale, horizontal) : 0,
   ) });
   const first = track(drawing, cardWidth);
   if (first.height <= 0) return;

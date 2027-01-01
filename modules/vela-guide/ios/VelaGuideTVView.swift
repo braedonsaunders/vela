@@ -61,7 +61,11 @@ private final class GuidePaintSlot {
 /// The rail is recycled separately from programme focus, and follows native scrolling per frame.
 private final class GuideRail: UIView {
     let image = UIImageView(), title = UILabel(), number = UILabel()
-    private let favourite = UIImageView(image: UIImage(systemName: "star.fill"))
+    private let star = GuideLogoStarLayer(), initials = CATextLayer()
+    private var artwork: GuideLogoStar?
+    private var status: GuideChannelFailure?
+    private let failure = GuideFailureBadge()
+    private let subtitle = UILabel()
     private let separator = CALayer(), logoTile = UIView()
     private lazy var logo = GuideLogoRequest(image)
     private var colourVersion = -1
@@ -73,11 +77,20 @@ private final class GuideRail: UIView {
         image.contentMode = .scaleAspectFit; image.clipsToBounds = true
         title.font = .systemFont(ofSize: 18, weight: .semibold); title.textColor = .white
         title.numberOfLines = 2; title.lineBreakMode = .byTruncatingTail
+        subtitle.font = .systemFont(ofSize: 15.6); subtitle.lineBreakMode = .byTruncatingTail
+        subtitle.adjustsFontSizeToFitWidth = true; subtitle.minimumScaleFactor = 0.75
+        subtitle.isHidden = true
         number.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular); number.textColor = .lightGray
         logoTile.layer.cornerRadius = 10; logoTile.clipsToBounds = true
-        favourite.contentMode = .scaleAspectFit
-        favourite.isHidden = true
-        addSubview(logoTile); [image, title, number, favourite].forEach(addSubview)
+        initials.fontSize = 17
+        initials.alignmentMode = .center
+        initials.contentsScale = traitCollection.displayScale
+        logoTile.layer.addSublayer(initials)
+        logoTile.addSubview(image)
+        star.zPosition = 1
+        logoTile.layer.addSublayer(star)
+        logoTile.addSubview(failure)
+        [logoTile, title, number, subtitle].forEach(addSubview)
         layer.addSublayer(separator)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -88,27 +101,46 @@ private final class GuideRail: UIView {
         backgroundColor = palette[focused ? "railOn" : "rail"]; image.backgroundColor = .clear
         logoTile.backgroundColor = palette["logo"]; separator.backgroundColor = palette["separator"]?.cgColor
         title.textColor = palette["ink"]; number.textColor = palette["secondary"]
-        favourite.tintColor = palette["accent"]
+        subtitle.textColor = focused ? status?.railOnInk : status?.railInk
+        initials.foregroundColor = palette["secondary"]?.cgColor
     }
-    func show(_ channel: [String: Any], starred: Bool) {
-        if favourite.isHidden == starred {
-            favourite.isHidden = !starred
+    func show(_ channel: [String: Any], artwork: GuideLogoStar?, status: GuideChannelFailure?) {
+        self.artwork = artwork
+        if self.status != status {
+            self.status = status
+            subtitle.text = status?.label
+            subtitle.textColor = lastPaintedFocus ? status?.railOnInk : status?.railInk
+            subtitle.isHidden = status == nil
             setNeedsLayout()
         }
+        failure.show(status, in: logoTile.bounds)
+        star.show(artwork, in: logoTile.bounds)
         let nextTitle = channel["name"] as? String, nextNumber = channel["number"] as? String
-        if title.text != nextTitle { title.text = nextTitle }; if number.text != nextNumber { number.text = nextNumber }
+        let missingLogo = (channel["logo"] as? String ?? "").isEmpty
+        if missingLogo && (title.text != nextTitle || initials.isHidden || initials.string == nil) {
+            initials.string = String((nextTitle ?? "").prefix(2)).uppercased()
+        }
+        if initials.isHidden == missingLogo { initials.isHidden = !missingLogo }
+        if title.text != nextTitle { title.text = nextTitle }
+        if number.text != nextNumber { number.text = nextNumber }
         logo.show(channel, size: CGSize(width: 52, height: 36), scale: window?.screen.scale ?? traitCollection.displayScale)
     }
     override func layoutSubviews() {
         super.layoutSubviews()
         number.frame = CGRect(x: 10, y: 0, width: 46, height: bounds.height)
         logoTile.frame = CGRect(x: 62, y: (bounds.height - 48) / 2, width: 64, height: 48)
-        image.frame = logoTile.frame.insetBy(dx: 6, dy: 6)
+        image.frame = logoTile.bounds.insetBy(dx: 6, dy: 6)
+        failure.show(status, in: logoTile.bounds)
+        star.show(artwork, in: logoTile.bounds)
+        initials.frame = CGRect(x: 0, y: 13, width: logoTile.bounds.width, height: 22)
         separator.frame = CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
-        favourite.frame = CGRect(x: max(132, bounds.width - 24), y: (bounds.height - 14) / 2, width: 14, height: 14)
-        let right = favourite.isHidden ? bounds.width - 8 : favourite.frame.minX - 6
-        let nameHeight = min(bounds.height, ceil(title.font.lineHeight * 2))
-        title.frame = CGRect(x: 132, y: (bounds.height - nameHeight) / 2, width: max(0, right - 132), height: nameHeight)
+        let right = bounds.width - 8
+        let subtitleHeight = subtitle.isHidden ? 0 : ceil(subtitle.font.lineHeight)
+        let gap: CGFloat = subtitle.isHidden ? 0 : 3
+        let nameHeight = max(0, min(bounds.height - subtitleHeight - gap, ceil(title.font.lineHeight * 2)))
+        let x: CGFloat = 132, width = max(0, right - x)
+        title.frame = CGRect(x: x, y: (bounds.height - nameHeight - subtitleHeight - gap) / 2, width: width, height: nameHeight)
+        subtitle.frame = CGRect(x: x, y: title.frame.maxY + gap, width: width, height: subtitleHeight)
     }
 }
 
@@ -141,7 +173,9 @@ final class VelaGuideCollectionView: ExpoView {
     private var paints: [GuidePaintSlot] = []
     private var paintVersion = 0
     private var emptyRows: [String: String] = [:]
-    private var favourites = Set<String>()
+    private var star: GuideLogoStar?
+    private var favouriteLabel = ""
+    private var channelFailures: [String: GuideChannelFailure] = [:]
     private var accent: CGColor = UIColor.white.cgColor
     private var placeholderColor = guideInitialSurface.cgColor
     private var placeholderBorder = UIColor.lightGray.withAlphaComponent(0.22).cgColor
@@ -187,6 +221,11 @@ final class VelaGuideCollectionView: ExpoView {
     private lazy var nativeDiagnostics = GuideNativeDiagnostics(surface: "guide")
     private var target: IndexPath?
     private var displacedCursor: GuideLineupCursor?
+    private var groupLeft: DispatchWorkItem?
+    private var canOpenGroups: Bool {
+        guard now >= 0, let target else { return false }
+        return focusMinute <= now || layout.metadata(at: target).minute <= now
+    }
     private var focusMinute: CGFloat = -1
     var diagnostics = false { didSet { traceMount() } }
     private var tracedMount = false
@@ -214,6 +253,7 @@ final class VelaGuideCollectionView: ExpoView {
     private var motionStart: CGPoint?
     private var motionStartTime: CFTimeInterval = 0
     private var pendingCommand: [String: Any]?
+    private var placeId: String?
     private var frameLink: CADisplayLink?
     private var frameDeadline: CFTimeInterval = 0
     private let verboseFrameDiagnostics = ProcessInfo.processInfo.arguments.contains("--vela-guide-frame-state")
@@ -258,6 +298,12 @@ final class VelaGuideCollectionView: ExpoView {
         let select = UITapGestureRecognizer(target: self, action: #selector(selectProgramme))
         select.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
         select.allowedTouchTypes = []
+        let options = UILongPressGestureRecognizer(target: self, action: #selector(selectOptions(_:)))
+        options.allowedPressTypes = select.allowedPressTypes
+        options.allowedTouchTypes = []
+        options.minimumPressDuration = 0.35
+        select.require(toFail: options)
+        addGestureRecognizer(options)
         addGestureRecognizer(select)
 
         addSubview(canvas); addSubview(railHost); addSubview(ruler)
@@ -279,6 +325,7 @@ final class VelaGuideCollectionView: ExpoView {
         super.didMoveToWindow()
         if window != nil { traceMount(); setNeedsLayout(); fulfillFocus() }
         else {
+            keepPlace()
             frameLink?.invalidate(); frameLink = nil
             nativeDiagnostics.stop()
             openingFallback?.cancel(); openingFallback = nil
@@ -293,7 +340,17 @@ final class VelaGuideCollectionView: ExpoView {
         tracedMount = true
         GuideNativeDiagnostics.trace("Vela native guide opening mounted")
     }
-    override var canBecomeFocused: Bool { enabled && hasPosition && target != nil }
+    private var panelOpen = false
+
+    func setPanelOpen(_ value: Bool) {
+        guard panelOpen != value else { return }
+        panelOpen = value
+        if value { nameMotion.stop() }
+        updateChrome()
+        if !value { fulfillFocus() }
+    }
+
+    override var canBecomeFocused: Bool { enabled && !panelOpen && hasPosition && target != nil }
     override var canBecomeFirstResponder: Bool { canBecomeFocused && isFocused }
     override var keyCommands: [UIKeyCommand]? {
         [UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(selectProgramme))]
@@ -390,7 +447,6 @@ final class VelaGuideCollectionView: ExpoView {
         channels = lineup.channels; channelIndices = lineup.indices
         lastWindow = nil; pendingProgramme = nil; requestedMinute = nil
         resetDrive()
-        favourites.removeAll()
         previousCells.removeAll(); cacheOrder.removeAll()
         layout.rows.removeAll(); layout.rowCount = channels.count
         target = nextRow.map { path(section: $0, minute: focusMinute) }
@@ -432,6 +488,9 @@ final class VelaGuideCollectionView: ExpoView {
         if !canMoveName || layout.row != oldRow { nameMotion.stop() }
         nowPill.text = data["nowLabel"] as? String
         let palette = (data["chrome"] as? [String: Any] ?? [:]).mapValues { guideColour($0) }
+        star = GuideLogoStar.artwork(data["logoStar"], accent: palette["accent"] ?? .clear)
+        favouriteLabel = data["favouriteLabel"] as? String ?? ""
+        channelFailures = GuideChannelFailure.decode(data["channelFailures"])
         if palette != colours {
             colours = palette; colourVersion += 1
             backgroundColor = colours["background"]
@@ -517,10 +576,6 @@ final class VelaGuideCollectionView: ExpoView {
         var updated: [String] = []
         for row in data["rows"] as? [[String: Any]] ?? [] {
             guard let id = row["id"] as? String else { continue }
-            let facts = row["android"] as? [String: Any]
-            if let starred = facts?["favourite"] as? Bool {
-                if starred { favourites.insert(id) } else { favourites.remove(id) }
-            }
             let loaded = row["loaded"] as? Bool == true
             let unavailable = row["unavailable"] as? Bool == true
             if loaded || unavailable {
@@ -549,7 +604,6 @@ final class VelaGuideCollectionView: ExpoView {
             let excess = drawingOrder.count - 256
             for id in drawingOrder.prefix(excess) {
                 drawings.removeValue(forKey: id); coverage.removeValue(forKey: id); emptyRows.removeValue(forKey: id)
-                favourites.remove(id)
             }
             drawingOrder.removeFirst(excess)
         }
@@ -558,32 +612,73 @@ final class VelaGuideCollectionView: ExpoView {
     private func path(section: Int, minute: CGFloat) -> IndexPath {
         IndexPath(item: max(0, min(Int(ceil(layout.minutes)) - 1, Int(floor(minute)))), section: section)
     }
+    private func keepPlace() {
+        guard let placeId, hasPosition, lineupAnchor == nil, startsAt != 0, let target, channels.indices.contains(target.section) else { return }
+        let top = max(0, min(channels.count - 1, Int(canvas.offset.y / layout.row)))
+        GuidePlace.keep(GuidePlace(serial: serial, topChannel: channels[top]["id"] as? String ?? "",
+            inset: canvas.offset.y - CGFloat(top) * layout.row,
+            left: GuidePlace.moment(canvas.offset.x / layout.scale, startsAt: startsAt),
+            channel: channels[target.section]["id"] as? String,
+            minute: GuidePlace.moment(focusMinute, startsAt: startsAt)), for: placeId)
+    }
+    private func restorePlace(_ id: String) {
+        guard let place = GuidePlace.take(id), let top = channelIndices[place.topChannel],
+              let section = place.channel.flatMap({ channelIndices[$0] }) else { return }
+        let minute = GuidePlace.minute(place.minute, startsAt: startsAt)
+        guard minute >= 0, minute < layout.minutes else { return }
+        serial = place.serial
+        focusMinute = minute
+        target = path(section: section, minute: minute)
+        hasPosition = true
+        canvas.offset = clamped(CGPoint(x: GuidePlace.minute(place.left, startsAt: startsAt) * layout.scale,
+            y: CGFloat(top) * layout.row + place.inset))
+        updateChrome(); reportWindow()
+    }
     func navigate(_ command: [String: Any]) {
         guard bounds.width > 0, !channels.isEmpty, startsAt != 0 else { pendingCommand = command; return }
+        if let id = command["place"] as? String, id != placeId {
+            placeId = id
+            if !hasPosition { restorePlace(id) }
+        }
         if diagnostics { print("[vela-guide] navigate rows=\(channels.count) focus=\(command["focus"] as? Bool ?? false) bounds=\(bounds.size)") }
         let next = (command["serial"] as? NSNumber)?.intValue ?? 0
         guard next > serial else { return }
         if command["retainPosition"] as? Bool == true, hasPosition, target != nil {
             serial = next
-            pendingFocus = next; fulfillFocus()
+            if command["restoreSelection"] as? Bool == true,
+               let section = channelIndices[command["channel"] as? String ?? ""] {
+                let delta = ((command["startsAt"] as? NSNumber)?.doubleValue ?? startsAt) - startsAt
+                let minute = CGFloat((command["minute"] as? NSNumber)?.doubleValue ?? 0) + CGFloat(delta / 60000)
+                focusMinute = max(0, min(layout.minutes - 0.01, minute))
+                target = path(section: section, minute: focusMinute)
+                updateChrome()
+            }
+            if command["focus"] as? Bool == true { pendingFocus = next; fulfillFocus() }
             return
         }
         let delta = ((command["startsAt"] as? NSNumber)?.doubleValue ?? startsAt) - startsAt
         let minute = CGFloat((command["minute"] as? NSNumber)?.doubleValue ?? 0) + CGFloat(delta / 60000)
         guard minute >= 0, minute < layout.minutes else { pendingCommand = command; return }
+        let id = command["channel"] as? String ?? ""
+        if command["awaitChannel"] as? Bool == true, channelIndices[id] == nil {
+            pendingCommand = command
+            return
+        }
         stopGlide()
         serial = next
-        let id = command["channel"] as? String ?? ""
         let section = channelIndices[id] ?? 0
         let left = (command["left"] as? NSNumber).map { CGFloat($0.doubleValue + delta / 60000) } ?? (minute - 60)
         focusMinute = minute
         target = path(section: section, minute: minute)
         hasPosition = true
         nameMotion.stop()
-        canvas.offset = clamped(CGPoint(x: left * layout.scale, y: CGFloat(max(0, section - 1)) * layout.row))
+        let top = (command["topRow"] as? NSNumber)?.intValue ?? section - 1
+        canvas.offset = clamped(CGPoint(x: left * layout.scale, y: CGFloat(max(0, top)) * layout.row))
         pendingFocus = nil
         if command["focus"] as? Bool == true { pendingFocus = next; fulfillFocus() }
         updateChrome(); reportWindow()
+        // Focus that is already here does not arrive again, so the page hears of the new place now.
+        if isFocused, let target { emit(target, press: false) }
     }
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
         guard context.previouslyFocusedView === self, context.nextFocusedView !== self,
@@ -602,6 +697,7 @@ final class VelaGuideCollectionView: ExpoView {
             emit(target, press: false)
         } else if context.previouslyFocusedView === self {
             resignFirstResponder()
+            groupLeft?.cancel(); groupLeft = nil
             stopGlide()
             resetDrive()
             reportWindow()
@@ -646,6 +742,13 @@ final class VelaGuideCollectionView: ExpoView {
         press.type == .select || press.key?.keyCode == .keyboardReturnOrEnter || press.key?.keyCode == .keypadEnter
     }
 
+    @objc private func selectOptions(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .ended, enabled, isFocused, let target else { return }
+        selecting = false
+        lastActivation = CACurrentMediaTime()
+        sendProgramme(target, press: false, action: "options")
+    }
+
     @objc private func selectProgramme() {
         guard enabled, isFocused, let target else { return }
         let clock = CACurrentMediaTime()
@@ -665,6 +768,19 @@ final class VelaGuideCollectionView: ExpoView {
             }
             guard let direction = direction(for: press) else { return true }
             nameMotion.stop()
+            if direction == .left, canOpenGroups {
+                let pending = DispatchWorkItem { [weak self] in
+                    guard let self, self.groupLeft != nil else { return }
+                    self.groupLeft = nil
+                    if self.isFocused, self.enabled, !self.atEdge(.left) {
+                        self.beginGlide(.left, time: CACurrentMediaTime())
+                    }
+                }
+                groupLeft = pending
+                pressDirections.insert(direction)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: pending)
+                return false
+            }
             guard !atEdge(direction) else { return true }
             pressDirections.insert(direction)
             beginGlide(direction, time: press.timestamp)
@@ -692,7 +808,11 @@ final class VelaGuideCollectionView: ExpoView {
             }
             guard let direction = direction(for: press), pressDirections.remove(direction) != nil else { return true }
             lastInput = (direction, CACurrentMediaTime())
-            if remoteHold != direction { endHold(direction) }
+            if direction == .left, let pending = groupLeft {
+                pending.cancel()
+                groupLeft = nil
+                if activate { onExit(["toolbar": false, "groups": true]) }
+            } else if remoteHold != direction { endHold(direction) }
             return false
         }
     }
@@ -707,6 +827,13 @@ final class VelaGuideCollectionView: ExpoView {
         let name = long ? String(type.dropFirst(4)).lowercased() : type
         guard let direction = GuideTVDirection(rawValue: name) else { return }
         let time = CACurrentMediaTime()
+        if direction == .left, groupLeft != nil { return }
+        if direction == .left, !long, action == 1, held != .left, canOpenGroups,
+           lastInput.map({ $0.direction != direction || time - $0.time > 0.12 }) ?? true {
+            lastInput = (direction, time)
+            onExit(["toolbar": false, "groups": true])
+            return
+        }
         if long {
             if action == 0, !atEdge(direction) {
                 remoteHold = direction
@@ -1000,9 +1127,14 @@ final class VelaGuideCollectionView: ExpoView {
                     let name = channel["name"] as? String ?? ""
                     let fallback = emptyRows[id].map { "\(name), \($0)" } ?? "\(name), \(emptyLabel)"
                     element.accessibilityIdentifier = key
-                    element.accessibilityLabel = GuideListingClock.accessibilityLabel(channel: name, name: clock?["name"] as? String ?? "",
+                    let label = GuideListingClock.accessibilityLabel(channel: name, name: clock?["name"] as? String ?? "",
                         start: clock?["startLabel"] as? String ?? "", end: clock?["endLabel"] as? String ?? "",
-                        legacy: programme?["label"] as? String ?? fallback)
+                        legacy: programme?["label"] as? String ?? fallback,
+                        reminder: programme?["reminder"] as? Bool == true ? drawings[id]?["reminderLabel"] as? String : nil)
+                    let favourite = channel["favourite"] as? Bool == true ? favouriteLabel : nil
+                    let status = channelFailures[channel["failing"] as? String ?? ""]
+                    element.accessibilityLabel = [label, favourite, status?.label]
+                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
                     element.accessibilityFrameInContainerSpace = convert(rect, from: canvas)
                     element.accessibilityTraits = target.map { $0.section == row && layout.metadata(at: $0).minute == item.minute } == true
                         ? [.button, .selected] : .button
@@ -1071,11 +1203,11 @@ final class VelaGuideCollectionView: ExpoView {
         pendingProgramme = nil
         sendProgramme(path, press: false)
     }
-    private func sendProgramme(_ p: IndexPath, press: Bool) {
+    private func sendProgramme(_ p: IndexPath, press: Bool, action: String = "") {
         guard enabled, channels.indices.contains(p.section) else { return }
         lastFocusTime = CACurrentMediaTime()
         if diagnostics { print("[vela-guide] focus t=\(lastFocusTime) row=\(p.section) item=\(p.item) press=\(press)") }
-        onProgramme(["channel": channels[p.section]["id"] as? String ?? "", "minute": CGFloat(p.item), "startsAt": startsAt, "press": press])
+        onProgramme(["channel": channels[p.section]["id"] as? String ?? "", "minute": CGFloat(p.item), "startsAt": startsAt, "press": press, "action": action, "focused": isFocused && !panelOpen])
     }
     private func trackDrive(_ next: Drive) {
         drive = next
@@ -1149,7 +1281,7 @@ final class VelaGuideCollectionView: ExpoView {
             canvas.addSubview(slot.watch)
             paints.append(slot)
         }
-        let focusedPath = isFocused ? target : nil
+        let focusedPath = isFocused && !panelOpen ? target : nil
         var used = Set<Int>()
         for index in first..<min(channels.count, first + count) {
             let slot = index % count; used.insert(slot)
@@ -1160,7 +1292,8 @@ final class VelaGuideCollectionView: ExpoView {
             v.isHidden = false
             v.frame = CGRect(x: 0, y: CGFloat(index) * layout.row, width: rail, height: layout.row)
             v.colours(colours, version: colourVersion, focused: target?.section == index)
-            v.show(channel, starred: favourites.contains(id))
+            v.show(channel, artwork: channel["favourite"] as? Bool == true ? star : nil,
+                   status: channelFailures[channel["failing"] as? String ?? ""])
             let drawing = drawings[id]
             paint.view.layer.zPosition = focusedPath?.section == index ? 1 : 0.5
             if paint.channel != id || paint.version != paintVersion {
@@ -1243,7 +1376,14 @@ final class VelaGuideCollectionView: ExpoView {
             let tick = timeLabels[Int(minute)]
             let ink = colours[tick?.1 == true ? "ink" : "secondary"]
             if v.textColor != ink { v.textColor = ink }
-            if v.text != tick?.0 { v.text = tick?.0 }
+            let full = tick?.0 ?? ""
+            v.text = full
+            let room = min(v.bounds.width, layout.scale * 30 - 12, ruler.bounds.width - v.frame.minX)
+            if v.intrinsicContentSize.width > room,
+               let digits = full.range(of: #"\p{Nd}.*\p{Nd}"#, options: .regularExpression) {
+                v.text = String(full[digits])
+            }
+            if v.intrinsicContentSize.width > room { v.isHidden = true }
         }
         let nowX = now * layout.scale - canvas.offset.x
         let pillX = max(4, min(max(4, ruler.bounds.width - 92), nowX - 44))

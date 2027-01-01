@@ -16,7 +16,7 @@ for (const source of ['Search', 'Search context menu', 'Home', 'Person'] as cons
 
     const field = screen.getByRole('textbox', 'Search your library', { exact: true });
     const query = 'The Last Observatory';
-    const results = screen.getByRole('heading', 'Results for “The Last Observatory”', { exact: true });
+    const results = page.getByRole('heading', { name: 'Results for “The Last Observatory”', exact: true });
     const result = page.getByTestId('title-title-1-1').filter({ visible: true }).first();
     const setSkin = async (defaultSkinId: string, force: boolean) => {
       const response = await page.request.post(new URL('/__admin/appearance', page.url()).href, { data: { defaultSkinId, force } });
@@ -28,7 +28,7 @@ for (const source of ['Search', 'Search context menu', 'Home', 'Person'] as cons
         await screen.getByRole('link', 'Search', { exact: true }).press('Enter');
         await expect(field).toBeFocused();
         await field.fill(query);
-        await expect(results).toBeVisible();
+        await expect.poll(() => results.count()).toBe(1);
       } else if (source === 'Person') {
         await app.open('/vela/person?id=person-activity&name=Activity%20Performer');
         await screen.getByRole('button', 'Show more', { exact: true }).tap();
@@ -79,7 +79,7 @@ for (const source of ['Search', 'Search context menu', 'Home', 'Person'] as cons
       if (search) {
         await expect.poll(path).toBe('/vela/search');
         await expect(field).toHaveValue(query);
-        await expect(results).toBeVisible();
+        await expect.poll(() => results.count()).toBe(1);
         await expect.poll(() => result.evaluate(card => card === document.activeElement)).toBe(true);
         await app.screenshot('search-after-playback');
         await page.goBack();

@@ -60,7 +60,7 @@ test('grouped Done waits for results, then focuses an answering server while ano
   search.sections![1] = { id: 'fast', name: 'Fast', status: 'ready', results: [
     { ref: 'origin-result', card: card('t1'), viewer: 'v', policy: 'p' },
   ] };
-  expect(searchDoneFocus('observ', search)).toEqual({ to: 'result', does: ['openSearchResult:origin-result', 'searchScope:current'] });
+  expect(searchDoneFocus('observ', search)).toEqual({ to: 'result', does: ['openSearchResult:origin-result'] });
 });
 
 test('opening frame leaves an active or remotely requested editor alone', () => {

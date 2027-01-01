@@ -3,7 +3,7 @@ import { AppState, Platform } from 'react-native';
 import { watchViewerVisibility } from './data/viewer-visibility';
 import { notePreviewNavigation, watchPreviewActivity } from './preview-activity';
 
-export function usePreviewActivity(path: string): boolean {
+export function usePreviewActivity(path: string): { foreground: boolean; focused: boolean } {
   const [recent, setRecent] = useState(false);
   const [away, setAway] = useState(true);
   const [blurred, setBlurred] = useState(false);
@@ -20,5 +20,6 @@ export function usePreviewActivity(path: string): boolean {
     const focus = AppState.addEventListener('focus', () => setBlurred(false));
     return () => { blur.remove(); focus.remove(); };
   }, []);
-  return recent && !away && !blurred;
+  const foreground = recent && !away;
+  return { foreground, focused: foreground && !blurred };
 }

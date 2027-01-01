@@ -114,7 +114,7 @@ function SearchBox({ value, onChange, placeholder, onSubmit }: { value: string; 
   const typed = m.text({ 'font-size': tv ? '22px' : '16px', 'font-weight': '550', color: '$ui.ink' });
   const quiet = m.text({ 'font-size': tv ? '22px' : '16px', color: '$ui.inkQuiet' });
   const field = (
-    <TextField keyboardManaged ref={input} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={m.ui.inkQuiet}
+    <TextField keyboardManaged ref={input} destination={tv ? frame : undefined} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={m.ui.inkQuiet}
       accessibilityLabel={placeholder} autoCorrect={false} autoCapitalize="none" returnKeyType="search" testID="music-search-input"
       focusable={!ownKeyboard} onSubmitEditing={onSubmit} {...escape}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}

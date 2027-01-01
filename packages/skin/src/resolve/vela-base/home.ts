@@ -629,6 +629,9 @@ export const homeLoading: Node = {
     },
   ],
 };
+const homeFailure = failure('{t:ui.yourLibraryCouldnTBeReachedCheckYourServerConnection}') as Extract<Node, { type: 'box' }>;
+// Below the bar where it floats over the page (TV, phone).
+homeFailure.style = { ...homeFailure.style, 'padding-top': 'env(vela-page-header-bottom)' };
 // Home: the hero stage and copy, and the rows; its own states while it loads or fails.
 export const home: Node = {
   type: 'box',
@@ -636,7 +639,7 @@ export const home: Node = {
   children: [
     stage,
     homeLoading,
-    failure('{t:ui.yourLibraryCouldnTBeReachedCheckYourServerConnection}'),
+    homeFailure,
     { ...copyColumn, when: [ready] } as Node,
     { ...heroPager, when: [ready, ...(heroPager.when ?? [])] } as Node,
     {

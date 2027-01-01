@@ -55,6 +55,16 @@ export function videoUpscalingRow(enabled: boolean | null | undefined, pick: (en
   };
 }
 
+export function automaticPictureInPictureRow(enabled: boolean | null, pending: boolean, pick: (value: boolean) => void): SettingRow | undefined {
+  if (enabled === null) return;
+  return {
+    id: 'automatic-picture-in-picture', name: msg('player.automaticPictureInPicture'),
+    current: enabled ? 'on' : 'off', enabled: !pending,
+    choices: [{ value: 'off', label: msg('ui.off') }, { value: 'on', label: msg('ui.on') }],
+    pick: value => { if (!pending && (value === 'on' || value === 'off') && (value === 'on') !== enabled) pick(value === 'on'); },
+  };
+}
+
 export interface SettingsGroup { id: string; title: string; note?: string; rows: SettingRow[] }
 
 export interface DisplayMatchingChoices {
@@ -111,7 +121,7 @@ export function upNextCountdownRow(choices: PlaybackChoices, setChoice: SetPlayb
 const spoilerKeys = ['hideEpisodeStills', 'hideEpisodeSummaries', 'hideEpisodeNames'] as const;
 
 /** The Settings screen's groups, in order. A later group (Languages) is appended here. */
-export function playbackSettingsGroups(settings: Settings, actions: PlaybackSettingsActions, tv: boolean, surface?: DisplayMatchingSettings | 'player', upscaling?: SettingRow): SettingsGroup[] {
+export function playbackSettingsGroups(settings: Settings, actions: PlaybackSettingsActions, tv: boolean, surface?: DisplayMatchingSettings | 'player', upscaling?: SettingRow, automaticPiP?: SettingRow): SettingsGroup[] {
   const displayMatching = surface === 'player' ? undefined : surface;
   const streaming = (network: keyof StreamingSettings): SettingRow => ({
     id: `streaming-${network}`, name: streamingNetworkName(network, tv), choices: streamingChoices(), current: settings.streaming[network], enabled: true,
@@ -132,6 +142,7 @@ export function playbackSettingsGroups(settings: Settings, actions: PlaybackSett
       note: displayMatching?.error ? msg('player.displayMatchingError') : displayMatching?.choices ? msg('player.displayMatchingNextTitle') : undefined,
       rows: [
       ...(upscaling ? [upscaling] : []),
+      ...(automaticPiP ? [automaticPiP] : []),
       ...playbackChoiceRows(settings, setChoice),
       upNextCountdownRow(settings, setChoice, settings.autoplayNext),
       { id: 'showCastWhenPaused', name: msg('player.showCastWhenPaused'), choices: toggleChoices,

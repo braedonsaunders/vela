@@ -118,8 +118,47 @@ function demuxerOptions(plan, timeshiftStart = false) {
   ];
 }
 
+const HEAD_TAGS = /^#(EXTM3U|EXT-X-(VERSION|TARGETDURATION|MEDIA-SEQUENCE|DISCONTINUITY-SEQUENCE|START|INDEPENDENT-SEGMENTS|SERVER-CONTROL|PART-INF|PLAYLIST-TYPE))\b/;
+/**
+ * A live playlist as FFmpeg can play it: one encoder's segments. Another encoder that takes a channel over (the
+ * converting server died, the encoder was started again) brings its own EXT-X-MAP, and FFmpeg keeps decoding with
+ * the first one's setup: a garbled picture. The playlist ends where the opened encoder ends (`ended`), and the host
+ * opens the channel again once mpv has played that far. The same rule as Windows (LiveTimeline.cs Encoder).
+ * `opened` holds the encoder each media playlist was opened with; `skipped` the durations left out before it.
+ */
+function followEncoder(playlist, address, opened) {
+  const whole = { playlist, skipped: [], ended: false };
+  if (/^#EXT-X-ENDLIST\s*$/m.test(playlist)) return whole;
+  const head = [], segments = [];
+  let pending = [], map = '', duration = 0;
+  for (const raw of playlist.split('\n')) {
+    const line = raw.trimEnd();
+    if (!line) continue;
+    if (HEAD_TAGS.test(line)) { head.push(line); continue; }
+    // A signed address may change its query on every read.
+    if (line.startsWith('#EXT-X-MAP:')) map = (/URI="([^"?]*)/.exec(line)?.[1] ?? '') + (/BYTERANGE="([^"]*)/.exec(line)?.[1] ?? '');
+    if (line.startsWith('#EXTINF:')) duration = parseFloat(line.slice(8)) || 0;
+    pending.push(line);
+    if (line.startsWith('#')) continue;
+    segments.push({ lines: pending, map, duration });
+    pending = []; duration = 0;
+  }
+  if (!segments.length) return whole;
+  if (!opened.has(address)) opened.set(address, segments.at(-1).map);
+  const encoder = opened.get(address);
+  if (segments.every(segment => segment.map === encoder)) return whole;
+  const first = segments.findIndex(segment => segment.map === encoder), last = segments.findLastIndex(segment => segment.map === encoder);
+  const ended = segments.at(-1).map !== encoder, skipped = segments.slice(0, Math.max(0, first)).map(segment => segment.duration);
+  const lines = [
+    ...head.map(line => line.replace(/^(#EXT-X-MEDIA-SEQUENCE:)\s*(\d+)/, (_, tag, sequence) => tag + (Number(sequence) + skipped.length))),
+    ...(first < 0 ? [] : segments.slice(first, last + 1).flatMap(segment => segment.lines)),
+    ...(ended ? ['#EXT-X-ENDLIST'] : pending),
+  ];
+  return { playlist: lines.join('\n') + '\n', skipped, ended };
+}
+
 /** Pick the segment on the broadcast clock. FFmpeg opens that segment and mpv starts its local clock there. */
-function timeshiftLanding(playlist, headers, live, requested) {
+function timeshiftLanding(playlist, headers, live, requested, skipped = []) {
   if (/^#EXT-X-ENDLIST\s*$/m.test(playlist)) return null;
   const sequence = Number(/^#EXT-X-MEDIA-SEQUENCE:\s*(\d+)\s*$/m.exec(playlist)?.[1] ?? 0);
   const starts = [0];
@@ -135,8 +174,10 @@ function timeshiftLanding(playlist, headers, live, requested) {
   const anchor = headerSequence?.trim() && headerStart?.trim()
     ? { mediaSequence: Number(headerSequence), windowStartSeconds: Number(headerStart) } : live.anchor;
   const index = anchor?.mediaSequence - sequence;
-  if (!Number.isSafeInteger(anchor?.mediaSequence) || !Number.isSafeInteger(index) || index < 0 || index >= segments || !Number.isFinite(anchor?.windowStartSeconds)) return null;
-  const origin = anchor.windowStartSeconds - starts[index];
+  if (!Number.isSafeInteger(anchor?.mediaSequence) || !Number.isSafeInteger(index) || index < -skipped.length || index >= segments || !Number.isFinite(anchor?.windowStartSeconds)) return null;
+  // The anchor may date a segment of an encoder left out before this one.
+  const origin = index < 0 ? skipped.slice(index).reduce((sum, seconds) => sum + seconds, anchor.windowStartSeconds)
+    : anchor.windowStartSeconds - starts[index];
   if (origin < 0) return null;
   const edge = origin + starts.at(-1);
   const inWindow = requested != null && requested >= origin && requested < edge - 1;
@@ -251,7 +292,7 @@ function liveSnapshot(window, position, wasBehind, reconnecting) {
   return { behind, live: { edgeSeconds: window?.edge ?? null, windowStartSeconds: window?.start ?? null, driftSeconds: behind ? lag : 0,
     edgeSource: window?.source ?? null, reconnecting, delivery: window?.edge != null && !reconnecting ? 'available' : 'unknown', canCatchUp: behind } };
 }
-Object.assign(module.exports, { isTimeshifted, playlistSegmentSeconds, isLive, isStartOver, requestedLiveStart, demuxerOptions, timeshiftLanding, liveClockOrigin, liveLatency, liveWindow, liveLag, behindLive, catchUpTarget, clampLiveSeek, resumeTarget, serverSeekTarget, liveSnapshot });
+Object.assign(module.exports, { isTimeshifted, playlistSegmentSeconds, isLive, isStartOver, requestedLiveStart, demuxerOptions, followEncoder, timeshiftLanding, liveClockOrigin, liveLatency, liveWindow, liveLag, behindLive, catchUpTarget, clampLiveSeek, resumeTarget, serverSeekTarget, liveSnapshot });
 
 /** Apply a subtitle selection once per change, and only cache a successful mpv command. */
 async function applySubtitle(applied, track, nativeTracks, command, mediaSource) {

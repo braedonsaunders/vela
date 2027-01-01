@@ -58,6 +58,9 @@ private final class DecodeRequest: @unchecked Sendable {
 
 final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionViewDelegate, UIGestureRecognizerDelegate {
     let onPick = EventDispatcher(), onRowFocus = EventDispatcher(), onRowMenu = EventDispatcher()
+    let onSide = EventDispatcher()
+    var sideKeys = false
+    var immediateFocus = false
     let onClose = EventDispatcher(), onWindow = EventDispatcher(), onRowAction = EventDispatcher()
     private let listLayout = ListLayout()
     private lazy var collection = UICollectionView(frame: .zero, collectionViewLayout: listLayout)
@@ -139,7 +142,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         menuPress.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
         menuPress.delegate = self
         menuPress.require(toFail: longPress)
-        NotificationCenter.default.addObserver(self, selector: #selector(remoteGlide(_:)),
+        NotificationCenter.default.addObserver(self, selector: #selector(remoteEvent(_:)),
             name: Notification.Name("RCTTVNavigationEventNotification"), object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(focusMovementFailed(_:)),
             name: UIFocusSystem.movementDidFailNotification, object: nil)
@@ -455,7 +458,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
-        guard gestureRecognizer === menuPress, focusedMenuRow != nil else { return false }
+        guard focusedMenuRow != nil else { return false }
         return press.type == .select
     }
 
@@ -521,6 +524,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         }
         guard observeFocus else { return }
         let now = CACurrentMediaTime()
+        if immediateFocus { focusWork?.cancel(); reportFocus(path, now); return }
         if now - lastFocus >= 0.1 { reportFocus(path, now) }
         focusWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.reportFocus(path, CACurrentMediaTime()) }
@@ -528,9 +532,18 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
-    @objc private func remoteGlide(_ note: Notification) {
-        guard let event = note.object as? [String: Any], event["eventType"] as? String == "longDown",
-              let action = event["eventKeyAction"] as? Int else { return }
+    /// React Native's recognizers on the root take the arrows, so a list's own recognizers for them never
+    /// fire: the side keys and the held Down follow React Native's events instead.
+    @objc private func remoteEvent(_ note: Notification) {
+        guard let event = note.object as? [String: Any], let type = event["eventType"] as? String else { return }
+        if type == "left" || type == "right" {
+            if sideKeys, focusedMenuRow != nil { onSide(["side": type]) }
+            return
+        }
+        if type == "longDown", let action = event["eventKeyAction"] as? Int { remoteGlide(action) }
+    }
+
+    private func remoteGlide(_ action: Int) {
         guard action == 0 else { finishGlide(); return }
         guard glideLink == nil, active, !still, !UIAccessibility.isReduceMotionEnabled,
               let focus = UIFocusSystem.focusSystem(for: self)?.focusedItem as? DrawnCell,

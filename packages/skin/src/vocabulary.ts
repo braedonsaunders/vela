@@ -47,6 +47,8 @@ export interface Env {
   shortLandscape?: boolean;
   /** The guide has room for a sidebar and grid, with no ambient video. */
   landscapePhone?: boolean;
+  /** The host is presenting a phone layout. */
+  phoneLayout?: boolean;
   tv: boolean;
   still: boolean;
   /** The lite render tier (device-tier.ts): TV hardware that cannot keep up with the full render gets the
@@ -349,7 +351,9 @@ export const VOCABULARY: Record<string, Accessor> = {
   'card.durationLabel': from('card', x => x.durationLabel),
   'card.progressPct': from('card', x => reading(x) > 0 ? pct(reading(x), 1) : pct(x.progressSeconds, x.durationSeconds)),
   /** Music, book and audiobook cards (docs/media-kinds.md): the cover shape ('' follows the row or library), role and byline. */
-  'card.artTitled': from('card', x => yes(!!x.backdropTitled)),
+  /** Whether the picture this card draws has the title on it: a wide one the server says so of, or a film's or show's poster. */
+  'card.artTitled': (c, e) => c.row?.card === 'poster' && !c.card?.shape ? from('card', x => yes(!!x.poster))(c, e)
+    : from('card', x => yes(!!x.backdropTitled))(c, e),
   'card.shape': from('card', x => x.shape ?? ''),
   'card.artworkShape': from('card', x => x.cardShape ?? ''),
   'card.role': from('card', x => x.media?.role ?? ''),
@@ -410,6 +414,7 @@ export const VOCABULARY: Record<string, Accessor> = {
     return row.layout;
   },
   'row.card': c => c.row?.card ?? '',
+  'row.tallCards': c => yes(c.row?.card === 'poster' || c.row?.card === 'square'),
   'row.role': c => c.row?.role ?? '',
   'row.personal': c => (c.row ? yes(c.row.personal) : ''),
   'row.library': c => c.row?.library ?? '',

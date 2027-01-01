@@ -152,10 +152,11 @@ export const heroMore = (primary: boolean): Node => ({
   focus: capsuleFocus,
   active: { scale: '0.97' },
   hover: { 'background-color': 'rgba(255, 255, 255, 0.24)' },
-  small: { height: '54px' },
+  // Beside Resume and Restart a phone has room for the mark alone, in Restart's size, so all three keep one row.
+  small: primary ? { height: '54px' } : { width: '44px', height: '44px', padding: '0px', 'justify-content': 'center', 'flex-shrink': '0' },
   children: [
     { type: 'icon', symbol: 'info', style: { width: 'clamp(18px, 1.3vw, 26px)', height: 'clamp(18px, 1.3vw, 26px)' } },
-    { type: 'text', text: '{s:moreInfo}' },
+    { type: 'text', text: '{s:moreInfo}', ...(primary ? {} : { small: { display: 'none' } }) },
   ],
 });
 

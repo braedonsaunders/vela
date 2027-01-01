@@ -18,6 +18,7 @@ internal data class GuideChannel(
   val group: String,
   val favourite: Boolean,
   val monogram: String,
+  val failing: String,
 )
 
 internal class GuideLineup(val channels: List<GuideChannel>) {
@@ -49,10 +50,13 @@ internal data class GuideCell(
   val recording: String,
   val id: String = "",
   val clock: GuideCellClock? = null,
+  val reminder: Boolean = false,
 ) : GuideInterval {
-  fun accessibilityLabel(channel: String): String {
-    val parts = clock ?: return label.ifEmpty { channel }
-    return listOf(channel, parts.name, parts.startLabel, parts.endLabel).filter { it.isNotEmpty() }.joinToString(". ")
+  fun accessibilityLabel(channel: String, reminderLabel: String): String {
+    val parts = clock
+    val spoken = if (parts == null) label.ifEmpty { if (title.isEmpty()) channel else "$channel, $title" }
+      else listOf(channel, parts.name, parts.startLabel, parts.endLabel).filter { it.isNotEmpty() }.joinToString(". ")
+    return if (reminder && reminderLabel.isNotEmpty()) "$spoken, $reminderLabel" else spoken
   }
 }
 
@@ -110,6 +114,9 @@ internal data class GuideColours(
   val programmeSecondary: Int = secondary,
 )
 
+internal data class GuideChannelIdentity(
+  val logoWidth: Float, val logoHeight: Float, val inset: Float, val gap: Float,
+)
 internal data class GuideStyle(
   val colours: GuideColours = GuideColours(),
   val small: Boolean = false,
@@ -124,6 +131,18 @@ internal data class GuideStyle(
   val detailSize: Float = 15.6f,
   val emptyLabel: String = "",
   val watch: String = "",
+  val identity: GuideChannelIdentity? = null,
+  val logoStar: GuideLogoStar? = null,
+  val favouriteLabel: String = "",
+  val reminderIcon: String = "",
+  val reminderLabel: String = "",
+  val landscapeRows: Boolean = false,
+  val landscapeCell: GuideLandscapeCell? = null,
+  val channelFailures: Map<String, GuideChannelFailure> = emptyMap(),
+)
+
+internal data class GuideLandscapeCell(
+  val top: Float, val height: Float, val title: Float, val detail: Float, val gap: Float, val edge: Float,
 )
 
 internal data class GuideCalendarDay(val offset: Int, val at: Double, val label: String, val shortLabel: String)
@@ -167,7 +186,7 @@ internal fun decodeLineup(json: String): GuideLineup = decodeLineup(JSONArray(js
 internal fun decodeLineup(raw: JSONArray): GuideLineup = GuideLineup(raw.objects().map {
   val name = it.text("name")
   GuideChannel(it.getString("id"), name, it.text("number"), it.text("logo"),
-    it.text("group"), it.optBoolean("favourite"), name.take(2).uppercase(Locale.getDefault()))
+    it.text("group"), it.optBoolean("favourite"), name.take(2).uppercase(Locale.getDefault()), it.text("failing"))
 })
 
 internal fun decodeData(json: String): GuideData = decodeData(JSONObject(json))
@@ -194,10 +213,33 @@ internal fun decodeData(raw: JSONObject): GuideData {
     programmeLiveInk = drawing.colour("accent", chrome.colour("ink")),
     programmeSecondary = drawing.colour("secondary", chrome.colour("secondary")),
   )
+  val touch = raw.child("touch")
+  val identity = touch.optJSONObject("identity")?.let {
+    GuideChannelIdentity(it.dp("logoWidth", 58f), it.dp("logoHeight", 36f), it.dp("inset", 12f),
+      it.dp("gap", 8f))
+  }
+  val landscapeCell = touch.optJSONObject("landscapeCell")?.let {
+    GuideLandscapeCell(it.dp("top", 5f), it.dp("height", 0f), it.dp("title", 0f),
+      it.dp("detail", 0f), it.dp("gap", 2f), it.dp("edge", 2f))
+  }
+  val failures = raw.child("channelFailures")
+  val channelFailures = failures.keys().asSequence().associateWith { key ->
+    val status = failures.child(key)
+    val pill = status.child("pill")
+    val label = status.text("label")
+    val sign = status.text("sign")
+    val fill = status.colour("fill")
+    GuideChannelFailure(label, status.optString("text").ifEmpty { "$sign $label" }, sign, fill, status.colour("ink"),
+      status.colour("railInk", fill), status.colour("railOnInk", fill),
+      status.dp("minSize", 12f), status.dp("tileFraction", 1f / 3f), status.dp("inset", 3f),
+      pill.dp("size", 9f), pill.optInt("weight", 750), pill.dp("paddingX", 7f), pill.dp("paddingY", 2f), pill.dp("radius", 6f))
+  }
   val style = GuideStyle(colours, options.optBoolean("small"), options.dp("radius", 8f),
     options.dp("logoRadius", 8f), options.text("font"), options.text("mediumFont"), options.text("boldFont"),
     sample.text("font"), options.text("font"), sample.dp("titleSize", 18.2f), sample.dp("detailSize", 15.6f),
-    raw.text("emptyLabel"), options.text("watch"))
+    raw.text("emptyLabel"), options.text("watch"), identity,
+    raw.optJSONObject("logoStar")?.let(::guideLogoStar), raw.text("favouriteLabel"),
+    sample.text("reminderIcon"), sample.text("reminderLabel"), touch.optBoolean("landscapeRows"), landscapeCell, channelFailures)
   val rows = raw.optJSONArray("rows").objects().map { row ->
     val id = row.getString("id")
     val rail = row.child("android")
@@ -218,8 +260,10 @@ internal fun decodeData(raw: JSONObject): GuideData {
           it.optDouble("replayUntil").takeIf(Double::isFinite), it.optBoolean("details"))
       }
       val dimmedTone = if (clock == null) (tone and 0xffffff) or (((tone ushr 24) * opacity).toInt() shl 24) else tone
-      GuideCell(at, at + span, flags.text("title"), label.text("detail"), flags.text("label"),
-        dimmedTone, label.optBoolean("airing"), flags.optBoolean("replay"), flags.text("recording"), cell.getString("id"), clock)
+      GuideCell(at, at + span, flags.optString("title", cell.text("name")), label.text("detail"), flags.text("label"),
+        dimmedTone, label.optBoolean("airing"), flags.optBoolean("replay"),
+        flags.optString("recording", cell.text("recording")), cell.getString("id"), clock,
+        label.optBoolean("reminder", cell.optBoolean("reminder")))
     }.sortedBy { it.start }
     GuideRow(id, startsAt, from, to, row.optBoolean("loaded"), rail.optBoolean("listed"), rail.optBoolean("unavailable"),
       rail.optBoolean("favourite"), rail.text("group"), if (rail.isNull("progress")) null else rail.dp("progress", 0f),
@@ -227,9 +271,11 @@ internal fun decodeData(raw: JSONObject): GuideData {
         GuideTimeRange(it.getDouble("from"), it.getDouble("to"))
       })
   }
+  val naturalCorner = raw.optBoolean("naturalCorner")
+  fun cornerLabel(value: String) = if (naturalCorner) value else value.uppercase(Locale.getDefault())
   return GuideData(rows, raw.optJSONArray("ticks").objects().map {
     GuideTick(it.getDouble("minute"), it.text("label"), it.optBoolean("hour"))
-  }.sortedBy { it.minute }, raw.text("dayLabel").uppercase(Locale.getDefault()), raw.text("nowLabel"), startsAt,
+  }.sortedBy { it.minute }, cornerLabel(raw.text("dayLabel")), raw.text("nowLabel"), startsAt,
     raw.getDouble("minutes").coerceAtLeast(1.0), scale,
     raw.dp("row", 96f).coerceAtLeast(1f), raw.dp("rail", 320f), options.dp("ruler", 44f),
     raw.optDouble("now", -1.0), style, raw.optJSONArray("loadedRanges")?.objects()?.map {
@@ -242,8 +288,8 @@ internal fun decodeData(raw: JSONObject): GuideData {
     }, raw.optDouble("clockAt").takeIf(Double::isFinite), raw.optLong("lineup"),
     raw.optLong("travelStartAt").takeIf { it > 0L }, raw.optLong("travelEndAt").takeIf { it > 0L },
     raw.optJSONArray("days").objects().map {
-      GuideCalendarDay(it.getInt("offset"), it.getDouble("at"), it.text("label").uppercase(Locale.getDefault()),
-        it.optString("shortLabel", it.text("label")).uppercase(Locale.getDefault()))
+      GuideCalendarDay(it.getInt("offset"), it.getDouble("at"), cornerLabel(it.text("label")),
+        cornerLabel(it.optString("shortLabel", it.text("label"))))
     }, raw.optBoolean("nameMotion"))
 }
 

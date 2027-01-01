@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel, type GuideRunwayModel } from '@vela/core';
-import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, appleTabletGuideDrawingWindow, appleTabletGuideRead, compatibleNativeGuideListings, guideRowDelivery, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, settledTouchRowRunway, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
+import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, appleTabletGuideDrawingWindow, appleTabletGuideRead, compatibleNativeGuideListings, guideRowDelivery, guideRowInView, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, nativeTvPaintedRow, newGuidePlaceId, settledTouchRowRunway, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
 import type { GuideLook } from '../src/widgets/guide/look';
+import { guideHeroSelection } from '../src/widgets/guide/focus-selection';
 import { logoIdentity } from '../src/widgets/guide/logo';
 import { guideReadRows } from '../src/widgets/guide/geometry';
 
@@ -29,6 +30,24 @@ test('Android TV selection obeys a fresh empty answer and falls back only outsid
   expect(nativeTvConfirmedRow([old, fresh], 0, 'one', 125)?.programmes).toEqual([]);
   expect(nativeTvConfirmedRow([old, fresh], 0, 'one', 95)?.programmes[0]?.id).toBe('earlier');
   expect(nativeTvConfirmedRow([old, fresh], 0, 'one', 181)).toBeUndefined();
+});
+
+test('the header names a programme from the row the TV canvas paints, not from the ordinary listings', () => {
+  const row = (name: string, listingsLoaded = true) => ({ id: 'one', listed: true, listingsLoaded, programmes: [
+    { id: 'slot', name, at: 120, span: 60 },
+  ] }) as unknown as GuideChannel;
+  const model = (channel: GuideChannel, covered = true) => ({
+    startsAt: 0, channels: [channel], ticks: [],
+    runwayRowCoverage: new Map(covered ? [['one', [{ from: 60, to: 240 }]]] : []),
+  }) as unknown as GuideRunwayModel;
+  const base = row('Renamed');
+  const chosen = { channel: 'one', programme: 'slot', snapshot: undefined };
+  const header = (models: GuideRunwayModel[]) =>
+    guideHeroSelection([nativeTvPaintedRow(base, models, 0)], undefined, chosen)?.programme?.name;
+  expect(header([model(row('Before')), model(row('Painted'))])).toBe('Painted');
+  expect(header([])).toBe('Renamed');
+  expect(header([model(row('Painted'), false)])).toBe('Renamed');
+  expect(header([model(row('Painted', false))])).toBe('Renamed');
 });
 
 test('an Android delta formats and sends only replaced rows, even when the frame clock changes', () => {
@@ -326,6 +345,14 @@ test('a retained guide returns focus without moving its cursor when the watch ro
   });
 });
 
+test('each guide names its own place, and only wholly visible rows count as in view', () => {
+  expect(newGuidePlaceId()).not.toBe(newGuidePlaceId());
+  const shown = { first: 32, last: 46 };
+  expect([34, 35, 44, 45].map(row => guideRowInView(row, shown))).toEqual([false, true, true, false]);
+  expect(guideRowInView(0, { first: 0, last: 14 })).toBe(true);
+  expect(guideRowInView(33, { ...shown, visibleFirst: 33 })).toBe(true);
+});
+
 test('the touch guide count uses the singular label and formats large lineups', () => {
   expect(nativeTouchChannelCount(1)).toBe('1 channel');
   expect(nativeTouchChannelCount(20000)).toBe('20,000 channels');
@@ -428,6 +455,17 @@ test('iPad prepares one extra rightward guide bucket before the first fling', ()
   expect(appleTabletGuideDrawingWindow(viewport, 840).to).toBe(840);
 });
 
+test('the native lineup delivers favourite changes without requiring a logo or programme window', () => {
+  const ordinary = { id: 'one', name: 'News', number: '1', logo: '', favorite: false } as GuideChannel;
+  const initial = nativeGuideLineup([ordinary]);
+  expect(initial[0]?.favourite).toBe(false);
+  const starred = { ...ordinary, favorite: true };
+  const next = nativeGuideLineup([starred], initial, false, [ordinary], () => new Set([0]));
+  expect(next).not.toBe(initial);
+  expect(next[0]).toMatchObject({ favourite: true, logo: '', logoKey: initial[0]!.logoKey });
+  expect(nativeGuideLineup([{ ...starred }], next)).toBe(next);
+});
+
 test('wide touch runway requires the host capability and a settled, full guide', () => {
   const wide = { capable: true };
   expect(settledTouchRowRunway({ ...wide, moving: false, drive: null })).toBe(true);
@@ -439,4 +477,15 @@ test('wide touch runway requires the host capability and a settled, full guide',
   expect(settledTouchRowRunway({ ...wide, compact: true })).toBe(false);
   expect(settledTouchRowRunway({ ...wide, nowList: true })).toBe(false);
   expect(settledTouchRowRunway({ moving: false })).toBe(false);
+});
+
+test('the native lineup delivers and clears failure marks without a programme window', () => {
+  const ordinary = { id: 'one', name: 'News', number: '1', logo: '', favorite: false } as GuideChannel;
+  const initial = nativeGuideLineup([ordinary]);
+  const failing = { ...ordinary, failing: 'recently' as const };
+  const next = nativeGuideLineup([failing], initial, false, [ordinary], () => new Set([0]));
+  expect(next[0]?.failing).toBe('recently');
+  expect(nativeGuideLineup([{ ...failing }], next)).toBe(next);
+  const recovered = nativeGuideLineup([ordinary], next, false, [failing], () => new Set([0]));
+  expect(recovered).toEqual(initial);
 });

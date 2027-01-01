@@ -147,6 +147,7 @@ test('a timed-out choice shows its empty branch and retry while another source i
   expect(sectionVisibility(full, failed, env, held)).toBe('hidden');
   expect(sectionVisibility(empty, failed, env, held)).toBe('shown');
   expect(failedScreenSources(page)).toEqual(['results']);
+  expect(failedScreenSources(page, true)).toEqual(['results', 'other']);
 });
 
 

@@ -240,7 +240,7 @@ export class Screens {
     const preview = this.session.screenPreview;
     const previous = this.box.get().screens.documents[href];
     const current = () => !signal?.aborted && epoch === this.session.epoch && preview === this.session.screenPreview;
-    if (!previous?.value && !signal) this.set('documents', documents => ({ ...documents, [href]: loading(previous) }));
+    if (!previous?.value && !signal && previous?.load !== 'failed') this.set('documents', documents => ({ ...documents, [href]: loading(previous) }));
     try {
       const api = await this.api();
       if (!current()) return;
@@ -638,7 +638,7 @@ export class Screens {
     const reads: Promise<void>[] = [];
     if (!sources?.length && document?.load === 'failed') reads.push(this.loadDocument(entry.request.href, true));
     if (page.load === 'failed') {
-      this.setPage(key, current => ({ ...current, load: 'loading' }));
+      // Keep the failure view mounted until this read has an answer.
       reads.push(this.read(key));
     } else {
       const names = sources?.length ? [...sources] : Object.keys(page.errors);

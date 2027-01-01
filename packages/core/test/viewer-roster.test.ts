@@ -1,5 +1,10 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
+import { EtherAdapter } from '../src/adapter/ether';
+import { ServerCredentials } from '../src/session/servers';
 import { ViewerRoster } from '../src/session/viewers';
+import { device, restoreFetch, routeFetch, type Seen } from './helpers';
+
+afterEach(restoreFetch);
 
 function session(id: string, accessToken = id) {
   return { tokens: { accessToken, refreshToken: `refresh-${accessToken}`, expiresAt: '2099-01-01',
@@ -83,3 +88,25 @@ test('a group switch retires its source slot and keeps independent grants intact
   expect([...store.values.values()]).not.toContain(JSON.stringify(session('viewer')));
   expect(() => roster.replaceActive(source, session('viewer').tokens)).toThrow('The active viewer changed.');
 });
+
+test.each([['the same viewer', 'viewer', 'rotated'], ['another viewer', 'someone-else', null]] as const)(
+  'a refresh answered for %s leaves a session that can be used, or none', async (_, viewer, kept) => {
+    const roster = new ViewerRoster(storage(), 'ether');
+    const selection = roster.add(session('viewer', 'spent'));
+    roster.select(selection);
+    let refreshes = 0, rejected = 0;
+    routeFetch({
+      'POST /vela/v0/auth/refresh': () => { refreshes++; return session(viewer, 'rotated').tokens; },
+      'GET /vela/v0/libraries': (r: Seen) => r.headers.get('authorization') === 'Bearer rotated'
+        ? { items: [], continuation: 'exhausted' } : new Response('', { status: 401 }),
+    });
+    const credentials = new ServerCredentials(storage(), device, () => 'key', 'ether', { roster, selection });
+    const adapter = new EtherAdapter('https://ether.example', credentials, 'tv', () => { rejected++; });
+    const outcome = await adapter.libraries({}).then(() => 'read', error => (error as { status?: number }).status);
+    expect(outcome).toBe(kept ? 'read' : 401);
+    expect((await credentials.get())?.accessToken ?? null).toBe(kept);
+    expect(rejected).toBe(kept ? 0 : 1);
+    // Never the spent token again.
+    await adapter.libraries({}).catch(() => {});
+    expect(refreshes).toBe(1);
+  });

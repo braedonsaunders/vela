@@ -29,8 +29,10 @@ struct GuideListingClock {
             guard let parts = rawCell["clock"] as? [String: Any],
                   let x = (rawCell["x"] as? NSNumber)?.doubleValue,
                   let width = (rawCell["width"] as? NSNumber)?.doubleValue else { return rawCell }
-            let start = (origin + x - 2) / scale
-            let end = start + (width + 4) / scale
+            // A programme's minutes come back from its pixels: without the rounding, one that begins this very
+            // minute begins a hair later, and nothing is on air until the next.
+            let start = ((origin + x - 2) / scale * 1000).rounded() / 1000
+            let end = ((origin + x + width + 2) / scale * 1000).rounded() / 1000
             let airing = start <= minute && minute < end
             let ended = end <= minute
             let replay = ended && time <= ((parts["replayUntil"] as? NSNumber)?.doubleValue ?? -.infinity)
@@ -42,12 +44,13 @@ struct GuideListingClock {
             cell["ended"] = touch && ended && !replay
             cell["replay"] = replay
             cell["recording"] = recording
+            cell["reminder"] = !ended && rawCell["reminder"] as? Bool == true
             if airing && parts["details"] as? Bool == true {
                 let number = Int(ceil(end - minute)).formatted(.number.locale(locale))
                 let remaining = minutesLeft.replacingOccurrences(of: "{minutes}", with: number)
                 cell["detail"] = [remaining, parts["episode"] as? String ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
             }
-            if !touch, let title = rawCell["title"] as? String, !title.isEmpty {
+            if !touch, width >= 64, let title = rawCell["title"] as? String, !title.isEmpty {
                 let mark = recording.map { $0 == "conflict" ? "○ " : "● " } ?? ""
                 cell["title"] = mark + (replay ? "↺ " : "") + title
             }
@@ -77,8 +80,9 @@ struct GuideListingClock {
         return facts
     }
 
-    static func accessibilityLabel(channel: String, name: String, start: String, end: String, legacy: String) -> String {
+    static func accessibilityLabel(channel: String, name: String, start: String, end: String, legacy: String,
+                                   reminder: String? = nil) -> String {
         guard !name.isEmpty else { return legacy.isEmpty ? channel : legacy }
-        return [channel, name, start, end].filter { !$0.isEmpty }.joined(separator: ". ")
+        return [channel, name, start, end, reminder ?? ""].filter { !$0.isEmpty }.joined(separator: ". ")
     }
 }

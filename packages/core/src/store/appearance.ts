@@ -3,7 +3,7 @@
 // the viewer's event stream when the server has one. A server without an appearance of its own
 // uses the local built-in one; nothing is invented for it.
 import type * as V from '../wire';
-import { hasAppearance, hasEventStream } from '../adapter/capabilities';
+import { hasAppearance, hasEventStream, hasLiveReminders } from '../adapter/capabilities';
 import { VelaError } from '../adapter/errors';
 import { appearanceModel, builtInDocuments, followAppearance, type AppearanceModel } from '../appearance';
 import type { Session } from './session';
@@ -11,6 +11,7 @@ import { failed, loading, ready, type Loadable, type StateBox } from './state';
 import type { VelaState } from './index';
 import { closeGuideUpdateStream, receiveGuideUpdate } from '../live/guide';
 import { LineupInterest } from './lineup-interest';
+import type { Reminders } from './reminders';
 
 const LOCAL: V.Appearance = { revision: 0, defaultSkinId: 'cinematic', defaultEngineId: 'cinematic', force: false, packs: [] };
 const FOLLOW_RETRY_CAP_MS = 60_000;
@@ -54,6 +55,7 @@ export class Appearance {
      * there is none, and the built-ins come from the selected Ether server. */
     private readonly appOrigin?: string,
     private readonly waitForFollow = waitForEvents,
+    private readonly reminders?: Reminders,
     private readonly onConnected?: () => void,
   ) {
     session.onReset(() => {
@@ -173,9 +175,12 @@ export class Appearance {
       while (current()) {
         const connection = this.connection = new AbortController();
         let lineupScope: string | undefined;
+        let followsReminders = false;
         const disconnect = () => {
           if (lineupScope !== undefined) closeGuideUpdateStream(lineupScope);
           lineupScope = undefined;
+          if (followsReminders) this.reminders?.disconnected();
+          followsReminders = false;
         };
         const stop = () => connection.abort();
         connection.signal.addEventListener('abort', disconnect, { once: true });
@@ -188,7 +193,12 @@ export class Appearance {
             const { adapter, record } = selected;
             if (!hasEventStream(adapter)) return;
             const lineup = record.kind === 'ether' && this.lineupInterest.enabled;
-            if (!lineup && !hasAppearance(adapter)) return;
+            if (record.kind === 'ether' && this.reminders && hasLiveReminders(adapter)) {
+              await this.session.knowFeatures(adapter);
+              if (!current() || connection.signal.aborted) continue;
+              followsReminders = this.session.features?.liveReminders?.available === true;
+            }
+            if (!lineup && !followsReminders && !hasAppearance(adapter)) return;
             const tokens = lineup ? await this.session.tokens(selected) : undefined;
             if (!current() || connection.signal.aborted) continue;
             const scope = `${record.id}|${tokens?.viewer.id ?? ''}`;
@@ -201,7 +211,7 @@ export class Appearance {
                   this.onConnected?.();
                 }
                 onEvent(event);
-              }, connection.signal, lineup);
+              }, connection.signal, lineup, followsReminders);
             await followAppearance(record.origin, open, floor,
               model => {
                 if (!current() || connection.signal.aborted) return;
@@ -221,6 +231,11 @@ export class Appearance {
                 if (previous?.scope !== scope || previous.revision !== event.channelsRevision) {
                   for (const listener of this.lineupListeners) listener();
                 }
+              } : undefined,
+              followsReminders ? snapshot => {
+                if (!current() || connection.signal.aborted) return;
+                failures = 0;
+                this.reminders?.receive(snapshot);
               } : undefined);
           } catch (error) {
             if (connection.signal.aborted) continue;

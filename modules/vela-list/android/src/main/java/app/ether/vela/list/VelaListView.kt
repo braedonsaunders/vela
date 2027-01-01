@@ -30,6 +30,9 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
   private val onRowFocus by EventDispatcher<Map<String, Any>>()
   private val onRowMenu by EventDispatcher<Map<String, Any>>()
   private val onRowAction by EventDispatcher<Map<String, Any>>()
+  private val onSide by EventDispatcher<Map<String, Any>>()
+  internal var sideKeys = false
+  internal var immediateFocus = false
   private val onClose by EventDispatcher<Map<String, Any>>()
   private val onWindow by EventDispatcher<Map<String, Any>>()
   private val density = resources.displayMetrics.density
@@ -216,6 +219,16 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
     }, value.optDouble("progress", -1.0).toFloat(), value.optString("label"),
     value.optString("testID"), value.optBoolean("warning"), value.optBoolean("pending"), value.optString("accessory"),
     value.optString("album"), value.optString("favoriteAction"),
+    value.optJSONObject("status")?.let {
+      val pill = it.optJSONObject("pill")
+      val sign = it.getString("sign")
+      val text = it.optString("text").ifEmpty { "$sign ${it.getString("label")}" }
+      RowStatus(text, sign, it.optLong("fill").toInt(), it.optLong("ink").toInt(),
+        pill?.optDouble("size", 9.0)?.toFloat() ?: 9f, pill?.optInt("weight", 750) ?: 750,
+        pill?.optDouble("paddingX", 7.0)?.toFloat() ?: 7f, pill?.optDouble("paddingY", 2.0)?.toFloat() ?: 2f,
+        pill?.optDouble("radius", 6.0)?.toFloat() ?: 6f, it.optDouble("minSize", 12.0).toFloat(),
+        it.optDouble("tileFraction", 1.0 / 3).toFloat(), it.optDouble("inset", 3.0).toFloat())
+    },
   )
 
   internal fun receivePatch(json: String) {
@@ -408,6 +421,10 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
       }
       KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
         if (columns <= 1) {
+          if (sideKeys) {
+            if (!down && !event.isCanceled) onSide(mapOf("side" to if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) "left" else "right"))
+            return true
+          }
           if (trap && down) noteKey(event)
           return trap
         }
@@ -475,7 +492,7 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
   private fun reportFocus(rest: Boolean) {
     if (!observeFocus || !recycler.hasFocus()) return
     val now = SystemClock.uptimeMillis()
-    if (!rest && now - lastFocus < 100) return
+    if (!rest && !immediateFocus && now - lastFocus < 100) return
     val value = fact(cursor) ?: return
     lastFocus = now
     onRowFocus(value)

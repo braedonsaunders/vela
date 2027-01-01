@@ -1,6 +1,6 @@
 import type { Device, PlexAccountSignIn, PlexHomeProfile, PlexHomeSignInRequest, Tokens } from '../../wire';
 import { VelaError } from '../errors';
-import { timeoutSignal } from '../../protocol/timeout';
+import { fetchBounded, readJsonBody } from '../../protocol/timeout';
 
 /** Exchange only after a chosen Plex identity has been proven and Ether advertises support.
  * The account token is sent once in a JSON body, never stored as a Vela session or URL. */
@@ -42,15 +42,18 @@ async function plexRequest(origin: string, path: string, body: object, allowSele
   // same-origin, not omit: an auth proxy or tunnel in front of a same-origin Ether (Cloudflare Access,
   // oauth2-proxy, a share link) admits requests by its own cookie and answers 401 without it. Ether
   // sets no cookie of its own and a cross-origin server still receives none.
-  const response = await fetch(`${origin}/vela/v0${path}`, {
-    method: 'POST', credentials: 'same-origin', redirect: 'error', signal: timeoutSignal(15000),
+  const { response, value } = await fetchBounded(`${origin}/vela/v0${path}`, {
+    method: 'POST', credentials: 'same-origin', redirect: 'error',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-  });
+  }, async (response, onCancel) => ({ response, value: await readJsonBody(response, onCancel).catch(error => {
+    if (response.ok) throw error;
+    return null;
+  }) }), 15000);
   if (!response.ok) {
     // Do not echo upstream bodies: neither a Plex credential nor an internal diagnostic is UI text.
     const profile = path.endsWith('/profile');
-    const problem = await response.json().catch(() => null) as { error?: { code?: string } } | null;
+    const problem = value as { error?: { code?: string } } | null;
     const code = problem?.error?.code;
     const detail = code === 'selection_expired' || code === 'selection_consumed' ? {
       code, message: 'This Plex profile selection is no longer available.',
@@ -66,11 +69,11 @@ async function plexRequest(origin: string, path: string, body: object, allowSele
     throw new VelaError({ ...detail, class: 'request', retry: { allowed: response.status === 429 || response.status >= 500 } },
       response.status, response.headers.get('retry-after'));
   }
-  const value = await response.json() as PlexAccountSignIn;
-  if (allowSelection && validSelection(value)) {
-    return plexHomeSelection(origin, value);
+  const answer = value as PlexAccountSignIn;
+  if (allowSelection && validSelection(answer)) {
+    return plexHomeSelection(origin, answer);
   }
-  return plexTokens(value);
+  return plexTokens(answer);
 }
 
 /** A sign-in challenge needs a real choice (two or more profiles); a switch may list only the viewer's own. */

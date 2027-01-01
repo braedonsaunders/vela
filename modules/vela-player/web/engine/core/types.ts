@@ -10,6 +10,8 @@ export interface EncodedPacket {
   /** Actual original-file byte position, never a generic packet sequence id. */
   sourceOffset?: number;
   epoch: number;
+  /** The facts of the HLS period this packet opens. Its decoder must be set up for them. */
+  video?: VideoTrack;
   /** Preserve container side data, including HDR metadata, through demux. */
   additions?: readonly { addId: number; data: Uint8Array }[];
 }

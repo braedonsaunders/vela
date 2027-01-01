@@ -150,6 +150,7 @@ export class VideoScheduler<T extends DecodedVideoFrame> {
       if (retain && frame) {
         this.buffer.push(frame, this.epoch);
       } else if (frame) {
+        let kept = false;
         try {
           if (!discarded && this.present(frame, position)) {
             this.lastPresented = { wallMs: nowMs, timestampUs: frame.timestampUs };
@@ -160,9 +161,13 @@ export class VideoScheduler<T extends DecodedVideoFrame> {
             this.metrics.lastLagUs = position - frame.timestampUs;
             this.metrics.maxLagUs = Math.max(this.metrics.maxLagUs, Math.abs(this.metrics.lastLagUs));
             this.onPresent();
+          } else if (!discarded && !this.lastPresented) {
+            // The renderer may still be getting ready. The clock waits for this first picture, and
+            // every other one is due after it, so dropping it would leave playback waiting for good.
+            kept = this.buffer.push(frame, this.epoch);
           }
         } finally {
-          frame.release();
+          if (!kept) frame.release();
         }
       }
     } catch (error) {

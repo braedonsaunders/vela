@@ -12,6 +12,7 @@ import jellytwin from '@vela/protocol/fixtures/skins/jellytwin/document';
 import kids from '@vela/protocol/fixtures/skins/kids/document';
 import lateNight from '@vela/protocol/fixtures/skins/latenight/document';
 import lounge from '@vela/protocol/fixtures/skins/lounge/document';
+import prism from '@vela/protocol/fixtures/skins/prism/document';
 import marquee from '@vela/protocol/fixtures/skins/marquee/document';
 import mochi from '@vela/protocol/fixtures/skins/mochi/document';
 import type { BoxNode } from '@vela/protocol/skin';
@@ -129,8 +130,8 @@ test('only TV recommendations default standard episode progress shelves to lands
 
 test('a name written over the picture stays away from a wide picture that has the title on it', () => {
   const document = resolveDocument(hubline, 1440);
-  function names(card: Partial<Card>) {
-    const ctx = { index: 0, card: { id: 'harbor', kind: 'movie', name: 'Harbor', poster: '', backdrop: '', ...card } as Card, row: { items: [], card: 'landscape' } as unknown as Row } satisfies Ctx;
+  function names(card: Partial<Card>, shape: Row['card'] = 'landscape') {
+    const ctx = { index: 0, card: { id: 'harbor', kind: 'movie', name: 'Harbor', poster: '', backdrop: '', ...card } as Card, row: { items: [], card: shape } as unknown as Row } satisfies Ctx;
     const env = { flags: [] } as unknown as Env, found: string[] = [];
     function visit(node: RNode) {
       if (!holds(node.when, ctx, env)) return;
@@ -144,4 +145,36 @@ test('a name written over the picture stays away from a wide picture that has th
   expect(names({ backdrop: 'wide.jpg', backdropTitled: true })).toEqual([]);
   expect(names({ backdrop: 'wide.jpg' })).toEqual(['Harbor']);
   expect(names({ backdropTitled: true })).toEqual(['Harbor']);
+  // A poster has the title on it; an album cover, a square crop and a card without a poster keep the name.
+  expect(names({ poster: 'tall.jpg', backdrop: 'wide.jpg' }, 'poster')).toEqual([]);
+  expect(names({ backdrop: 'wide.jpg' }, 'poster')).toEqual(['Harbor']);
+  expect(names({ poster: 'cover.jpg', shape: 'square' }, 'poster')).toEqual(['Harbor']);
+  expect(names({ poster: 'tall.jpg', backdrop: 'wide.jpg' }, 'square')).toEqual(['Harbor']);
+});
+
+test('skins with wide cards draw the poster first in a row set to tall or square cards', () => {
+  const both = { poster: 'tall.jpg', backdrop: 'wide.jpg' };
+  for (const skin of [hubline, prism]) {
+    const document = resolveDocument(skin, 1440);
+    const drawn = (shape: Row['card'], art: Partial<Card>) => {
+      const ctx = { index: 0, card: { id: 'harbor', kind: 'movie', name: 'Harbor', poster: '', backdrop: '', ...art } as Card, row: { items: [], card: shape } as unknown as Row } satisfies Ctx;
+      const env = { flags: [], route: 'home', load: 'ready' } as unknown as Env, found: string[] = [];
+      function visit(node: RNode) {
+        if (!holds(node.when, ctx, env)) return;
+        if (node.kind === 'repeat' && ['home.rows', 'row.items'].includes(node.over)) visit(node.item);
+        if (node.kind === 'image' && /^(tall|wide)/.test(fill(node.src, ctx, env))) found.push(fill(node.src, ctx, env));
+        if (node.kind === 'box') node.children.forEach(visit);
+      }
+      visit(document.routes.home!);
+      return found;
+    };
+    for (const shape of ['poster', 'square'] as const) {
+      expect(drawn(shape, both)).toEqual(['tall.jpg']);
+      expect(drawn(shape, { backdrop: 'wide.jpg' })).toEqual(['wide.jpg']);
+    }
+    for (const shape of ['landscape', undefined] as const) {
+      expect(drawn(shape, both)).toEqual(['wide.jpg']);
+      expect(drawn(shape, { poster: 'tall.jpg' })).toEqual(['tall.jpg']);
+    }
+  }
 });

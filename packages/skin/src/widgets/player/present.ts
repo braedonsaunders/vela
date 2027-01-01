@@ -4,7 +4,7 @@
 // empty rather than estimated.
 import { hasResumePosition, type PlaybackState, type PlaybackTarget, languageLabel, localeContext, msg, number, playingRelease } from '@vela/core';
 import { QUALITY_HEADROOM, videoInfo, type VideoInfo } from '../../../../../modules/vela-player/web/engine/video-info';
-import type { Command, PlaybackPlan, PlaybackSound, Snapshot } from '@vela/player-api';
+import type { Command, Failure, PlaybackPlan, PlaybackSound, Snapshot } from '@vela/player-api';
 import { activeAutomaticVersion, isAutomaticVersion, selectedVersion, versionReplaced, sizeChip, sourceVersionLabel } from '../versions';
 import { barFacts, belongs, resolutionClass, type BarFacts } from './bar-facts';
 import { formatLines, type FormatLines } from './format';
@@ -143,6 +143,12 @@ export interface PlayerView {
   recoverable: boolean;
 }
 
+/** Whether an engine's failure is answered with a new session. A film whose reads failed to the end waits
+ * for the viewer. A live stream may be gone from its server for good, and only a new one shows the channel. */
+export function needsNewSession(failure: Pick<Failure, 'kind' | 'recoverable'>, plan: Pick<PlaybackPlan, 'live'> | null | undefined): boolean {
+  return failure.kind === 'source' || failure.kind === 'network' && (failure.recoverable || !!plan?.live);
+}
+
 /** Nudges the subtitle delay by a step ('+0.1', '-0.5'), or back to zero ('0'); positive shows cues later. */
 export function nextSubtitleOffset(offset: number, step: string): number {
   const next = step === '0' ? 0 : offset + Number(step);
@@ -240,8 +246,9 @@ export function playbackSourceInfo(
   let delivery = '';
   if (path?.kind === 'remux' || path?.kind === 'transcode') {
     const quality = path.qualities.find(item => item.id === renditionId) ?? path.quality;
+    // What the engine draws wins over what the server announced: a restart can deliver less.
     const target = quality
-      ? [resolutionOf(quality), codecName(quality.videoCodec ?? quality.codec), rangeName(quality.dynamicRange), rate(quality.bitrate)]
+      ? [output?.resolution || resolutionOf(quality), codecName(quality.videoCodec ?? quality.codec), rangeName(quality.dynamicRange), rate(quality.bitrate)]
       : [output?.resolution, output?.video, ...(!output?.resolution && !output?.video && path.kind === 'remux' ? video : [])];
     const conversion = msg(path.kind === 'remux' ? 'data.remux' : 'player.info.transcode');
     delivery = [conversion, ...target].filter(Boolean).join(' · ');

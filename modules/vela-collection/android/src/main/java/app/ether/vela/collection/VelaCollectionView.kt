@@ -39,6 +39,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private val onCollectionScroll by EventDispatcher()
   private val onPull by EventDispatcher()
 
+  /** A replacement view has no cards: its first range tells the page to send them again. */
+  private val instance = java.util.UUID.randomUUID().toString()
   internal var layoutPayload: String? = null
   internal var patchPayload: String? = null
   internal var commandPayload: String? = null
@@ -310,6 +312,9 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     }
   }
 
+  override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean =
+    if (child === header) false else super.drawChild(canvas, child, drawingTime)
+
   private fun updateSpacer() {
     outer.post {
       if (outer.adapter is ConcatAdapter) spacer.notifyItemChanged(0)
@@ -332,7 +337,11 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   private val layoutChildren = Runnable {
-    if (width > 0 && height > 0 && pull.isLayoutRequested) onLayout(false, 0, 0, width, height)
+    if (width <= 0 || height <= 0) return@Runnable
+    // React Native only lays this view out when its frame changes, and a child does not ask a parent that already
+    // waits for a layout. Take that mark away, or the next request (a shelf with a new adapter) never arrives here.
+    if (isLayoutRequested) layout(left, top, right, bottom)
+    if (pull.isLayoutRequested) onLayout(false, 0, 0, width, height)
   }
 
   private fun positionHeader() {
@@ -525,7 +534,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     }
     if (accepted.isNotEmpty()) {
       if (diagnostics) Log.i(TAG, "Vela native ${surface()} patches generation=$generation applied=$sequence received=${accepted.last().sequence}")
-      onApplied(mapOf("generation" to generation, "sequence" to sequence))
+      onApplied(mapOf("generation" to generation, "sequence" to sequence, "instance" to instance))
       if (grid != null && (!isTelevision || model?.lanes?.firstOrNull()?.available != null)) scheduleVisible()
     }
   }
@@ -685,7 +694,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     state.lastRangeSpeed = speed
     val generation = model?.generation ?: return
     if (diagnostics) Log.i(TAG, "Vela native ${surface()} range generation=$generation start=$start end=$stop")
-    onRange(mapOf("generation" to generation, "lane" to id, "start" to start, "end" to stop, "speed" to speed, "edge" to edge))
+    onRange(mapOf("generation" to generation, "lane" to id, "start" to start, "end" to stop, "speed" to speed, "edge" to edge,
+      "instance" to instance, "sequence" to sequence))
   }
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -1063,22 +1073,38 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     return true
   }
 
+  private fun holdsControl(view: View): Boolean = view.visibility == VISIBLE && (view.isFocusable && view.isEnabled ||
+    view is ViewGroup && (0 until view.childCount).any { holdsControl(view.getChildAt(it)) })
+
   private fun returnToHeader(): Boolean {
-    val view = header ?: return false
-    if (headerHeight == 0) return false
+    val view = header
+    if (view == null || headerHeight == 0) return leaveAbove(view)
     view.visibility = VISIBLE
     val remembered = lastHeaderFocus?.get()
     val focusables = ArrayList<View>()
     if (remembered == null || !remembered.isAttachedToWindow) view.addFocusables(focusables, FOCUS_UP)
-    val target = remembered?.takeIf { it.isAttachedToWindow } ?: focusables.lastOrNull()
+    val target = remembered?.takeIf { it.isAttachedToWindow } ?: focusables.lastOrNull(::holdsControl)
     if (target == null) {
       positionHeader()
-      return false
+      return leaveAbove(view)
     }
     (outer.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
     outerOffset = 0
     view.translationY = 0f
     return target.requestFocus(FOCUS_UP)
+  }
+
+  /** Up from the first row with no control in the list's header. The list would answer that press by scrolling to
+   * the header and keeping the focus, so the page is asked what lies above. The header is left out: a focus
+   * guide in it offers itself to the search and then takes nothing. */
+  private fun leaveAbove(view: View?): Boolean {
+    val card = outer.findFocus() ?: return false
+    val group = view as? ViewGroup
+    val focusability = group?.descendantFocusability
+    group?.descendantFocusability = FOCUS_BLOCK_DESCENDANTS
+    val next = try { focusSearch(card, FOCUS_UP) } finally { if (focusability != null) group.descendantFocusability = focusability }
+    if (next == null || next === card || next === this) return false
+    return next.requestFocus(FOCUS_UP)
   }
 
   private fun move(position: Position, focus: Boolean, reveal: Boolean = false) {
@@ -1171,7 +1197,10 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   private fun surface() = if (model?.rows == true) "rows" else "grid"
+  /** The header is drawn under the cards: a page's art reaches below its header, and lay over the first row.
+   * It stays the front child, so a touch on its controls still finds them first. */
   override fun dispatchDraw(canvas: Canvas) {
+    header?.let { if (it.visibility == VISIBLE) super.drawChild(canvas, it, drawingTime) }
     super.dispatchDraw(canvas)
     if (!diagnostics || !isShown) return
     val now = System.nanoTime()
@@ -1221,6 +1250,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     viewTreeObserver.addOnGlobalFocusChangeListener(focusChange)
+    // Titles that changed while a page covered this one asked for a layout nobody ran.
+    post(layoutChildren)
     scheduleVisible()
   }
 
@@ -1369,7 +1400,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
 
     fun recycle() {
       save()
-      state?.adapter = null
+      // A changed heading binds the row to a new holder before this one goes.
+      if (state?.adapter === rail.adapter) state?.adapter = null
       state?.lastRange = null
       state = null
       rail.adapter = null

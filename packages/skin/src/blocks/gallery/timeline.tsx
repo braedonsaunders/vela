@@ -1,3 +1,6 @@
+import { ScreenRetry } from '../../screen/retry';
+import { isTvFocus } from '../../tv-focus';
+import { canScrollSelectedPage, useNavigationTop } from '../../navigation-top';
 import { artworkPresentation } from '../../artwork-fit';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { FlatList, Platform, Text, View } from 'react-native';
@@ -61,6 +64,12 @@ export function GalleryGridBlock({ props, items, pageKey, directory = false }: {
   }, [rows, rowHeight, focusRoom]);
   const root = useRef<ComponentRef<typeof View>>(null);
   const list = useRef<FlatList<TimelineRow<Card>>>(null);
+  const [lastBeforeRetry, setLastBeforeRetry] = useState<number>();
+  const firstNew = items[lastBeforeRetry ?? items.length]?.id;
+  const lastExisting = lastBeforeRetry ? items[lastBeforeRetry - 1]?.id : undefined;
+  const nextTile = useRef<ComponentRef<typeof FocusPressable>>(null);
+  const lastTile = useRef<ComponentRef<typeof FocusPressable>>(null);
+  useNavigationTop(canScrollSelectedPage(), () => list.current?.scrollToOffset({ offset: 0, animated: false }));
 
   function loadMore(retry = false) {
     if (!source || pending || busy || !host.screenPress || !retry && (!more || pageFailed)) return;
@@ -126,15 +135,20 @@ export function GalleryGridBlock({ props, items, pageKey, directory = false }: {
           getItemLayout={(_rows, index) => layout[index]!} initialNumToRender={12} windowSize={7}
           onEndReached={() => loadMore()} onEndReachedThreshold={0.8}
           ListEmptyComponent={!pending && !failed && !more ? <Text style={m.text({ color: '$ui.inkQuiet' })}>{msg(directoryKind ? `gallery.empty.${directoryKind}` : 'gallery.empty')}</Text> : undefined}
-          ListFooterComponent={pending || busy ? (
-            <Text accessibilityLiveRegion="polite" style={m.text({ color: '$ui.inkQuiet' })}>
-              {msg(directory ? 'gallery.loadingDirectory' : 'gallery.loading')}
-            </Text>
-          ) : source && (pageFailed || more) ? (
-            <FocusPressable onPress={() => loadMore(true)} accessibilityRole="button" style={{ alignSelf: 'center', padding: m.look.sheetPx(16) }}>
-              <Text style={m.text({ color: '$ui.ink' })}>{msg(pageFailed ? 'ui.tryAgain' : 'library.loadMore')}</Text>
-            </FocusPressable>
-          ) : undefined}
+          ListFooterComponent={pending || busy || source && (pageFailed || more) || lastBeforeRetry !== undefined ? <>
+            <ScreenRetry host={host} visible={!!source && pageFailed} working={pending || busy}
+              target={() => nextTile.current ?? lastTile.current} onGone={() => setLastBeforeRetry(undefined)}
+              retry={() => { if (isTvFocus()) setLastBeforeRetry(items.length); loadMore(true); }} />
+            {(pending || busy) && lastBeforeRetry === undefined ? (
+              <Text accessibilityLiveRegion="polite" style={m.text({ color: '$ui.inkQuiet' })}>
+                {msg(directory ? 'gallery.loadingDirectory' : 'gallery.loading')}
+              </Text>
+            ) : source && !pending && !busy && !pageFailed && more ? (
+              <FocusPressable onPress={() => loadMore(true)} accessibilityRole="button" style={{ alignSelf: 'center', padding: m.look.sheetPx(16) }}>
+                <Text style={m.text({ color: '$ui.ink' })}>{msg('library.loadMore')}</Text>
+              </FocusPressable>
+            ) : null}
+          </> : undefined}
           renderItem={({ item, index }) => {
             if (item.kind !== 'photos') {
               const part = item.kind === 'month' ? month : day;
@@ -146,7 +160,7 @@ export function GalleryGridBlock({ props, items, pageKey, directory = false }: {
             }
             return <View style={{ flexDirection: 'row', gap, height: rowHeight }}>
               {item.photos.map((photo, column) => (
-                <GalleryTile key={photo.id} card={photo} size={size} focusRoom={focusRoom} row={index} column={column}
+                <GalleryTile key={photo.id} card={photo} retryRef={photo.id === firstNew ? nextTile : photo.id === lastExisting ? lastTile : undefined} size={size} focusRoom={focusRoom} row={index} column={column}
                   labelHeight={labelHeight} directory={directoryKind} preferred={index === firstPhoto && column === 0}
                   onPress={() => {
                     if (!directoryKind) {
@@ -168,9 +182,10 @@ export function GalleryGridBlock({ props, items, pageKey, directory = false }: {
 
 type DirectoryKind = 'albums' | 'people';
 
-function GalleryTile({ card, size, focusRoom, row, column, preferred, labelHeight, directory, onPress }: {
+function GalleryTile({ card, size, focusRoom, row, column, preferred, labelHeight, directory, onPress, retryRef }: {
   card: Card; size: number; focusRoom: number; row: number; column: number; preferred: boolean;
   labelHeight: number; directory?: DirectoryKind; onPress(): void;
+  retryRef?: { current: ComponentRef<typeof FocusPressable> | null };
 }) {
   const host = useHost();
   const m = useMediaLook();
@@ -187,10 +202,11 @@ function GalleryTile({ card, size, focusRoom, row, column, preferred, labelHeigh
   const id = `gallery-${directory === 'people' ? 'person' : directory === 'albums' ? 'album' : 'photo'}-${card.id}`;
   const connect = useCallback((target: ComponentRef<typeof FocusPressable> | null) => {
     button.current = target;
+    if (retryRef) retryRef.current = target;
     const untrack = trackButton(target, pressKey);
     const unfocus = focusTarget(id)(target);
-    return () => { untrack?.(); unfocus?.(); };
-  }, [id, pressKey]);
+    return () => { if (retryRef) retryRef.current = null; untrack?.(); unfocus?.(); };
+  }, [id, pressKey, retryRef]);
   const label = count ? `${card.name}, ${count}` : card.name;
   // A focused TV photo grows within half the gap. Directory labels keep their fixed size.
   const scale = Platform.isTV && focusRoom && !directory && state.focus && !host.env.still ? 1 + focusRoom / size : 1;

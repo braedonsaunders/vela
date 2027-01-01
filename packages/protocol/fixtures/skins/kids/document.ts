@@ -8,7 +8,7 @@ import { episodePage } from '../../../episode-page';
 // from kids/assets/; licences in kids/licences/ (Nunito is OFL, the art is drawn for Vela).
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const version = '1.2.38';
+const version = '1.2.40';
 const art = (file: string) => `/vela/v0/appearance/skins/kids/${version}/${file}`;
 
 const rounded = '"Kids Nunito", ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Quicksand", system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -219,9 +219,10 @@ const playButton: Node = { type: 'box', press: { action: 'play', arg: '{hero.id}
         { type: 'box', style: { height: '8px', width: '{heroAct.progressPct}%', 'border-radius': '4px', 'background-color': '$ink' } }] },
     ] },
   ] };
+// Beside Resume on a phone it has Restart's size.
 const infoButton = (alone: boolean): Node => ({ type: 'box', press: { action: 'select', arg: '{hero.kindId}' }, label: '{s:moreInfo}', testId: 'hero-more', when: [{ test: 'heroAct.playable', not: alone }],
-  style: { ...roundButton(alone ? 84 : 72), 'box-shadow': '0px 6px 0px rgba(27, 37, 80, 0.16), 0px 20px 36px -14px rgba(10, 20, 50, 0.6)' }, small: { width: alone ? '68px' : '60px', height: alone ? '68px' : '60px' }, hover: { scale: '1.08', translate: '0px -3px' }, focus: { scale: '1.08', 'box-shadow': ring }, children: [
-    { type: 'icon', symbol: 'info', style: { width: '30px', height: '30px', color: '$ink' }, small: { width: '26px', height: '26px' } }] });
+  style: { ...roundButton(alone ? 84 : 72), 'box-shadow': '0px 6px 0px rgba(27, 37, 80, 0.16), 0px 20px 36px -14px rgba(10, 20, 50, 0.6)' }, small: { width: alone ? '68px' : '44px', height: alone ? '68px' : '44px' }, hover: { scale: '1.08', translate: '0px -3px' }, focus: { scale: '1.08', 'box-shadow': ring }, children: [
+    { type: 'icon', symbol: 'info', style: { width: '30px', height: '30px', color: '$ink' }, small: { width: alone ? '26px' : '22px', height: alone ? '26px' : '22px' } }] });
 
 // Today's pick: a big rounded window onto the featured title, with a star sticker on its corner.
 const hero: Node = { type: 'repeat', over: 'home.hero', item: { type: 'box', motion: 'rise', style: { position: 'relative', ...gutter, 'padding-top': 'calc(112px + env(safe-area-inset-top))' }, small: { ...gutterSmall, 'padding-top': '78px' }, children: [
@@ -498,7 +499,7 @@ const kids: SkinDocument = {
   // for the routes it inherits (search, library, collection, sign-in).
   ui: {
     page: '#fff8ee', raised: '#ffffff', ink: '#1b2550', inkSecondary: '#4a5580', inkQuiet: '#6e78a0',
-    inkInverse: '#ffffff', inkHover: '#2b3a78', accent: '#1f7fc4', onAccent: '#ffffff', control: '#fff3df',
+    inkInverse: '#ffffff', inkHover: '#2b3a78', accent: '#1c77b9', onAccent: '#ffffff', control: '#fff3df',
     controlHover: '#ffe59a', focusFill: '#8bc5f5', glass: '#ffffffd9', glassEdge: '#1b25501f', glassEdgeStrong: '#1b255038',
     popover: '#fffffff7', scrim: '#1b255080', track: '#1b25501f', trackStrong: '#1b255038',
     focusHalo: '#3fa9f540', shadow: '#1b255029', skeleton: '#fff3df', skeletonLight: '#ffffff',

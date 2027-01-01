@@ -95,6 +95,63 @@ internal static class LiveTimeline
             Offset > 0 && Math.Abs(firstClock - Offset) < Math.Abs(firstClock) ? SegmentStart - Offset : SegmentStart;
     }
 
+    /// <summary>A live playlist as FFmpeg can play it: one encoder's segments. Another encoder that takes a channel
+    /// over (the converting server died, the encoder was started again) brings its own EXT-X-MAP, and FFmpeg keeps
+    /// decoding with the first one's setup: a garbled picture. The playlist ends where the opened encoder ends, and
+    /// the host opens the channel again once mpv has played that far.</summary>
+    internal sealed class Encoder
+    {
+        private readonly Dictionary<string, string> opened = [];
+        private volatile bool ended;
+        /// <summary>The channel went on with another encoder: the opened stream plays to its end and no further.</summary>
+        internal bool Ended => ended;
+
+        private const string HeadTags = @"^#(EXTM3U|EXT-X-(VERSION|TARGETDURATION|MEDIA-SEQUENCE|DISCONTINUITY-SEQUENCE|START|INDEPENDENT-SEGMENTS|SERVER-CONTROL|PART-INF|PLAYLIST-TYPE))\b";
+        private static bool IsMap(string line) => line.StartsWith("#EXT-X-MAP:", StringComparison.Ordinal);
+        // A signed address may change its query on every read.
+        private static string MapOf(string line) =>
+            Regex.Match(line, @"URI=""([^""?]*)").Groups[1].Value + Regex.Match(line, @"BYTERANGE=""([^""]*)").Groups[1].Value;
+
+        /// <summary>The playlist to serve, and the durations of the segments left out before it.</summary>
+        internal (string Playlist, double[] Skipped) Apply(string address, string playlist)
+        {
+            if (Regex.IsMatch(playlist, @"(?m)^#EXT-X-ENDLIST\s*$")) return (playlist, []);
+            List<string> head = [], pending = [];
+            var segments = new List<(List<string> Lines, string Map, double Duration)>();
+            string map = "";
+            double duration = 0;
+            foreach (var raw in playlist.Split('\n'))
+            {
+                var line = raw.TrimEnd();
+                if (line.Length == 0) continue;
+                if (Regex.IsMatch(line, HeadTags)) { head.Add(line); continue; }
+                if (IsMap(line)) map = MapOf(line);
+                if (line.StartsWith("#EXTINF:", StringComparison.Ordinal))
+                    double.TryParse(line["#EXTINF:".Length..].Split(',')[0], NumberStyles.Float, CultureInfo.InvariantCulture, out duration);
+                pending.Add(line);
+                if (line[0] == '#') continue;
+                segments.Add((pending, map, duration));
+                pending = [];
+                duration = 0;
+            }
+            // A master playlist names no segment durations and carries no map.
+            if (segments.Count == 0) return (playlist, []);
+            string encoder;
+            lock (opened) if (!opened.TryGetValue(address, out encoder!)) opened[address] = encoder = segments[^1].Map;
+            if (segments.TrueForAll(segment => segment.Map == encoder)) return (playlist, []);
+            int first = segments.FindIndex(segment => segment.Map == encoder), last = segments.FindLastIndex(segment => segment.Map == encoder);
+            bool over = segments[^1].Map != encoder;
+            int skipped = Math.Max(0, first);
+            var lines = head.Select(line => Regex.Match(line, @"^#EXT-X-MEDIA-SEQUENCE:\s*(\d+)") is { Success: true } sequence
+                ? "#EXT-X-MEDIA-SEQUENCE:" + (long.Parse(sequence.Groups[1].Value, CultureInfo.InvariantCulture) + skipped).ToString(CultureInfo.InvariantCulture)
+                : line).ToList();
+            if (first >= 0) foreach (var segment in segments.GetRange(first, last - first + 1)) lines.AddRange(segment.Lines);
+            if (over) { lines.Add("#EXT-X-ENDLIST"); ended = true; }
+            else lines.AddRange(pending);
+            return (string.Join('\n', lines) + "\n", segments.Take(skipped).Select(segment => segment.Duration).ToArray());
+        }
+    }
+
     // The playlist header is authoritative. A plan anchor can also date a segment still in the list.
     internal sealed class Startup(JsonElement live, double? requested)
     {
@@ -106,7 +163,7 @@ internal static class LiveTimeline
         static double? Parse(string? value) =>
             double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && double.IsFinite(n) ? n : null;
 
-        internal string Apply(string playlist, string? headerSequence, string? headerStart)
+        internal string Apply(string playlist, string? headerSequence, string? headerStart, double[]? skipped = null)
         {
             if (Regex.IsMatch(playlist, @"(?m)^#EXT-X-ENDLIST\s*$")) return playlist;
             var sequenceMatch = Regex.Match(playlist, @"(?m)^#EXT-X-MEDIA-SEQUENCE:[ \t]*(\d+)[ \t\r]*$");
@@ -125,8 +182,9 @@ internal static class LiveTimeline
             if (sequence is not double first || first < 0 || first > 9007199254740991 ||
                 mediaSequence is not double anchored || anchored > 9007199254740991 || windowStart is not double anchorStart) return playlist;
             double index = anchored - first;
-            if (index < 0 || index >= segments || index != Math.Truncate(index)) return playlist;
-            double origin = anchorStart - starts[(int)index];
+            // The anchor may date a segment of an encoder left out before this one.
+            if (index < -(skipped?.Length ?? 0) || index >= segments || index != Math.Truncate(index)) return playlist;
+            double origin = index < 0 ? anchorStart + skipped!.TakeLast((int)-index).Sum() : anchorStart - starts[(int)index];
             if (origin < 0) return playlist;
             double position = requested is double cursor && cursor >= origin && cursor < origin + starts[^1] - 1
                 ? cursor : origin + starts[Math.Max(0, segments - 3)];

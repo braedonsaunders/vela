@@ -21,7 +21,9 @@ import { preferences } from './preferences';
 import { androidFocusOutline } from './native-focus-outline';
 
 const nativeRouteFocus = requireOptionalNativeModule<{
-  recoverRouteFocus?(scope: number, preferred: number | null): void;
+  recoverRouteFocus?(scope: number, preferred: number | null, settled: boolean): void;
+  reviveFocus?(): void;
+  borrowFocus?(ids: string): void;
 }>('VelaPlayer');
 
 const TV_KEYBOARD = 'tv-keyboard';
@@ -54,6 +56,7 @@ const tvFacts: TvHostFacts = {
   focusMoves: androidTv || playerFocusMoves,
   pressFocus: Platform.isTV && reportsPlayerPressFocus(),
   menuPressReachesBackHandler: appleTv,
+  backPressPhases: androidTv,
   tvKeyboard: Platform.isTV && hardwareKeyboard !== undefined && storedTvKeyboard(),
   tvKeyboardPreference: Platform.isTV && hardwareKeyboard !== undefined,
   remoteSearch: androidTv,
@@ -62,6 +65,8 @@ const tvFacts: TvHostFacts = {
   outsetFocusShadow: Platform.OS !== 'android' || Number(Platform.Version) >= 28,
   nativeScrollLayout: true,
   recoverRouteFocus: androidTv ? nativeRouteFocus?.recoverRouteFocus : undefined,
+  reviveFocus: Platform.isTV ? nativeRouteFocus?.reviveFocus : undefined,
+  borrowFocus: appleTv ? nativeRouteFocus?.borrowFocus : undefined,
   nativeFocusOutline: androidTv ? androidFocusOutline : undefined,
   focusAwareClipping: androidTv ? neighbours => ({
     nativeID: `vela-focus-clip:${neighbours}`, removeClippedSubviews: false,
@@ -204,6 +209,10 @@ export function platform(): VelaPlatform {
         ?.clearScopedOpeningLineup?.(`${serverId}|${viewerId}`);
     } }),
     device: device(),
+    onPlexForeground: listener => {
+      const subscription = AppState.addEventListener('change', state => { if (state === 'active') listener(); });
+      return () => subscription.remove();
+    },
     appVersion: config.appVersion,
     media: VelaPlayer.capabilities(),
     markPlayStart: VelaPlayer.markPlayStart,

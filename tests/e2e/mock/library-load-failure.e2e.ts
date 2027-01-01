@@ -5,18 +5,16 @@ import { signInMockViewer } from './sign-in';
 
 test('a failed filtered library keeps its controls above the error and recovers on Retry', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
-  await browser.setViewport({ width: 390, height: 844 });
+  await browser.setViewport({ width: 500, height: 844 });
   await app.open('/vela/library/movies?view=library');
   const filters = screen.getByTestId('library-filters').first();
   const retry = screen.getByRole('button', 'Try again', { exact: true }).first();
   const failure = screen.getByText("This library couldn't be opened.", { exact: true }).first();
-  const searchPrompt = () => browser.evaluate(() => {
-    const toolbar = document.querySelector('[data-testid="library-toolbar"]');
-    return toolbar?.querySelector('input')?.getAttribute('placeholder') ?? '';
-  });
-  await expect.poll(searchPrompt).toBe('Search 166 titles');
   const origin = await browser.evaluate(() => location.origin);
   const page = runningBrowserPage(origin);
+  const toolbar = page.getByTestId('library-toolbar').filter({ visible: true });
+  const searchPrompt = () => toolbar.getByTestId('library-search-field').getAttribute('placeholder');
+  await expect.poll(searchPrompt).toBe('Search 166 titles');
   const arm = (reads: number) => page.request.post(new URL('/__admin/faults', origin).href, { data: { libraryBrowseFailures: reads } });
   const screenshot = async (label: string, message: string) => {
     await expect(screen.getByTestId('vela-launch')).toBeHidden();
@@ -35,7 +33,7 @@ test('a failed filtered library keeps its controls above the error and recovers 
 
     await expect(failure).toBeVisible();
     await expect(screen.getByRole('button', 'Filters, 1 active', { exact: true }).first()).toBeVisible();
-    await expect.poll(searchPrompt).toBe('Search this library');
+    await expect.poll(searchPrompt).toBe('Search');
     await expect.poll(() => browser.evaluate(() => {
       const toolbar = document.querySelector('[data-testid="library-toolbar"]')?.getBoundingClientRect();
       const failure = document.getElementById('vela-library-failure')?.getBoundingClientRect();

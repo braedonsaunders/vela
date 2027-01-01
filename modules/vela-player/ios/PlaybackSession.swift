@@ -22,6 +22,7 @@ final class PlaybackSession {
     var onCommand: ([String: Any]) -> Void = { _ in }
     var onSessionCommand: ([String: Any]) -> Void = { _ in }
     var onSessionRefresh: ([String: Any]) -> Void = { _ in }
+    var onPictureInPicture: ([String: Any]) -> Void = { _ in }
 
     private var player: PlaybackClient?
     private var sourceTask: Task<Void, Never>?
@@ -48,6 +49,11 @@ final class PlaybackSession {
     /// The loaded item's clock against the title's (a server's VOD HLS may start partway into the title):
     /// the engine is given and reports item seconds; everything else here is in title seconds.
     private var timeline = MediaTimeline()
+    /// When the plan's live edge was current (system uptime).
+    private var broadcastRead = 0.0
+    /// Whether the engine has said where it is on a broadcast; until then the picture counts as live.
+    private var broadcastPlaced = false
+    private var broadcastSettled = false
     /// The external subtitle added to this load's engine and selected.
     private var sidecar = SidecarSubtitle()
     private var lastCommand = -1
@@ -68,6 +74,14 @@ final class PlaybackSession {
     private var wantsPlay = true
     private var preroll = false
     private var ambient = false
+    var promotePreview = false
+    var previewPictureInPicture = false
+    private var pictureInPictureActive = false
+
+    private var allowsAutomaticPictureInPicture: Bool {
+        !preroll && (!ambient || promotePreview && previewPictureInPicture)
+    }
+    private var wasAmbient = false
     private var systemMediaControls = true
     /// One tile of a multiview grid (`tile`): audible only by a mute command, never the system's media owner.
     private var tile: Int?
@@ -181,6 +195,19 @@ final class PlaybackSession {
     // Expo's individual prop setters have no guaranteed ordering. Settle ambient policy
     // before starting a plan, then apply commands to the player that actually owns it.
     func commitProps() {
+        player?.pictureInPicture?.allowsAutomatic = allowsAutomaticPictureInPicture
+        if wasAmbient != ambient {
+            wasAmbient = ambient
+            if promotePreview, player != nil {
+                player?.setAspectFill(!ambient && videoFill)
+                if ambient { host.release(self) }
+                else {
+                    host.activateAudio()
+                    if systemMediaControls { host.claim(self) }
+                    updateNowPlaying()
+                }
+            }
+        }
         if let sound = pendingSound {
             pendingSound = nil
             if let muted = sound["muted"] as? Bool { _ = perform(["type": "mute", "muted": muted]) }
@@ -329,6 +356,9 @@ final class PlaybackSession {
             pendingSeek = nil
             pendingLiveStart = nil
         }
+        if previous?.sessionId != next.sessionId || previous?.live?.edgeAt != next.live?.edgeAt {
+            broadcastRead = ProcessInfo.processInfo.systemUptime
+        }
         plan = next
         report.adopt(next, newSession: previous?.sessionId != next.sessionId)
         if recovery.preparing(next), recovery.awaitsFallback(next) {
@@ -469,12 +499,16 @@ final class PlaybackSession {
         recoveryPosition = nil
         state = PlayerState()
         state.subtitleOffset = subtitleOffset
-        timeline = MediaTimeline(plan: plan, path: path)
+        // A channel's zero is its oldest piece, until its window says exactly where that lies.
+        timeline = BroadcastClock(plan.live).map { MediaTimeline(origin: $0.start) } ?? MediaTimeline(plan: plan, path: path)
         state.loadProgress = 0
         state.receivedMediaBytes = nil
         // Until the engine's clock arrives, the title position the item starts at (not zero).
         let startPosition = position ?? plan.positionSeconds
-        if !plan.isLive { state.position = startPosition }
+        broadcastPlaced = false
+        broadcastSettled = false
+        if let clock = BroadcastClock(plan.live) { state.position = position ?? clock.now(elapsed: broadcastElapsed) }
+        else if !plan.isLive { state.position = startPosition }
         pendingSeek = nil
         pendingLiveStart = plan.explicitLiveStart(firstLoad: loadedLiveSession != plan.sessionId, recoveryPosition: position)
         if plan.isLive { loadedLiveSession = plan.sessionId }
@@ -484,13 +518,14 @@ final class PlaybackSession {
             host.activateAudio()
         }
         sidecar.forget()
-        let client = PlaybackClient(rendering: host.makeRendering(retainPausedPicture: ambient), preview: ambient, paused: !wantsPlay,
+        let client = PlaybackClient(rendering: host.makeRendering(retainPausedPicture: ambient), preview: ambient && !promotePreview, paused: !wantsPlay,
                                     muted: hasMuteCommand || tile != nil ? report.muted : ambient, aspectFill: videoFill && !ambient && tile == nil,
                                     isLive: plan.isLive, remoteHLS: path.transport == "hls", retainPausedPicture: ambient,
                                     tile: tile, lowLatencySeconds: plan.lowLatencySeconds,
                                     prefersOpeningVariant: plan.prefersOpeningVariant(path),
                                     openingHDR10FrameRate: plan.openingHDR10FrameRate(path), timelineOrigin: timeline.origin)
         player = client
+        client.pictureInPicture?.allowsAutomatic = allowsAutomaticPictureInPicture
         client.setAudioShaping(audioShaping)
         report.audioShapingFacts = { [weak client] in client?.audioShapingFacts }
         #if os(tvOS)
@@ -517,6 +552,13 @@ final class PlaybackSession {
         client.pictureInPicture?.onChange = { [weak self, weak client] in
             guard let self, let client, self.player === client else { return }
             self.report.pip = client.pictureInPicture?.available ?? false
+            let active = client.pictureInPicture?.active == true
+            if active != self.pictureInPictureActive {
+                self.pictureInPictureActive = active
+                if self.promotePreview && self.ambient {
+                    self.onPictureInPicture(["active": active, "closed": false])
+                }
+            }
             self.report.publish(self.state, seekTarget: self.reportedSeekTarget, force: true)
         }
         client.onBackend = { [weak self] backend in
@@ -641,7 +683,8 @@ final class PlaybackSession {
 
     private func propertyChanged(_ name: String, _ value: Any?) {
         let hadFrame = state.hasFrame
-        state.update(name, timeline.titleProperty(name, value))
+        if name == "live-window", let window = value as? LiveWindowReading { settleBroadcast(window) }
+        if name != "time-pos" || placesBroadcast(value as? Double) { state.update(name, timeline.titleProperty(name, value)) }
         keepAwake(!ambient && (state.phase == .playing || state.phase == .buffering || state.phase == .loading))
         if name == "track-list" {
             applyTracks()
@@ -660,6 +703,30 @@ final class PlaybackSession {
         report.publish(state, seekTarget: reportedSeekTarget,
                        force: name == "ai-upscaling-supported" || name == "hls-variant" || name == "hls-captions" || name == "subtitle-error" || name == "native-legible-subtitle" || hadFrame != state.hasFrame)
         updateNowPlaying()
+    }
+
+    private var broadcastElapsed: Double { ProcessInfo.processInfo.systemUptime - broadcastRead }
+
+    /// Until the engine shows the broadcast, its clock reads zero or passes the oldest piece on the way to live:
+    /// that is no place on it.
+    private func placesBroadcast(_ seconds: Double?) -> Bool {
+        guard !broadcastPlaced, let clock = BroadcastClock(plan?.live) else { return true }
+        guard let seconds, seconds > 0.1, state.hasFrame || state.audioOnlyOutput else { return false }
+        broadcastPlaced = true
+        // It joins at the live edge: that is its place until its window says it exactly.
+        if !broadcastSettled { timeline = MediaTimeline(origin: clock.now(elapsed: broadcastElapsed) - seconds) }
+        return true
+    }
+
+    /// Places the engine's clock on the broadcast's. Small differences between readings leave it as it is.
+    private func settleBroadcast(_ window: LiveWindowReading) {
+        guard let origin = BroadcastClock(plan?.live)?.origin(of: window, elapsed: broadcastElapsed) else { return }
+        broadcastSettled = true
+        guard abs(origin - timeline.origin) > 5 else { return }
+        let moved = origin - timeline.origin
+        timeline = MediaTimeline(origin: origin)
+        if broadcastPlaced { state.position += moved }
+        state.localSeekRanges = state.localSeekRanges.map { ($0.lowerBound + moved)..<($0.upperBound + moved) }
     }
 
     private func event(_ event: PlaybackClient.Event) {
@@ -698,7 +765,7 @@ final class PlaybackSession {
         case .originalLost(let position):
             askForFreshPlan("original lost", originalLost: true, position: position)
         case .presentation(let position, let waiting, let seeking, let rendering, let landed):
-            state.position = timeline.titleTime(position)
+            if placesBroadcast(position) { state.position = timeline.titleTime(position) }
             state.localSeekRanges = (player?.bufferedSeekRanges ?? []).map {
                 timeline.titleTime($0.lowerBound)..<timeline.titleTime($0.upperBound)
             }
@@ -937,11 +1004,16 @@ final class PlaybackSession {
     func readControls(session: String, source: Int) -> ControlsReading? {
         guard ownsControls(session: session, source: source), let player,
               let time = player.controlsPosition, time.isFinite else { return nil }
-        let position = reportedSeekTarget ?? timeline.titleTime(time)
+        let broadcast = BroadcastClock(plan?.live)
+        let opening = broadcast != nil && !broadcastPlaced
+        let position = reportedSeekTarget ?? (opening ? state.position : timeline.titleTime(time))
+        // The engine's window comes with its first pieces; the plan knows the broadcast's times before that.
+        let window = opening ? nil : state.live
         return .init(position: position, duration: plan?.durationSeconds ?? state.duration ?? 0,
                      bufferStart: state.localSeekRanges.first?.lowerBound ?? position,
                      bufferEnd: player.controlsBufferEnd.map { timeline.titleTime($0) } ?? position,
-                     liveStart: state.live?.start ?? 0, liveEdge: state.live?.edge ?? 0, running: wantsPlay, speed: player.controlsRate)
+                     liveStart: window?.start ?? broadcast?.start ?? 0,
+                     liveEdge: window?.edge ?? broadcast?.now(elapsed: broadcastElapsed) ?? 0, running: wantsPlay, speed: player.controlsRate)
     }
 
     func performControls(session: String, source: Int, action: String, seconds: Double) -> Bool {

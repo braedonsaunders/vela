@@ -100,6 +100,7 @@ final class VelaSearchController: UISearchController {
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         host?.installSelectFilters()
+        host?.noteKeyboard(context.nextFocusedItem)
     }
 }
 
@@ -240,11 +241,7 @@ final class VelaSearchView: ExpoView, UISearchResultsUpdating, UISearchBarDelega
         watch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.observeResultsScroll() }
         if !openedFocus {
             openedFocus = true
-            // The screen opens on the keyboard.
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.window != nil, self.active else { return }
-                self.requestFocus(self.container)
-            }
+            DispatchQueue.main.async { [weak self] in self?.openOnKeyboard(attempt: 0) }
         }
     }
 
@@ -419,10 +416,7 @@ final class VelaSearchView: ExpoView, UISearchResultsUpdating, UISearchBarDelega
             log.debug("menu: results to keyboard")
             // The keyboard must be back on screen before focus can move to it.
             if let observed { observed.setContentOffset(CGPoint(x: 0, y: -observed.adjustedContentInset.top), animated: false) }
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.requestFocus(self.search.searchBar)
-            }
+            DispatchQueue.main.async { [weak self] in self?.returnToKeyboard(attempt: 0) }
         case .keyboard:
             log.debug("menu: leave search")
             onLeave([:])
@@ -476,13 +470,39 @@ final class VelaSearchView: ExpoView, UISearchResultsUpdating, UISearchBarDelega
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         installSelectFilters()
+        noteKeyboard(context.nextFocusedItem)
         if let next = context.nextFocusedView, next.isDescendant(of: self) { lastFocused = next }
+    }
+
+    /// The screen opens on the keyboard. The system refuses focus while the screen is still coming
+    /// in, and with no other control on it nothing would take focus afterwards: ask until it has it.
+    private func openOnKeyboard(attempt: Int) {
+        guard active, window != nil, focusPlace() == .elsewhere else { return }
+        requestFocus(container)
+        guard attempt < 30 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.openOnKeyboard(attempt: attempt + 1) }
+    }
+
+    /// The system's keyboard as it last had focus. Asked for by the field, focus goes nowhere, and the
+    /// container prefers what was found; only the keyboard itself brings it back to its keys.
+    private weak var keyboard: UIFocusItem?
+
+    fileprivate func noteKeyboard(_ item: UIFocusItem?) {
+        guard let item, !within(item, results), within(item, search) || within(item, container) else { return }
+        keyboard = item
+    }
+
+    private func returnToKeyboard(attempt: Int) {
+        guard active, window != nil, focusPlace() != .keyboard else { return }
+        requestFocus(keyboard ?? container)
+        guard attempt < 10 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.returnToKeyboard(attempt: attempt + 1) }
     }
 
     private func restoreFocus(attempt: Int) {
         guard active, window != nil else { return }
         if let focused = UIFocusSystem(for: self)?.focusedItem as? UIView, focused.isDescendant(of: self) { return }
-        if let target = lastFocused, target.window != nil { requestFocus(target) } else { requestFocus(search.searchBar) }
+        if let target = lastFocused, target.window != nil { requestFocus(target) } else { requestFocus(keyboard ?? container) }
         guard attempt < 10 else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.restoreFocus(attempt: attempt + 1) }
     }

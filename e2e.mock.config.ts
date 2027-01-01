@@ -28,6 +28,8 @@ function mockTarget(browser: Parameters<typeof mutedBrowser>[0], port: number) {
     name,
     engine: mutedBrowser(browser, {
       allowSoftwareVisualizer: true,
+      // These specs read the <video> element. A Mac's WebKit has WebGPU, where Vela draws to a canvas instead.
+      disableWebGpu: browser === 'webkit',
       // The mock proxy supplies the API headers. Let static-export WebKit requests
       // use the browser's network stack directly, including SSE during navigation.
       headersAtProxy: browser === 'webkit' && !!plainExport,
@@ -50,6 +52,7 @@ function mockTarget(browser: Parameters<typeof mutedBrowser>[0], port: number) {
           VELA_MOCK_LIVE_AGE_MINUTES: process.env.VELA_MOCK_LIVE_AGE_MINUTES ?? '',
           VELA_MOCK_TIMESHIFT_MINUTES: process.env.VELA_MOCK_TIMESHIFT_MINUTES ?? '',
           VELA_MOCK_LIVE_LINEUP_BATCH: process.env.VELA_MOCK_LIVE_LINEUP_BATCH ?? '',
+          VELA_MOCK_LIVE_REMINDERS: '1',
           VELA_MOCK_LIVE_RECORDING: process.env.VELA_MOCK_LIVE_RECORDING ?? '',
           VELA_E2E_STATIC_ROOT: staticRoot ?? '',
           VELA_E2E_BUN: process.env.VELA_E2E_BUN ?? 'bun',

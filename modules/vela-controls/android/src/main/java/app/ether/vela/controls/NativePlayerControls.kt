@@ -165,6 +165,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
+    NativeControlsLayer.containing(this)?.timeline = this
     schedule()
     scheduleDiagnostics()
     claimFocus()

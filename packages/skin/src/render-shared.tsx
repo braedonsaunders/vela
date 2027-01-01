@@ -47,6 +47,10 @@ export function useGroupLook(node?: RNode): GroupState | null {
 /** The direction of the parent's flex layout (native shrinking follows it; see shrinkFor). */
 export const Direction = createContext<'row' | 'column'>('column');
 
+/** The space a row leaves between its play action and what follows: Restart, which the renderer adds,
+ * stands in that row with the same space. */
+export const PlayRowGap = createContext<number | undefined>(undefined);
+
 export const PointerInheritance = createContext<PointerMode>('auto');
 
 /** A direct child of a route: on TV one focus band (see tvGuide). */
@@ -196,6 +200,7 @@ export const ShellHeader = createContext<{
 
 export const HomeFocusOwner = createContext<ReturnType<typeof homeFocusOwner<object, object>> | null>(null);
 export const HomeHeaderControl = createContext<ReturnType<typeof preferredFocusDestination<Focusable>> | null>(null);
+/** The header control Up leads to: Home's own on Home, otherwise the open section's. */
 export const HomeHeaderDestination = createContext<Focusable | undefined>(undefined);
 export const HomeEntryControl = createContext<ReturnType<typeof preferredFocusDestination<number>> | null>(null);
 export const HomeEntryDestination = createContext<number | undefined>(undefined);
@@ -216,9 +221,9 @@ export const FullWidthSection = createContext(false);
 
 /** Clip a layer in its own stacking context. An inset moves only the paint edge, so
  * covering a route keeps the same scroll viewport and focus coordinates for Back. */
-export function PaintBoundary({ children, top = 0 }: { children: ReactNode; top?: number }) {
+export function PaintBoundary({ children, top = 0, clip = true }: { children: ReactNode; top?: number; clip?: boolean }) {
   return (
-    <View style={{ flex: 1, minHeight: 0, overflow: 'hidden', zIndex: 0, marginTop: top }}>
+    <View style={{ flex: 1, minHeight: 0, overflow: clip ? 'hidden' : undefined, zIndex: clip ? 0 : undefined, marginTop: top }}>
       <View style={{ flex: 1, minHeight: 0, marginTop: -top }}>{children}</View>
     </View>
   );

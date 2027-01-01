@@ -293,10 +293,33 @@ test('a source error leaves the rest drawn and retry reads only it; a failed fir
   failing.api.calls[0]!.reject(new VelaError({ class: 'not-found', code: 'not_found', message: 'Not found', retry: { allowed: false } }, 404));
   await flush();
   expect(failing.page(other.key)).toMatchObject({ load: 'failed', failure: 'not_found', error: 'Not found' });
-  failing.api.auto = () => ({ rev: 1, sources: { hero: 'h' } });
-  await failing.screens.retry(other.key);
+  const rejected = failing.screens.retry(other.key);
+  await flush();
+  expect(failing.page(other.key).load).toBe('failed');
+  failing.api.calls.at(-1)!.reject(new Error('Offline again'));
+  await rejected;
+  expect(failing.page(other.key).load).toBe('failed');
+
+  const recovered = failing.screens.retry(other.key);
+  await flush();
+  expect(failing.page(other.key).load).toBe('failed');
   expect(failing.api.calls.at(-1)!.read.sources).toBeUndefined();
+  failing.api.calls.at(-1)!.resolve({ rev: 1, sources: { hero: 'h' } });
+  await recovered;
   expect(failing.page(other.key).load).toBe('ready');
+});
+
+test('retrying a missing screen document retains its failure until a new document arrives', async () => {
+  const h = harness();
+  h.api.documentFailure = new Error('Offline');
+  await h.screens.loadDocument(HREF);
+  expect(h.box.get().screens.documents[HREF]?.load).toBe('failed');
+
+  h.api.documentFailure = null;
+  const retry = h.screens.loadDocument(HREF, true);
+  expect(h.box.get().screens.documents[HREF]?.load).toBe('failed');
+  await retry;
+  expect(h.box.get().screens.documents[HREF]?.load).toBe('ready');
 });
 
 test('an optimistic record patch shows at once and gives way to the answer; a failure undoes it', async () => {

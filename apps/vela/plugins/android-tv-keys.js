@@ -557,6 +557,11 @@ ${homeScroll}
   override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
     if (event.action == android.view.KeyEvent.ACTION_DOWN || event.action == android.view.KeyEvent.ACTION_UP) {
       if (velaDispatchHomeScroll(event)) return true
+      if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK ||
+          event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
+        val guide = currentFocus as? app.ether.vela.guide.VelaGuideView
+        if (guide?.handleGuideBack(event) == true) return true
+      }
       val listSelect = event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
           event.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
           event.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
@@ -645,7 +650,7 @@ ${homeScroll}
         // The guide owns these presses on the UI thread. Even if Select or Up has
         // moved focus, don't deliver the remainder of that press to another control.
         when (type) {
-          "up", "down", "left", "right", "select" -> {
+          "up", "down", "left", "right", "select", "discMenu" -> {
             val key = event.keyCode
             val guide = focused as? app.ether.vela.guide.VelaGuideView
             val down = event.action == android.view.KeyEvent.ACTION_DOWN

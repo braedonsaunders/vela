@@ -5,6 +5,12 @@ struct GuideLineup {
     let channels: [[String: Any]]
     let indices: [String: Int]
 
+    init(generation: Int, reusing rail: GuideLineup) {
+        self.generation = generation
+        channels = rail.channels
+        indices = rail.indices
+    }
+
     init?(_ raw: [String: Any]) {
         guard let generation = raw["generation"] as? Int, let channels = raw["channels"] as? [[String: Any]] else { return nil }
         self.generation = generation
@@ -22,6 +28,12 @@ struct GuideLineup {
 /// thread publishes matching lineup/data generations together before UIKit can lay out.
 final class GuideBridge {
     private let lineupQueue = DispatchQueue(label: "vela.guide.lineup", qos: .userInitiated)
+    private final class CachedRail: NSObject {
+        let lineup: GuideLineup
+        init(_ lineup: GuideLineup) { self.lineup = lineup }
+    }
+    private let largeRails = NSCache<NSNumber, CachedRail>()
+    private let smallRails = NSCache<NSNumber, CachedRail>()
     private let dataQueue = DispatchQueue(label: "vela.guide.data", qos: .userInitiated)
     private let applyLineup: (GuideLineup) -> Void
     private let applyData: ([String: Any]) -> Void
@@ -39,6 +51,8 @@ final class GuideBridge {
         applyData = data
         self.acknowledge = acknowledge
         self.canReplace = canReplace
+        largeRails.countLimit = 4
+        smallRails.countLimit = 16
     }
 
     deinit { lineupWork?.cancel(); dataWork?.cancel() }
@@ -47,12 +61,31 @@ final class GuideBridge {
         try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
     }
 
+    private func decodeLineup(_ wire: String) -> GuideLineup? {
+        if wire.first == "{" {
+            return Self.parse(wire).flatMap(GuideLineup.init)
+        }
+        guard let first = wire.firstIndex(of: ":"),
+              let second = wire[wire.index(after: first)...].firstIndex(of: ":"),
+              let generation = Int(wire[..<first]),
+              let id = Int(wire[wire.index(after: first)..<second]) else { return nil }
+        let key = NSNumber(value: id)
+        if let existing = largeRails.object(forKey: key) ?? smallRails.object(forKey: key) {
+            return GuideLineup(generation: generation, reusing: existing.lineup)
+        }
+        guard let channels = try? JSONSerialization.jsonObject(with: Data(wire[wire.index(after: second)...].utf8)) as? [[String: Any]],
+              let next = GuideLineup(["channels": channels, "generation": generation]) else { return nil }
+        let cache = channels.count > 1000 ? largeRails : smallRails
+        cache.setObject(CachedRail(next), forKey: key)
+        return next
+    }
+
     func setLineup(_ json: String) {
         lineupRequest += 1
         let request = lineupRequest
         lineupWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let raw = Self.parse(json), let next = GuideLineup(raw) else { return }
+            guard let next = self?.decodeLineup(json) else { return }
             DispatchQueue.main.async { [weak self] in
                 guard let self, request == self.lineupRequest,
                       next.generation > (self.lineup?.generation ?? 0) else { return }

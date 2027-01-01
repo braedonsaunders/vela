@@ -51,7 +51,7 @@ export function onPicture(focus: string | undefined, visible: boolean): boolean 
  * on the picture, and Up/Down keeps tuning. Any other viewer press, or the bar hiding, ends it. */
 export interface ChannelFlip { active: boolean }
 
-export function setChannelFlip(actions: Shortcuts, active: boolean): void {
+export function setChannelFlip(actions: Pick<Shortcuts, 'channelFlip' | 'onChannelFlipChange'>, active: boolean): void {
   const flip = actions.channelFlip;
   if (!flip || flip.active === active) return;
   flip.active = active;

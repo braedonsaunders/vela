@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { GuideChannel } from '@vela/core';
-import { airingGuideRow, guideHeroSelection, guidePageSelection } from '../src/widgets/guide/focus-selection';
+import { airingGuideRow, guideAiringSuccessor, guideHeroSelection, guidePageSelection } from '../src/widgets/guide/focus-selection';
 import { minuteWidth } from '../src/widgets/guide/geometry';
 import { programmeSelection } from '../src/widgets/guide/selection';
 
@@ -56,6 +56,16 @@ test('the guide header follows the visible lineup without carrying over an exclu
     .toEqual({ channel: news, programme: undefined });
 });
 
+test('a guide opened before a channel had its listings names what is on once they come, and empty time stays empty', () => {
+  const hockey = { id: 'hockey', at: 0, span: 60 } as unknown as GuideChannel['programmes'][number];
+  const opened = { channel: 'sports', programme: '' };
+  const waiting = { id: 'sports', nowId: '', programmes: [] } as unknown as GuideChannel;
+  const listed = { id: 'sports', nowId: hockey.id, programmes: [hockey] } as unknown as GuideChannel;
+  expect(guideHeroSelection([waiting], undefined, opened)?.programme).toBeUndefined();
+  expect(guideHeroSelection([listed], undefined, opened)?.programme).toBe(hockey);
+  expect(guideHeroSelection([listed], undefined, { ...opened, snapshot: null })?.programme).toBeUndefined();
+});
+
 test('a retained guide uses the Search programme until the viewer chooses another and restores its selection on Back', () => {
   const morning = { id: 'morning', at: 0, span: 60 };
   const afternoon = { id: 'afternoon', at: 2340, span: 60 };
@@ -81,4 +91,14 @@ test('guide zoom fits the advertised duration after the timeline changes width',
     expect(timeline / minuteWidth(false, 2, timeline)).toBeCloseTo(120);
   }
   expect(minuteWidth(true, 2, 320)).toBe(4);
+});
+
+test('the airing selection moves to the same channel’s next programme after a gap', () => {
+  const previous = { id: 'news', ended: false } as GuideChannel['programmes'][number];
+  const next = { id: 'sports', airing: true } as GuideChannel['programmes'][number];
+  const channel = { id: 'one', nowId: next.id, programmes: [previous, next] } as GuideChannel;
+  expect(guideAiringSuccessor(channel, previous, undefined)).toBeUndefined();
+  const ended = { ...previous, ended: true };
+  expect(guideAiringSuccessor({ ...channel, nowId: '' }, ended, undefined)).toBeUndefined();
+  expect(guideAiringSuccessor(channel, ended, undefined)).toBe(next);
 });

@@ -52,6 +52,7 @@ Pod::Spec.new do |s|
   }
 
   s.dependency 'ExpoModulesCore'
+  s.dependency 'React-Core'
   s.dependency 'VelaControls'
   spm_dependency(s, url: 'https://github.com/superuser404notfound/AetherEngine',
     requirement: {kind: 'exactVersion', version: '7.78.0'}, products: ['AetherEngine'])

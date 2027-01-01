@@ -60,7 +60,8 @@ final class ScopedAudioAsset: NSObject, AVAssetResourceLoaderDelegate {
         active.removeValue(forKey: ObjectIdentifier(loading))?.cancel()
     }
 
-    private func fetch(_ loading: AVAssetResourceLoadingRequest, totalSize: Int64? = nil) {
+    private func fetch(_ loading: AVAssetResourceLoadingRequest, totalSize: Int64? = nil,
+                       attempt: Int = 0, since: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         let id = ObjectIdentifier(loading)
         let data = loading.dataRequest
         let offset = data.map { max($0.requestedOffset, $0.currentOffset) } ?? 0
@@ -101,7 +102,15 @@ final class ScopedAudioAsset: NSObject, AVAssetResourceLoaderDelegate {
                         fetch(loading, totalSize: response.totalSize ?? totalSize)
                     }
                 } catch {
-                    loading.finishLoading(with: error)
+                    guard !loading.isCancelled, transientMediaRead(error as NSError),
+                          let wait = mediaCutWait(attempt: attempt, elapsed: ProcessInfo.processInfo.systemUptime - since) else {
+                        loading.finishLoading(with: error)
+                        return
+                    }
+                    queue.asyncAfter(deadline: .now() + wait) { [weak self] in
+                        guard let self, !loading.isCancelled, !loading.isFinished else { return }
+                        fetch(loading, totalSize: totalSize, attempt: attempt + 1, since: since)
+                    }
                 }
             }
         }

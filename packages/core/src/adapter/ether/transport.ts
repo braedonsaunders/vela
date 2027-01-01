@@ -307,6 +307,12 @@ export class EtherTransport {
     const latest = await this.credentials.get();
     if (!latest || latest.refreshToken !== current.refreshToken) throw new Error('Session changed during refresh');
     await this.credentials.set(next);
+    // A saved profile takes no other viewer's session. Tokens it did not keep would leave the spent
+    // ones asking for ever behind a loading screen, so the profile signs in again instead.
+    if ((await this.credentials.get())?.refreshToken !== next.refreshToken) {
+      await this.forgetRejected(current);
+      throw new VelaError({ class: 'auth', code: 'viewer_changed', message: 'Sign in again.', retry: { allowed: false } }, 401);
+    }
     return next;
   }
 
@@ -355,11 +361,14 @@ export class EtherTransport {
   private async failure(response: Response, signal?: AbortSignal): Promise<VelaError> {
     let detail: V.ProtocolError;
     try {
-      const answer = await response.json() as V.ErrorResponse & { detail?: { session?: V.DiscSession } };
+      const answer = await response.json() as V.ErrorResponse & Partial<V.ReminderSnapshot> & { detail?: { session?: V.DiscSession } & Partial<V.ReminderSnapshot> };
       if (!answer?.error) throw new Error('Missing protocol error');
       detail = answer.error;
       if (response.status === 409 && detail.code === 'stale_revision' && answer.detail?.session) {
         detail = { ...detail, details: { ...detail.details, session: answer.detail.session } };
+      } else if (response.status === 409 && detail.code === 'reminder_stale') {
+        const snapshot = answer.detail ?? answer;
+        if (snapshot.items) detail = { ...detail, details: { revision: snapshot.revision, now: snapshot.now, items: snapshot.items } };
       }
     } catch {
       signal?.throwIfAborted();

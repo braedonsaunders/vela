@@ -602,3 +602,31 @@ test('a film keeps its error and Try again after a long outage', async () => {
     expect(h.asks).toHaveLength(asked);
   });
 });
+
+test('Live TV still starting as the first answer after an outage shows at once and the channel returns', async () => {
+  for (const allowed of [false, true]) await withPlayback(async h => {
+    await h.watch();
+    h.answer(() => { throw new VelaError({ class: 'source', code: 'live_tv_worker_unavailable', message: 'Live TV is starting', retry: { allowed, maxAttempts: 2 } }, 503); });
+    h.playback.recover('old', 'connection lost');
+    await h.advance(2_000);
+    expect(h.state()).toMatchObject({ phase: 'failed', errorCode: 'live_tv_worker_unavailable' });
+    await h.advance(30_000);
+    expect(h.state().phase).toBe('failed');
+    h.answer(() => plan('back'));
+    await h.advance(10_000);
+    expect(h.state()).toMatchObject({ phase: 'playing', sessionId: 'back', errorCode: '' });
+  });
+});
+
+test('a channel with no free line is not asked for again by itself', async () => {
+  await withPlayback(async h => {
+    await h.watch();
+    h.answer(() => { throw new VelaError({ class: 'capacity', code: 'provider_busy', message: 'In use', retry: { allowed: false } }, 503); });
+    h.playback.recover('old', 'connection lost');
+    await h.advance(2_000);
+    const asked = h.asks.length;
+    await h.advance(120_000);
+    expect(h.asks).toHaveLength(asked);
+    expect(h.state()).toMatchObject({ phase: 'failed', errorCode: 'provider_busy' });
+  });
+});

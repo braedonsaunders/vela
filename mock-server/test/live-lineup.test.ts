@@ -34,6 +34,20 @@ test.each([true, false])('the large lineup fixture supports batching when enable
       expect(next.items[0]?.id).toBe('scale-100');
       expect(next.continuation).toBe('more');
     }
+
+    const fault = (failingChannels: boolean) => fetch(`${mock.url}/__admin/faults`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ failingChannels }),
+    });
+    const query = batch ? 'compact=1&limit=3' : 'limit=3';
+    const ordinary = await read(query);
+    expect((await fault(true)).ok).toBe(true);
+    expect((await read(query)).items).toEqual([
+      { ...ordinary.items[0], failing: 'recently' },
+      { ...ordinary.items[1], failing: 'for_a_day' },
+      ordinary.items[2],
+    ]);
+    expect((await fault(false)).ok).toBe(true);
+    expect((await read(query)).items).toEqual(ordinary.items);
   } finally {
     await mock.stop();
   }

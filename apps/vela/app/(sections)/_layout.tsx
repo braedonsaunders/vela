@@ -1,8 +1,8 @@
 import { rootBackLeavesApp, sectionBackNeedsHomeFallback } from '../../src/data/platform';
 import { Navigator, useIsFocused, usePathname } from 'expo-router';
 import { router } from '../../src/router';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { findNodeHandle, Platform, View } from 'react-native';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Dimensions, findNodeHandle, Platform, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
 import { ScreenActive, SkinRoot, SkipToContent, useLiveContext, type SkinHost } from '@vela/skin';
 import { useSideInsets, useVela } from '../../src/vela';
@@ -14,9 +14,10 @@ import { CALENDAR_DESTINATION } from '../../src/navigation';
 import { LibrarySection } from './library/[id]';
 import type { LibraryParams } from '../../src/browse/library-query';
 import { FocusBoundary, RegisterSectionEntry, SectionBodyEntry, SectionBodyFocus } from '@vela/skin/src/focus-boundary';
-import { SectionPressScope, type Focusable } from '@vela/skin/src/escape';
+import { DismissScope, SectionPressScope, type Focusable } from '@vela/skin/src/escape';
 import { sectionBodyGuide, sectionGuideAcceptsFocus } from '@vela/skin/src/section-focus-guides';
-import { SectionFocusContext, SectionShellHostContext } from '../../src/section-focus';
+import { SectionCurrentContext, SectionFocusContext, SectionShellHostContext } from '../../src/section-focus';
+import { SectionEntries } from '../../src/section-entries';
 import { sectionNavigation, type SectionAxis } from '@vela/skin/src/section-navigation';
 import { liteRender } from '@vela/skin/src/device-tier';
 import { SectionScene } from '../../src/section-scene';
@@ -28,6 +29,7 @@ import { holdBack } from '@vela/skin/src/menu-key';
 import { guidedTvFocus, isTvFocus, systemTvFocus, type TvFocusGuideRef } from '@vela/skin/src/tv-focus';
 import { screenDestinationId } from '../../src/plugin-screens';
 import { SurfaceToastLayer } from '../../src/surfaces';
+import { SidewaysGuideMenu, useSidewaysGuideMenu } from '@vela/skin/src/widgets/guide/shell-menu';
 import { PlaybackActivity } from '../../src/playback-activity';
 
 interface SectionTransition {
@@ -64,6 +66,7 @@ function SectionsContent() {
   held.current = retainedHost(held.current, host, focused);
   const shellHost = held.current;
   const shell = shellHost?.doc.shell;
+  const guideMenu = useSidewaysGuideMenu(focused && section.current.route === 'live', shellHost?.env, Dimensions.get('screen'));
   const reducedMotion = !shellHost || shellHost.env.still || liteRender();
   const nav = shellHost && sectionNavigation(shell, shellHost.env);
   const libraries = host?.env.navigation ?? [];
@@ -126,7 +129,7 @@ function SectionsContent() {
   sceneFacts.current = { focused, key, retainFocusTarget };
   const sectionPressScope = useCallback(() => sceneFacts.current.focused, []);
   const [bodyFocus, setBodyFocus] = useState<number>();
-  const [liveEntry, setLiveEntry] = useState<Focusable | null>(null);
+  const [entries] = useState(() => new SectionEntries<Focusable>());
   const publishBodyFocus = useCallback(() => {
     const guide = sectionBodyGuide(guides.current, {
       focused: sceneFacts.current.focused || sceneFacts.current.retainFocusTarget,
@@ -142,26 +145,28 @@ function SectionsContent() {
   useEffect(publishBodyFocus, [focused, key, session, retainFocusTarget, publishBodyFocus]);
   // Keep alerts with page content so the shell's popovers and the navigator's dialogs draw above them.
   const content = useMemo(() => {
-    const scenes = <SectionScenes key={session} focused={focused} sectionKey={key} fullWidth={!!shell} reducedMotion={reducedMotion} transition={transition.current} guideBinder={bindSceneGuide} />;
+    const scenes = <SectionScenes key={session} focused={focused} sectionKey={key} fullWidth={!!shell} reducedMotion={reducedMotion} transition={transition.current} guideBinder={bindSceneGuide} entryBinder={entries.set} />;
     const style = { flex: 1, overflow: 'hidden' as const };
     return <SurfaceToastLayer active={focused}>
-      <RegisterSectionEntry.Provider value={setLiveEntry}>
-        <View style={style}>{scenes}</View>
-      </RegisterSectionEntry.Provider>
+      <View style={style}>{scenes}</View>
     </SurfaceToastLayer>;
-  }, [session, focused, key, reducedMotion, transition.current, bindSceneGuide, shell]);
+  }, [session, focused, key, reducedMotion, transition.current, bindSceneGuide, entries, shell]);
   const framedHost = useMemo(() => shellHost ? { ...shellHost, children: content } : null, [shellHost, content]);
   // Skip to content comes before the shell's navigation, so it is the first tab stop.
   const drawn = framedHost && shell
     ? <SectionShellHostContext.Provider value={publishShellHost}>
         <ScreenActive.Provider value={focused}>
-          <SkipToContent />
+          {!guideMenu.pageOnly && <SkipToContent />}
           <SectionBodyFocus.Provider value={retainFocusTarget && !focused ? undefined : bodyFocus}>
-            <SectionBodyEntry.Provider value={focused && section.current.route === 'live' ? liveEntry : null}>
+            <SectionEntry entries={entries} sceneKey={focused ? key : null}>
               <SectionPressScope.Provider value={retainGuide ? sectionPressScope : undefined}>
-                <SkinRoot host={framedHost} node={shell} backingColor={backingColor} fullWidthSection />
+                <SidewaysGuideMenu.Provider value={guideMenu}>
+                  <DismissScope open={guideMenu.open} dismiss={guideMenu.dismiss}>
+                    <SkinRoot host={framedHost} node={shell} backingColor={backingColor} fullWidthSection pageOnly={guideMenu.pageOnly} />
+                  </DismissScope>
+                </SidewaysGuideMenu.Provider>
               </SectionPressScope.Provider>
-            </SectionBodyEntry.Provider>
+            </SectionEntry>
           </SectionBodyFocus.Provider>
         </ScreenActive.Provider>
       </SectionShellHostContext.Provider>
@@ -176,14 +181,21 @@ function SectionsContent() {
   </PlaybackActivity>;
 }
 
+/** Only the header reads a scene's entry control, so a scene that registers one does not redraw the section. */
+function SectionEntry({ entries, sceneKey, children }: { entries: SectionEntries<Focusable>; sceneKey: string | null; children: ReactNode }) {
+  const read = () => sceneKey === null ? null : entries.get(sceneKey);
+  return <SectionBodyEntry.Provider value={useSyncExternalStore(entries.subscribe, read, read)}>{children}</SectionBodyEntry.Provider>;
+}
+
 /** Retain a bounded set of scenes. Only the active and briefly outgoing scenes are visible. */
-function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transition, guideBinder }: {
+function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transition, guideBinder, entryBinder }: {
   focused: boolean;
   sectionKey: string;
   fullWidth: boolean;
   reducedMotion: boolean;
   transition: SectionTransition;
   guideBinder: (sceneKey: string, guide: TvFocusGuideRef | null) => void;
+  entryBinder: (sceneKey: string, target: Focusable | null) => void;
 }) {
   const { state, descriptors } = Navigator.useContext();
   const route = state.routes[state.index];
@@ -244,12 +256,16 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
             axis={transition.axis}
             transitionKey={sectionKey}
           >
-            <SectionFocusBoundary sceneKey={scene.key} bind={guideBinder}
+            <SectionFocusBoundary sceneKey={scene.key} bind={guideBinder} bindEntry={entryBinder}
               active={sectionGuideAcceptsFocus(scene.key, { focused, activeKey: sectionKey, outgoingKey: outgoing.current?.key })}>
-              <SectionFocusContext.Provider value={focused && isCurrent}>
-                {!fullWidth || scene.key === 'home:home' ? scene.content
-                  : <View style={{ flex: 1, paddingLeft: left, paddingRight: right }}>{scene.content}</View>}
-              </SectionFocusContext.Provider>
+              <SectionCurrentContext.Provider value={isCurrent}>
+                <SectionFocusContext.Provider value={focused && isCurrent}>
+                  <ScreenActive.Provider value={focused && isCurrent}>
+                  {!fullWidth || scene.key === 'home:home' ? scene.content
+                    : <View style={{ flex: 1, paddingLeft: left, paddingRight: right }}>{scene.content}</View>}
+                  </ScreenActive.Provider>
+                </SectionFocusContext.Provider>
+              </SectionCurrentContext.Provider>
             </SectionFocusBoundary>
           </SectionScene>
         );
@@ -258,12 +274,16 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
   );
 }
 
-function SectionFocusBoundary({ sceneKey, bind, active, children }: {
+function SectionFocusBoundary({ sceneKey, bind, bindEntry, active, children }: {
   sceneKey: string;
   bind: (sceneKey: string, guide: TvFocusGuideRef | null) => void;
+  bindEntry: (sceneKey: string, target: Focusable | null) => void;
   active: boolean;
   children: ReactNode;
 }) {
+  const register = useCallback((target: Focusable | null) => bindEntry(sceneKey, target), [bindEntry, sceneKey]);
   const guideRef = useCallback((guide: TvFocusGuideRef | null) => bind(sceneKey, guide), [bind, sceneKey]);
-  return <FocusBoundary active={active} guideRef={guideRef} style={{ flex: 1 }}>{children}</FocusBoundary>;
+  return <RegisterSectionEntry.Provider value={register}>
+    <FocusBoundary active={active} guideRef={guideRef} style={{ flex: 1 }}>{children}</FocusBoundary>
+  </RegisterSectionEntry.Provider>;
 }

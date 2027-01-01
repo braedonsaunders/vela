@@ -21,3 +21,18 @@ test('lineup follow-up releases the browser viewer stream for distinct playback 
   stream.setPlaybackBusy(false);
   expect(events).toEqual(['open', 'close', 'open', 'close']);
 });
+
+test('reminders keep the one viewer stream open during foreground playback', () => {
+  const events: string[] = [];
+  const stream = foregroundViewerStream(() => {
+    events.push('open');
+    return () => { events.push('close'); };
+  }, true);
+  stream.setPlaybackBusy(true);
+  stream.setVisible(true);
+  stream.setPlaybackBusy(false);
+  stream.setPlaybackBusy(true);
+  expect(events).toEqual(['open']);
+  stream.setVisible(false);
+  expect(events).toEqual(['open', 'close']);
+});

@@ -59,3 +59,14 @@ test('Home reset discards the nested library, title and authentication history t
     payload: { ...stack, index: 0, routeKeySeq: 8, routes: [{ name: '(sections)' }] },
   });
 });
+
+test("Home reset opens Home in Vega's flat stack, and nothing in an unknown one", () => {
+  const stack: NavigationState = {
+    key: 'app', stale: false, index: 1, routeKeySeq: 3, routeNames: ['/', '/sign-in', '/library/[id]'],
+    routes: [{ key: 'home', name: '/' }, { key: 'movies', name: '/library/[id]', params: { id: 'old-server' } }],
+  };
+  expect(homeReset(stack, 5)).toEqual({
+    type: 'RESET', target: 'app', payload: { ...stack, index: 0, routeKeySeq: 5, routes: [{ name: '/' }] },
+  });
+  expect(homeReset({ ...stack, routeNames: ['/sign-in'] }, 5)).toBeUndefined();
+});

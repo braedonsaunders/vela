@@ -4,6 +4,11 @@ Read [architecture](docs/architecture.md) for the source layout. Vela's current
 application is `apps/vela`; remaining Exact tooling is legacy. Do not modify
 `vendor/exact` or generated native projects.
 
+Page controls share one row total on every platform and in every skin. Search,
+filters, sort, server choice, and any tabs alongside them all count toward that
+row. Put controls that do not fit behind the single Filters button. Never add a
+second row.
+
 Use the pinned Bun toolchain and frozen workspace dependencies:
 
 ```sh

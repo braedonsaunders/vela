@@ -4,7 +4,7 @@ import { requireNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import type { SecretStore } from '@vela/core';
 import { INSTALL_MARKER } from './install-state';
-import { secureStorage } from './secure-storage';
+import { readSecureStorage, secureStorage } from './secure-storage';
 
 interface AppleInstallStorage {
   isInitialized(): boolean;
@@ -31,3 +31,6 @@ export const preferences: SecretStore = {
     else secureStorage.set(stored(key), value);
   },
 };
+
+/** Read a plain preference without making a native storage call on the JS thread. */
+export const readPreference = (key: string): Promise<string | null> => readSecureStorage(stored(key));

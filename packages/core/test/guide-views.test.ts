@@ -4,6 +4,7 @@ import {
   guideViewChoice,
   guideViewKey,
   guideViewOf,
+  guideScaleOf,
   storedGuideViews,
   viewerGuideView,
 } from '../src/store/guide-views';
@@ -124,4 +125,15 @@ describe('guide views store', () => {
     forget('srv-1');
     expect(box.get().guideViews).toEqual({});
   });
+});
+
+test('guide scale reads legacy zoom and prefers an explicit current choice', () => {
+  expect(guideScaleOf()).toBe('automatic');
+  expect(guideScaleOf({ zoom: 0 })).toBe('wider');
+  expect(guideScaleOf({ zoom: 1 })).toBe('automatic');
+  expect(guideScaleOf({ zoom: 2 })).toBe('closer');
+  expect(guideScaleOf({ zoom: 2, scale: 'automatic' })).toBe('automatic');
+  const key = guideViewKey('server', 'viewer');
+  expect(storedGuideViews({ [key]: { scale: 'closer', tab: 'sports' } })[key])
+    .toEqual({ scale: 'closer', tab: 'sports' });
 });

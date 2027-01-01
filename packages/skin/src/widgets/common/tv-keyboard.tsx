@@ -5,7 +5,7 @@
 // selecting it still opens the system keyboard, for voice and for phone remote apps that type.
 // Back closes the sheet and keeps the text; the done key closes it and lets the field submit.
 import { memo, useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Modal, Platform, Text, View } from 'react-native';
+import { Modal, Platform, Text, TVFocusGuideView, View } from 'react-native';
 import type { Focusable } from '../../escape';
 import { FocusPressable as Pressable } from '../../focus';
 import { modalFocus } from '../../tv-focus';
@@ -37,6 +37,9 @@ export interface TvKeyboardProps {
 
 const KEY = 46;
 const GAP = 6;
+// Rows differ in width, so past the end of one lies a key of the next. Left and Right stay in the row.
+const KeyRow = Platform.isTV ? (TVFocusGuideView ?? View) : View;
+const ROW_EDGES = Platform.isTV ? { trapFocusLeft: true, trapFocusRight: true } : {};
 
 /** Width in key units: the action keys are wider than a character. */
 function units(key: Key): number {
@@ -128,7 +131,7 @@ export function TvKeyboard({ kind, label, value, onChangeText, doneLabel, onDone
           </View>
           <View style={{ gap: look.sheetPx(GAP), alignItems: 'center' }}>
             {rows.map((row, r) => (
-              <View key={r} style={{ flexDirection: 'row', gap: look.sheetPx(GAP) }}>
+              <KeyRow key={r} {...ROW_EDGES} style={{ flexDirection: 'row', gap: look.sheetPx(GAP) }}>
                 {row.map((key, c) => (
                   <KeyButton
                     // By position: Shift relabels the letters without remounting the focused key.
@@ -144,7 +147,7 @@ export function TvKeyboard({ kind, label, value, onChangeText, doneLabel, onDone
                     onKey={onKey}
                   />
                 ))}
-              </View>
+              </KeyRow>
             ))}
           </View>
         </View>

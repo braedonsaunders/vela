@@ -97,8 +97,10 @@ internal fun guideClippedProgramme(previous: GuideInterval, current: GuideInterv
     previous.start <= current.end + 0.01 && current.start <= previous.end + 0.01)
     GuideTimeRange(minOf(previous.start, current.start), maxOf(previous.end, current.end)) else null
 
-internal fun guideTravelSpeed(repeatMs: Long): Double =
-  6_000.0 / repeatMs.coerceIn(45L, 100L)
+internal fun guideTravelSpeed(repeatMs: Long, heldMs: Long = 0): Double {
+  val speed = 6_000.0 / repeatMs.coerceIn(45L, 100L)
+  return if (heldMs >= 1_000) maxOf(100.0, speed) else speed
+}
 
 /** The confirmed leading and trailing edges within the painted time range. */
 internal fun guidePaintCoverage(from: Double, to: Double, ranges: List<GuideTimeRange>?): GuideTimeRange? {
