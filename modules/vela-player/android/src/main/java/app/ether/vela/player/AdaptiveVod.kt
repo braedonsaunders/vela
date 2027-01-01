@@ -22,7 +22,7 @@ import androidx.media3.exoplayer.upstream.DefaultAllocator
 import com.google.common.collect.ImmutableList
 
 /** Bridges Media3's synchronous selection/load-control callbacks with the media load and clock facts. */
-internal class AdaptiveVod(private val targetBytes: Int) {
+internal class AdaptiveVod(val targetBytes: Int) {
   @Volatile var item: Item? = null
   private var videoSelection: VideoSelection? = null
 
@@ -153,14 +153,14 @@ internal class AdaptiveVod(private val targetBytes: Int) {
   }
 
   fun loadControl(
-    buffering: PlaybackBuffering, allocator: DefaultAllocator, backBufferMs: Int,
+    buffering: PlaybackBuffering, allocator: DefaultAllocator,
     liveStartupReserveUs: () -> Long,
   ): LoadControl = object : DefaultLoadControl(
     allocator,
     buffering.minimumMs, buffering.minimumMs, buffering.maximumMs, buffering.maximumMs,
     buffering.startMs, buffering.startMs, buffering.resumeMs, buffering.resumeMs,
     targetBytes, buffering.prioritizeTime, buffering.prioritizeTime,
-    backBufferMs, backBufferMs > 0,
+    buffering.historyMs, buffering.historyMs > 0,
     mapOf(PlayerId.PRELOAD.name to DefaultLoadControl.DEFAULT_TARGET_BUFFER_BYTES_FOR_PRELOAD),
   ) {
     private val period = Timeline.Period()
