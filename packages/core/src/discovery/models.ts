@@ -265,15 +265,17 @@ export function entry(item: RowEntry, images?: Images, artWidth = 2560): Card {
     }
     const model = plainCard(id, item.kind, name, rating ?? '', channelArt, item.receiptToken);
     if (current?.title) {
-      model.contextParts = [{ label: current.title, select: '' }];
-      model.episodeContext = current.title;
       const startMs = current.start ? Date.parse(current.start) : NaN;
       const endMs = current.end ? Date.parse(current.end) : NaN;
-      const span = Number.isFinite(startMs) && Number.isFinite(endMs)
-        ? `${time(startMs)} – ${time(endMs)}`
-        : '';
-      model.facts = span;
-      if (current.summary) model.summary = current.summary;
+      const ended = Number.isFinite(endMs) && endMs <= Date.now();
+      if (!ended) {
+        model.contextParts = [{ label: current.title, select: '' }];
+        model.episodeContext = current.title;
+        model.facts = Number.isFinite(startMs) && Number.isFinite(endMs)
+          ? `${time(startMs)} – ${time(endMs)}`
+          : '';
+        if (current.summary) model.summary = current.summary;
+      }
     }
     return model;
   }

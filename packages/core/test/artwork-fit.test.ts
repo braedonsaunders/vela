@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { card, detailModel, entry } from '../src/discovery/models';
+import { localeContext, withLocale } from '../src/i18n';
 import { freshCard } from '../src/discovery/progress';
 import { libraryCardArtwork } from '../src/library-presentation';
 import type { ArtworkRef, Title } from '../src/wire';
@@ -47,20 +48,36 @@ test('On Now channel entries preserve each artwork slot and accept older artwork
   } });
   expect(explicitLogo.logo).toBe('/logo');
 
-  const now = Date.now();
-  const withCurrent = entry({ id: 'entry', kind: 'channel', receiptToken: '', channel: {
+  const start = '2099-01-01T12:00:00Z';
+  const end = '2099-01-01T12:30:00Z';
+  const withCurrent = withLocale({ ...localeContext(), timeZone: 'America/New_York', formatLocale: 'en-US' }, () =>
+    entry({ id: 'entry', kind: 'channel', receiptToken: '', channel: {
+      id: 'station', number: '1', name: 'USA Network', kind: 'tv', favorite: false,
+      artwork: [art('logo')],
+      current: {
+        title: 'Premier League Goal Zone',
+        start,
+        end,
+        summary: 'Leeds United vs. Everton',
+      },
+    } }));
+  expect(withCurrent.contextParts).toEqual([{ label: 'Premier League Goal Zone', select: '' }]);
+  expect(withCurrent.facts).toBe('7:00 AM – 7:30 AM');
+  expect(withCurrent.summary).toBe('Leeds United vs. Everton');
+
+  const ended = entry({ id: 'entry', kind: 'channel', receiptToken: '', channel: {
     id: 'station', number: '1', name: 'USA Network', kind: 'tv', favorite: false,
     artwork: [art('logo')],
     current: {
-      title: 'Premier League Goal Zone',
-      start: new Date(now - 26 * 60_000).toISOString(),
-      end: new Date(now + 4 * 60_000).toISOString(),
-      summary: 'Leeds United vs. Everton',
+      title: 'Old Match',
+      start: '2020-01-01T12:00:00Z',
+      end: '2020-01-01T12:30:00Z',
+      summary: 'Already finished',
     },
   } });
-  expect(withCurrent.contextParts).toEqual([{ label: 'Premier League Goal Zone', select: '' }]);
-  expect(withCurrent.facts).toContain('–');
-  expect(withCurrent.summary).toBe('Leeds United vs. Everton');
+  expect(ended.contextParts).toEqual([]);
+  expect(ended.facts).toBe('');
+  expect(ended.summary).toBe('');
 });
 
 test('a landscape fallback carries the fit of the artwork actually selected', () => {
