@@ -2,7 +2,7 @@ import type { SkinDocument } from '../../../skin';
 import { card, home, heroRestart, shelf } from './home';
 import { shell } from './shell';
 
-const version = '1.0.1';
+const version = '1.0.2';
 const asset = (file: string) => `/vela/v0/appearance/skins/hubline/${version}/${file}`;
 const font = '"DM Sans", system-ui, sans-serif';
 

@@ -8,7 +8,7 @@ import { cardFacts, joinMeta, mediaFactsLine } from './meta-line';
 import { identityKeys } from './identity-keys';
 import { hexColour, luminance, parseColour } from './screen/colour';
 import { pagerBinding, pagerState } from './pager-book';
-import { drawnAs, duration, isUnreleased, msg, number, plural, releaseLabel, videoRoleLabel } from '@vela/core';
+import { drawnAs, duration, isStationCard, isUnreleased, msg, number, plural, releaseLabel, videoRoleLabel } from '@vela/core';
 import { shouldRotateHero } from './hero-rotation';
 import { titleHeaderFit } from './resolve/vela-base/title-layout';
 import { selectEnv } from './host-source';
@@ -48,6 +48,8 @@ export interface Env {
   /** The guide has room for a sidebar and grid, with no ambient video. */
   landscapePhone?: boolean;
   tv: boolean;
+  /** A native app build (not the web bundle); native lists draw cards with the collection compiler. */
+  native?: boolean;
   still: boolean;
   /** The lite render tier (device-tier.ts): TV hardware that cannot keep up with the full render gets the
    * same look without its costliest effects (trailer previews, image blurs, fades, shadows). */
@@ -99,6 +101,8 @@ export interface Env {
   route: string;
   load: 'loading' | 'failed' | 'ready';
   loadFailure?: import('@vela/core').FailureKind;
+  /** The title that failed to open is a plugin station. */
+  loadStation?: boolean;
   entry: string;
   flags: string[];
   rowLoading: string[];
@@ -353,6 +357,8 @@ export const VOCABULARY: Record<string, Accessor> = {
   'card.shape': from('card', x => x.shape ?? ''),
   'card.artworkShape': from('card', x => x.cardShape ?? ''),
   'card.role': from('card', x => x.media?.role ?? ''),
+  'card.station': from('card', x => yes(isStationCard(x))),
+  'card.favorite': from('card', x => yes(x.favorite === true)),
   'card.byline': from('card', x => x.media?.byline ?? ''),
   'card.hasProgress': from('card', x => yes(hasProgress(x))),
   'card.label': from('card', cardName),
@@ -530,6 +536,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'env.compactTitle': (_, e) => yes(compactTitle(e)),
   'env.tv': (_, e) => yes(e.tv),
   'env.isTV': (_, e) => yes(e.isTV === true),
+  'env.stationHeartMark': (_, e) => yes(e.native === true || e.isTV === true),
   'env.lite': (_, e) => yes(e.lite === true),
   'env.still': (_, e) => yes(e.still),
   'env.searching': (_, e) => yes(e.query.trim() !== ''),
@@ -575,7 +582,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'env.load': (_, e) => e.load,
   'env.openingTitle': (_, e) => e.openingTitle ?? '',
   'env.loadMessage': (_, e) => t(e.loadFailure === 'not-found'
-    ? 'ui.titleNotFound'
+    ? (e.loadStation ? 'ui.stationNotFound' : 'ui.titleNotFound')
     : e.loadFailure === 'temporary' ? 'ui.titleTemporarilyUnavailable' : 'ui.titleLoadFailed'),
   'env.canRetry': (_, e) => yes(e.load === 'failed' || e.library?.viewLoad === 'failed'),
   'env.entry': (_, e) => e.entry,

@@ -1,3 +1,4 @@
+import { stationHeartNodes } from '../station';
 import type { Node, Style } from '../../../skin';
 import { column, fill, icon, is, off, ring, row, set } from './look';
 
@@ -33,6 +34,7 @@ const picture = (wide: boolean): Node => {
               'justify-content': 'center', 'border-radius': '12px', 'background-color': '$ui.accent' },
             children: [icon('checkmark', 16)],
           },
+          ...stationHeartNodes({ top: '6px', left: '6px', width: '28px', height: '28px' }),
           { type: 'widget', widget: 'cardPreview', when: [set('row.previewOnFocus'), off('env.lite'), off('env.still')],
             params: { artHeightPerWidth: wide ? '0.5625' : '1.5' }, style: { ...fill, 'pointer-events': 'none' } },
           {

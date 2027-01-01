@@ -235,6 +235,7 @@
   "ui.titleDetails": "Title details",
   "ui.thisTitleCouldnTBeOpenedItMayNoLongerBeAvailable": "This title couldn't be opened. It may no longer be available.",
   "ui.titleNotFound": "This title may no longer be available.",
+  "ui.stationNotFound": "This station may no longer be available.",
   "ui.titleTemporarilyUnavailable": "Couldn't load this right now. Try again in a moment.",
   "ui.titleLoadFailed": "This title couldn't be opened. Try again.",
   "ui.openingTitle": "Opening title…",

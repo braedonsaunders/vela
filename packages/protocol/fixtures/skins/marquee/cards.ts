@@ -1,4 +1,5 @@
 // Posters, landscape and ranked cards, and the hubs (rows) that hold them.
+import { stationHeartNodes } from '../station';
 import type { Condition, Node, Style } from '../../../skin';
 import { gutter, gutterSmall, fill, px, is, isnt, set, unset, glyph, round, oneLine } from './look';
 import { notSmall } from './shell';
@@ -264,7 +265,7 @@ const cardShell = (w: number, wSmall: number, ratio: string, artwork: Node[]): N
         'background-color': '$raised',
         'box-shadow': '0px 4px 12px $scrim-faint',
       },
-      children: [...artwork, progress(4, '{card.progressPct}', [set('card.hasProgress')]), ...heat],
+      children: [...artwork, progress(4, '{card.progressPct}', [set('card.hasProgress')]), ...heat, ...stationHeartNodes()],
     },
     caption,
   ],

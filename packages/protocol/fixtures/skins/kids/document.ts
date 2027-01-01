@@ -6,9 +6,10 @@ import { episodePage } from '../../../episode-page';
 // reduced motion, and a grown-ups corner behind a two-question gate so settings and
 // sign-out stay out of small hands. Assets are this document's own, served beside it
 // from kids/assets/; licences in kids/licences/ (Nunito is OFL, the art is drawn for Vela).
+import { stationHeartNodes } from '../station';
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const version = '1.2.38';
+const version = '1.2.39';
 const art = (file: string) => `/vela/v0/appearance/skins/kids/${version}/${file}`;
 
 const rounded = '"Kids Nunito", ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Quicksand", system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -288,6 +289,7 @@ const card: Node = { type: 'box', group: true, press: { action: 'select', arg: '
             { type: 'box', style: { height: '8px', width: '{card.progressPct}%', 'border-radius': '4px', 'background-color': '$coral' } }] },
           { type: 'box', when: [{ test: 'card.played' }], style: { position: 'absolute', top: '10px', right: '10px', width: '36px', height: '36px', 'border-radius': '999px', display: 'flex', 'align-items': 'center', 'justify-content': 'center', 'background-color': '$mint', 'box-shadow': '0px 3px 0px #22B07E' }, children: [
             { type: 'icon', symbol: 'checkmark', style: { width: '18px', height: '18px', color: '#FFFFFF' } }] },
+          ...stationHeartNodes({ top: '10px', left: '10px', width: '36px', height: '36px' }),
           { type: 'box', when: [{ test: 'row.presentation', is: 'eq', value: 'ranked' }], style: { position: 'absolute', top: '10px', left: '10px', 'min-width': '44px', height: '44px', 'box-sizing': 'border-box', padding: '0px 10px', 'border-radius': '999px', display: 'flex', 'align-items': 'center', 'justify-content': 'center', 'background-color': '$sun', 'box-shadow': '0px 3px 0px #E8A419', 'font-size': '22px', 'font-weight': '800', color: '$ink' }, children: [
             { type: 'text', text: '{index.label}' }] },
         ] },
@@ -392,6 +394,7 @@ const episode: Node = { type: 'box', group: true, press: { action: 'play', arg: 
         { type: 'box', style: { height: '12px', width: '{card.progressPct}%', 'border-radius': '6px', 'background-color': '$coral' } }] },
       { type: 'box', when: [{ test: 'card.played' }], style: { position: 'absolute', top: '10px', right: '10px', width: '36px', height: '36px', 'border-radius': '999px', display: 'flex', 'align-items': 'center', 'justify-content': 'center', 'background-color': '$mint', 'box-shadow': '0px 3px 0px #22B07E' }, children: [
         { type: 'icon', symbol: 'checkmark', style: { width: '18px', height: '18px', color: '#FFFFFF' } }] },
+      ...stationHeartNodes({ top: '10px', left: '10px', width: '36px', height: '36px' }),
     ] },
   { type: 'text', text: '{card.name}', style: { 'font-size': '18px', 'font-weight': '800', 'line-clamp': '1', padding: '0px 6px' }, small: { 'font-size': '16px' } },
 ] };

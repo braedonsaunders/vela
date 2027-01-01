@@ -82,6 +82,11 @@ export function isAudioRole(cls: V.MediaClass, role: V.MediaRole): boolean {
     || (cls === 'audiobook' && role === 'item') || (cls === 'music' && role === 'item');
 }
 
+/** A plugin's video station card (a radio station): press plays it directly and its card has a favourite toggle. */
+export function isStationCard(card: { videoRole?: string } | undefined): boolean {
+  return (card?.videoRole || '').trim().toLowerCase() === 'station';
+}
+
 /** A plugin video title's own role (a concert), '' for ordinary video and every other title. */
 export function videoRole(title: V.Title): string {
   const media = title.media;

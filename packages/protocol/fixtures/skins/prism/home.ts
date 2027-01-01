@@ -1,4 +1,5 @@
 import type { Condition, Node, Style } from '../../../skin';
+import { stationHeartNodes } from '../station';
 import { column, fill, icon, row } from './shell';
 
 const eq = (test: string, value: string): Condition => ({ test, is: 'eq', value });
@@ -92,6 +93,7 @@ const card: Node = {
         { type: 'image', src: '{card.backdrop}', when: [{ test: 'card.backdrop' }], alt: '', style: art },
         { type: 'image', src: '{card.poster}', when: [{ test: 'card.backdrop', not: true }, { test: 'card.poster' }], alt: '', style: art },
         { ...icon('checkmark', 18), when: [{ test: 'card.played' }], style: { position: 'absolute', top: '8px', right: '8px', width: '20px', height: '20px', 'background-color': '$ui.glass', 'border-radius': '10px' } },
+        ...stationHeartNodes(),
         { type: 'box', when: [{ test: 'card.hasProgress' }, { test: 'card.played', not: true }],
           style: { position: 'absolute', bottom: '5%', left: '5%', right: '5%', height: '4px', 'background-color': '$ui.trackStrong' },
           children: [{ type: 'box', style: { width: '{card.progressPct}%', height: '4px', 'background-color': '$ui.ink' } }] },

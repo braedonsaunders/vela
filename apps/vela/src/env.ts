@@ -1,5 +1,5 @@
 import { isTvFormFactor } from '@vela/skin/src/tv-focus';
-import { searchServers } from '@vela/core';
+import { isStationCard, searchServers } from '@vela/core';
 // The view state a document reads (env) for one route, from the store's state and the app's own
 // view state. A value the store has not read yet is honest about it: loading, or absent.
 import { Platform } from 'react-native';
@@ -44,6 +44,17 @@ function load(value: { load: string; value?: unknown } | undefined): Env['load']
   return 'loading';
 }
 
+/** Whether the title route entry is a plugin radio station, including when its detail read failed. */
+function routeIsStation(state: VelaState, entry: string): boolean {
+  const loaded = state.titles[entry]?.value?.title[0];
+  if (loaded && isStationCard(loaded)) return true;
+  const home = state.home.value;
+  if (home?.hero.some(card => card.id === entry && isStationCard(card))) return true;
+  if (home?.rows.some(row => row.items.some(card => card.id === entry && isStationCard(card)))) return true;
+  return Object.values(state.library).some(held =>
+    held?.value?.items?.some(card => card.id === entry && isStationCard(card)) ?? false);
+}
+
 export function environment({ state, view, live, route, entry, library, width, height, titleFrameRoom, skinCount, skinName, app, canVisualize, confirmExit }: EnvInput, resume?: Card): Env {
   const home = state.home;
   const navigation = navigationOf(state);
@@ -69,6 +80,7 @@ export function environment({ state, view, live, route, entry, library, width, h
     shortLandscape: !isTvFormFactor() && width < 1600 && height !== undefined && width > height && height < 500,
     tv: width >= 1600 || isTvFormFactor(),
     isTV: isTvFormFactor(),
+    native: Platform.OS !== 'web',
     still: view.still,
     lite: appRenderTier() === 'lite',
     canLive,
@@ -94,6 +106,7 @@ export function environment({ state, view, live, route, entry, library, width, h
     route,
     load: route === 'title' || route === 'watch' ? load(title) : load(home),
     loadFailure: route === 'title' || route === 'watch' ? title?.failure : home.failure,
+    loadStation: route === 'title' || route === 'watch' ? routeIsStation(state, entry) : false,
     entry,
     flags: view.flags,
     rowLoading: home.rowsLoading,

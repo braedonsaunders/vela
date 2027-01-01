@@ -229,6 +229,22 @@ const posterCard = (season: boolean): BoxNode => ({
         },
         cardPreview,
         playedBadge,
+        {
+          type: 'widget',
+          widget: 'cardFavorite',
+          when: [{ test: 'card.station' }],
+          style: { position: 'absolute', top: '8px', left: '8px', width: '32px', height: '32px', 'z-index': '3' },
+          small: { top: '6px', left: '6px', width: '26px', height: '26px' },
+        },
+        {
+          type: 'box', when: [{ test: 'card.station' }, { test: 'card.favorite' }, { test: 'env.stationHeartMark' }],
+          a11y: { hidden: true },
+          style: { position: 'absolute', top: '8px', left: '8px', width: '32px', height: '32px', 'z-index': '3',
+            display: 'flex', 'align-items': 'center', 'justify-content': 'center', 'border-radius': '999px',
+            'background-color': 'rgba(0, 0, 0, 0.58)', border: '1px solid $ui.glassEdge' },
+          small: { top: '6px', left: '6px', width: '26px', height: '26px' },
+          children: [{ type: 'icon', symbol: 'heart-fill', style: { width: '18px', height: '18px', color: '$ui.accent' } }],
+        },
         // On the poster's edge: servers print ratings and labels just above its foot.
         {
           type: 'box',

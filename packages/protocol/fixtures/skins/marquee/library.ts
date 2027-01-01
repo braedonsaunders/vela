@@ -2,6 +2,7 @@
 import type { Condition, Node, Style } from '../../../skin';
 import { sans, gutter, gutterSmall, is, set, unset, glyph, round, secondary, label, oneLine } from './look';
 import { block, progress, tri, card, spinner, posterArt, watched } from './cards';
+import { stationHeartNodes } from '../station';
 import { empty } from './home';
 
 // Browsing a library: a sticky toolbar (name, poster size, grid or list; type, sort,
@@ -146,6 +147,7 @@ const listRow: Node = {
         ...posterArt,
         { type: 'box', when: [set('card.unwatched')], style: tri(12) },
         watched(18),
+        ...stationHeartNodes({ top: '3px', left: '3px', width: '20px', height: '20px' }),
         progress(3, '{card.progressPct}', [set('card.hasProgress')]),
       ],
     },

@@ -6,9 +6,10 @@ import { episodePage } from '../../../episode-page';
 // screen, faint scanlines, an on-screen display (channel bug, preset buttons, tape
 // counter) and a burst of static when a channel (section, row, featured title) tunes in.
 // Posters and text stay crisp. Under reduced motion every flicker, roll and burst is gone.
+import { stationHeartNodes } from '../station';
 import type { Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const id = 'latenight', version = '1.0.41';
+const id = 'latenight', version = '1.0.42';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 
 // Fonts (licences in ./licences): VT323 for the on-screen display, Michroma for the
@@ -315,6 +316,7 @@ const card: Node = { type: 'box', group: true, press: { action: 'select', arg: '
         { type: 'box', when: [{ test: 'card.played' }], style: { position: 'absolute', top: '7px', left: '7px', padding: '2px 6px 0px', 'background-color': '$osd-plate', ...osdText('17px'), 'text-shadow': 'none' }, children: [
           { type: 'text', text: '✓ {s:watched}' },
         ] },
+        ...stationHeartNodes(),
         // On the poster's edge: servers print ratings and labels just above its foot.
         { type: 'box', when: [{ test: 'card.hasProgress' }], style: { position: 'absolute', left: '0px', right: '0px', bottom: '0px', height: '7px', 'box-sizing': 'border-box', border: '1px solid $osd', padding: '1px', 'background-color': '$osd-plate' }, children: [
           { type: 'box', style: { height: '3px', width: '{card.progressPct}%', 'min-width': '4px', 'background-image': 'repeating-linear-gradient(90deg, $osd 0px, $osd 4px, transparent 4px, transparent 6px)' } },
@@ -457,6 +459,7 @@ const episode: Node = { type: 'box', group: true, press: { action: 'play', arg: 
           { type: 'box', style: { height: '2px', width: '{card.progressPct}%', 'min-width': '4px', 'background-color': '$osd' } },
         ] },
         { type: 'text', when: [{ test: 'card.played' }], text: '✓', style: { position: 'absolute', top: '5px', left: '5px', padding: '1px 5px 0px', 'background-color': '$osd-plate', ...osdText('16px'), 'text-shadow': 'none' } },
+        ...stationHeartNodes(),
       ] },
     { type: 'box', style: { display: 'flex', 'flex-direction': 'column', gap: '5px 5px', flex: '1', 'min-width': '0px' }, children: [
       { type: 'text', when: [{ test: 'episode.upNextLabel' }, { test: 'card.hasProgress' }], text: '▶ {episode.upNextLabel}', style: { ...osdText('17px'), 'text-shadow': 'none' } },

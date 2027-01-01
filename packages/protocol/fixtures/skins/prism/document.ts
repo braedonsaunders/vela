@@ -3,7 +3,7 @@ import { home, restart } from './home';
 import { shell } from './shell';
 
 const font = 'Roboto, system-ui, sans-serif';
-const version = '1.0.1';
+const version = '1.0.2';
 
 export default {
   schema: 1, renderer: 37, id: 'prism', name: 'Prism', version,

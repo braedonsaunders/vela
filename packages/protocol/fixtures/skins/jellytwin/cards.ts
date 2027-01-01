@@ -1,4 +1,5 @@
 // Cards and rows: the poster and wide-thumbnail card, and the paged row every page draws.
+import { stationHeartNodes } from '../station';
 import type { Condition, Node, Style } from '../../../skin';
 import {
   side,
@@ -125,6 +126,7 @@ export const card = (wide: boolean, width = wide ? wideW : posterW): Node => {
             },
             children: [glyph('checkmark', 14)],
           },
+          ...stationHeartNodes({ top: '6px', left: '6px', width: '28px', height: '28px' }),
           {
             type: 'box',
             when: [{ test: 'card.hasProgress' }],

@@ -3,13 +3,14 @@
 // across the lineup, favourites beside the monitor, the full guide one step away, and movies
 // and shows below. The look is a broadcast graphics package: live bug, channel ident,
 // two-tier lower-thirds and a station clock, on a studio-black ground.
+import { stationHeartNodes } from '../station';
 import type { BoxNode, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
 type Press = NonNullable<BoxNode['press']>;
 
 // Asset URLs carry the document's own version: a release rebases them to /vela/skins/<id>/<version>/,
 // and only that version's files are published and bundled.
-const id = 'broadcast', version = '1.0.15';
+const id = 'broadcast', version = '1.0.16';
 const ASSETS = `/vela/v0/appearance/skins/${id}/${version}`;
 const display = '"Barlow Condensed", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif';
 const sans = 'system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, sans-serif';
@@ -366,6 +367,7 @@ const titleCard: Node = { type: 'box', group: true, press: { action: 'select', a
         { type: 'box', when: [{ test: 'card.played' }], a11y: { hidden: true }, style: { position: 'absolute', top: '6px', right: '6px', width: '26px', height: '26px', 'border-radius': '2px', display: 'flex', 'align-items': 'center', 'justify-content': 'center', 'background-color': 'rgba(7, 9, 13, 0.86)', 'box-shadow': '0px 0px 0px 1px rgba(255, 255, 255, 0.4)' }, small: { width: '22px', height: '22px' }, children: [
           { type: 'icon', paths: ['M9.6 18.4 3.7 12.5l2.2-2.2 3.7 3.7 8.5-8.5 2.2 2.2z'], viewBox: '0 0 24 24', style: { width: '16px', height: '16px', color: '$ink' }, small: { width: '13px', height: '13px' } },
         ] },
+        ...stationHeartNodes(),
         { type: 'box', when: [{ test: 'card.hasProgress' }, { test: 'card.played', not: true }], style: { position: 'absolute', left: '0px', right: '0px', bottom: '0px', height: '3px', 'background-color': 'rgba(255, 255, 255, 0.18)' }, children: [
           { type: 'box', style: { height: '3px', width: '{card.progressPct}%', 'background-color': '$cue' } },
         ] },

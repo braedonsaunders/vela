@@ -1,4 +1,5 @@
 // Title cards as stickers and the named shelves that hold them.
+import { stationHeartNodes } from '../station';
 import type { Node, Style } from '../../../skin';
 import {
   ACCENTS,
@@ -153,6 +154,7 @@ export const sticker = (): Node => {
             },
             children: [icon('check', 12)],
           },
+          ...stationHeartNodes({ top: '10px', left: '10px', width: '30px', height: '30px' }),
           {
             type: 'box',
             when: [set('card.hasProgress'), not('card.played')],
