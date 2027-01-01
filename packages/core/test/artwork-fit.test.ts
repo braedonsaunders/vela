@@ -46,6 +46,21 @@ test('On Now channel entries preserve each artwork slot and accept older artwork
     artwork: [art('logo'), art('channel')],
   } });
   expect(explicitLogo.logo).toBe('/logo');
+
+  const now = Date.now();
+  const withCurrent = entry({ id: 'entry', kind: 'channel', receiptToken: '', channel: {
+    id: 'station', number: '1', name: 'USA Network', kind: 'tv', favorite: false,
+    artwork: [art('logo')],
+    current: {
+      title: 'Premier League Goal Zone',
+      start: new Date(now - 26 * 60_000).toISOString(),
+      end: new Date(now + 4 * 60_000).toISOString(),
+      summary: 'Leeds United vs. Everton',
+    },
+  } });
+  expect(withCurrent.contextParts).toEqual([{ label: 'Premier League Goal Zone', select: '' }]);
+  expect(withCurrent.facts).toContain('·');
+  expect(withCurrent.summary).toBe('Leeds United vs. Everton');
 });
 
 test('a landscape fallback carries the fit of the artwork actually selected', () => {

@@ -257,13 +257,27 @@ export function entry(item: RowEntry, images?: Images, artWidth = 2560): Card {
     return model;
   }
   if (item.kind === 'channel') {
-    const { id, name, rating, artwork } = item.channel;
+    const { id, name, rating, artwork, current } = item.channel;
     const channelArt = pictures(artwork, images, artWidth, backdropWidth);
     if (!channelArt.logo) {
       const logoWidth = Math.min(800, Math.ceil(artWidth / 3));
       channelArt.logo = picture(artwork.find(a => a.kind === 'channel'), logoWidth, Math.ceil(logoWidth / 2), images)?.url ?? '';
     }
-    return plainCard(id, item.kind, name, rating ?? '', channelArt, item.receiptToken);
+    const model = plainCard(id, item.kind, name, rating ?? '', channelArt, item.receiptToken);
+    if (current?.title) {
+      model.contextParts = [{ label: current.title, select: '' }];
+      model.episodeContext = current.title;
+      const startMs = current.start ? Date.parse(current.start) : NaN;
+      const endMs = current.end ? Date.parse(current.end) : NaN;
+      const span = Number.isFinite(startMs) && Number.isFinite(endMs)
+        ? `${clock(startMs)} – ${clock(endMs)}`
+        : '';
+      const minsLeft = Number.isFinite(endMs) ? Math.max(0, Math.ceil((endMs - Date.now()) / 60000)) : 0;
+      const left = minsLeft > 0 ? timeLeft(minsLeft) : '';
+      model.facts = [span, left].filter(Boolean).join(' · ');
+      if (current.summary) model.summary = current.summary;
+    }
+    return model;
   }
   if (item.kind === 'person') {
     const model = plainCard(item.person.id, 'person', item.person.name, '', pictures([], images, artWidth), item.receiptToken);
