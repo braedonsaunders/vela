@@ -114,7 +114,7 @@ export function ViewerPicker({ store, activeServer, revision, avatar, origin, ca
     <Dialog label="Who's watching?" width={640} onClose={back} opaque={prompted || grid} fullscreen={grid}>
       {!grid && <Label>{managing && !challenge ? 'Manage profiles' : "Who's watching?"}</Label>}
       {challenge ? <>
-        <Field label={`PIN for ${challenge.profile.name}`} value={pin} onChangeText={setPin} kind="password" secure
+        <Field label={`PIN for ${challenge.name}`} value={pin} onChangeText={setPin} kind="password" secure
           preferred onSubmit={() => activate(challenge, pin)} />
         <Pill label="Unlock profile" primary disabled={!pin || busy} onPress={() => activate(challenge, pin)} testID="viewer-unlock" />
       </> : removing ? <>
