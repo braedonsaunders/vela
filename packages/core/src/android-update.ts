@@ -82,5 +82,4 @@ export function verifyUpdatePackage(update: AndroidUpdate, installed: AndroidIns
 
 export const updateCheckInterval = 86_400_000;
 export const updateCheckDue = (last: number, now: number) => !Number.isFinite(last) || !last || now - last >= updateCheckInterval;
-export const showUpdateNotice = (version: string, seen: string, homeIdle: boolean) =>
-  homeIdle && !seen.split(',').includes(version);
+export const showUpdateNotice = (version: string, dismissed: string) => !dismissed.split(',').includes(version);

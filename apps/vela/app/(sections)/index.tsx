@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
 import { focusElement, useHost, useLiveSurface } from '@vela/skin';
@@ -15,7 +15,7 @@ import { DocumentScreen } from '../../src/screen';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { useVela } from '../../src/vela';
 import { useSectionFocus } from '../../src/section-focus';
-import { useAndroidUpdateIdle, useAndroidUpdates } from '../../src/android-updates';
+import { useAndroidUpdates } from '../../src/android-updates';
 import { watchViewerVisibility } from '../../src/data/viewer-visibility';
 
 export default function Home() {
@@ -78,26 +78,18 @@ function Announcement({ text }: { text: string }) {
 function HomeUpdateSlot({ updater, version }: { updater: AndroidUpdater; version: string }) {
   const [away, setAway] = useState(true);
   useEffect(() => watchViewerVisibility(setAway), []);
-  const idle = useAndroidUpdateIdle();
+  const [due, setDue] = useState(() => updater.noticeDue(version));
   const host = useHost();
   const pageTop = useMeasuredPageTop(host);
-  if (pageTop === null || away || !idle) return null;
-  return <UpdateNoticeOnce updater={updater} version={version} pageTop={pageTop} />;
-}
-
-function UpdateNoticeOnce({ updater, version, pageTop }: { updater: AndroidUpdater; version: string; pageTop: number }) {
-  const [shown, setShown] = useState(false);
-  useLayoutEffect(() => {
-    if (updater.markNotice(version, true)) setShown(true);
-  }, [updater, version]);
-  if (!shown) return null;
+  if (pageTop === null || away || !due) return null;
   return <View style={{ marginTop: pageTop }}>
     <AndroidUpdateNotice version={version} update={() => {
-      router.push('/settings');
+      router.push({ pathname: '/settings', params: { at: 'update' } });
       updater.act();
     }} dismiss={() => {
+      updater.dismissNotice(version);
       focusElement('profile-menu-trigger');
-      setShown(false);
+      setDue(false);
     }} />
   </View>;
 }

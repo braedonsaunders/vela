@@ -7,7 +7,7 @@ import { useLook } from './common/look';
 
 export type UpdateControls = { version: string; state: AndroidUpdateState; check(): void; act(): void };
 
-export function AndroidUpdateRow({ update: { version, state, check, act } }: { update: UpdateControls }) {
+export function AndroidUpdateRow({ update: { version, state, check, act }, preferFocus = false }: { update: UpdateControls; preferFocus?: boolean }) {
   const { px } = useLook();
   const [shown, setShown] = useState<UpdateAction>();
   const { action, working } = updateAction(state, shown);
@@ -24,6 +24,7 @@ export function AndroidUpdateRow({ update: { version, state, check, act } }: { u
     <Pill documentUnits height={40} label={msg('updates.check')} busy={checking} disabled={working && !checking}
       testID="check-for-updates" focusId="check-for-updates" onPress={check} />
     {action && <Pill documentUnits height={40} label={msg(action)} busy={working && !checking} onPress={act}
+      preferFocus={preferFocus}
       focusId="android-update-action" testID="android-update-action" />}
   </View>;
 }

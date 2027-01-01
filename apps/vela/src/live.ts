@@ -44,7 +44,7 @@ let playbackRequest = 0;
 function openWatch(channelId: string, inPlace: boolean, promote?: boolean, origin?: import('@vela/skin/src/widgets/guide/phone-activation').GuideWatchOrigin): void {
   const target = { pathname: '/watch/[id]' as const, params: { id: channelId, kind: 'channel' } };
   if (inPlace) router.setParams({
-    ...target.params, channelId: undefined, from: undefined, startAt: undefined, durationSeconds: undefined,
+    ...target.params, channelId: undefined, from: undefined, startAt: undefined, durationSeconds: undefined, reminderStart: undefined,
     playbackRequest: String(++playbackRequest),
   });
   else router.push({ ...target, params: { ...target.params,
@@ -57,7 +57,7 @@ function openCatchUp(channelId: string, programmeId: string, from: 'start' | und
     id: programmeId, kind: 'programme', channelId, from,
     startAt: range?.startAt, durationSeconds: range ? String(range.durationSeconds) : undefined,
   };
-  if (inPlace) router.setParams({ ...params, playbackRequest: String(++playbackRequest) });
+  if (inPlace) router.setParams({ ...params, reminderStart: undefined, playbackRequest: String(++playbackRequest) });
   else router.push({ pathname: '/watch/[id]', params: {
     id: params.id, kind: params.kind, channelId,
     ...(from ? { from } : {}), ...(range ? { startAt: range.startAt, durationSeconds: params.durationSeconds } : {}),

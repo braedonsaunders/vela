@@ -8,7 +8,7 @@ import { holdBack } from '@vela/skin/src/menu-key';
 import { isTvFocus, isTvFormFactor, offersTvKeyboardPreference, usesOwnTvKeyboard } from '@vela/skin/src/tv-focus';
 import { useLook } from '@vela/skin/src/widgets/common/look';
 import { SettingsScreen } from '@vela/skin/src/widgets/settings';
-import { useFocusEffect, useIsFocused } from 'expo-router';
+import { useFocusEffect, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FocusBoundary } from '../src/focus-boundary';
@@ -45,6 +45,8 @@ export default function Settings() {
 
 function SettingsPage({ active }: { active: boolean }) {
   const { ui } = useLook();
+  // Home's update notice opens the page where the update goes on.
+  const { at } = useLocalSearchParams<{ at?: string }>();
   const { viewport } = useHost();
   const safeArea = useSafeAreaInsets();
   const tv = isTvFormFactor();
@@ -76,7 +78,7 @@ function SettingsPage({ active }: { active: boolean }) {
   const upscaling = useVideoUpscalingPreference(active);
   return (
     <SafeAreaView edges={tv ? ['left', 'right'] : undefined} style={[{ flex: 1, backgroundColor: ui.page }, tvPadding]}>
-      <SettingsScreen active={active && !reportOpen} onBack={leaveSettings} launch={launchSettings} interfaceSize={interfaceSize} liveTv={liveAvailable ? liveTvEntry : undefined}
+      <SettingsScreen atUpdate={at === 'update'} active={active && !reportOpen} onBack={leaveSettings} launch={launchSettings} interfaceSize={interfaceSize} liveTv={liveAvailable ? liveTvEntry : undefined}
         update={updater && updateState ? { version: updater.installed.version, state: updateState, check: () => void updater.check(), act: updater.act } : undefined}
         problemReport={offer ? { version: aboutApp().version, open: () => setReportServer(serverId) } : undefined} startupRows={[
         { id: 'viewer-ask-on-open', name: viewerOnOpenLabel, enabled: true, current: prompt.onOpen ? 'on' : 'off',

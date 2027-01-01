@@ -18,8 +18,10 @@ import { AndroidUpdateRow, type UpdateControls } from './android-update';
 import { reminderSettingRows } from './reminder-settings';
 import { playbackSettingsGroups, type DisplayMatchingSettings, type SettingRow } from './playback-settings';
 
-export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize, displayMatching, upscaling, automaticPiP, launch, liveTv, startupRows, problemReport, update }: {
+export function SettingsScreen({ active = true, atUpdate = false, onBack, keyboard, interfaceSize, displayMatching, upscaling, automaticPiP, launch, liveTv, startupRows, problemReport, update }: {
   active?: boolean;
+  /** Opens the screen on the update row, which closes the page. */
+  atUpdate?: boolean;
   interfaceSize?: { value: TvInterfaceSize; set(value: TvInterfaceSize): void };
   onBack(): void;
   launch: { value: LaunchSettings; set(value: LaunchSettings): void };
@@ -125,7 +127,7 @@ export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize,
   const holdEnd = (_width: number, content: number) => {
     const before = extent.current.content;
     extent.current.content = content;
-    if (update && before && content > before && offset.current + extent.current.view >= before - size(33)) {
+    if (update && (before ? content > before && offset.current + extent.current.view >= before - size(33) : atUpdate)) {
       page.current?.scrollToEnd({ animated: false });
     }
   };
@@ -186,14 +188,14 @@ export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize,
           <View key={group.id} testID={`settings-${group.id}`} onLayout={group.id === 'appearance' ? holdSizeRow : undefined} style={{ gap: size(10) }}>
             <Words accessibilityRole="header" rows={{ 'font-size': '18px', 'font-weight': '700' }}>{group.title}</Words>
             <View style={[{ borderRadius: size(16), borderWidth: size(1), padding: size(16), gap: size(18) }, box({ 'border-color': '$ui.glassEdge', 'background-color': '$ui.control' })]}>
-              {group.rows.map((row, at) => <Choices key={row.id} row={row} scale={scale} preferFocus={index === 0 && at === 0} />)}
+              {group.rows.map((row, at) => <Choices key={row.id} row={row} scale={scale} preferFocus={!(atUpdate && update) && index === 0 && at === 0} />)}
             </View>
             {group.note ? <Words rows={{ 'font-size': '13px', color: '$ui.inkSecondary' }}>{group.note}</Words> : null}
           </View>
         ))}
         {(update || problemReport) && <View style={{ gap: size(10) }}>
           <Words accessibilityRole="header" rows={{ 'font-size': '18px', 'font-weight': '700' }}>{msg('ui.about')}</Words>
-          {update ? <AndroidUpdateRow update={update} /> : problemReport && <Words rows={{ color: '$ui.inkSecondary' }}>
+          {update ? <AndroidUpdateRow update={update} preferFocus={atUpdate} /> : problemReport && <Words rows={{ color: '$ui.inkSecondary' }}>
             {msg('diagnostics.version', { version: problemReport.version })}
           </Words>}
           {problemReport && <Pill documentUnits focusId="report-a-problem" testID="report-a-problem"
