@@ -12,6 +12,9 @@ const plan = (id: string): PlaybackPlan => ({
   selectedSubtitleTrackId: null, chapters: [], fallback: { state: 'unsupported' },
 });
 
+/** A viewer whose guide preview follows the highlight. */
+const whileBrowsing = { get: (key: string) => key.startsWith('guide-preview:') ? 'auto' : null, set: () => {} };
+
 async function tile(mode: 'auto' | 'on-click' | 'off') {
   const tuned: string[] = [];
   const stopped: string[] = [];
@@ -151,6 +154,73 @@ test('switching to tune-on-select keeps the channel on show, and off ends it', a
   expect(stopped).toEqual(['session-1']);
 });
 
+const line = { open: true, order: ['one', 'two', 'three'], quiet: false, canPreview: true };
+const settled = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+
+function resuming(tune: (id: string, tuned: string[]) => Promise<PlaybackPlan>) {
+  const tuned: string[] = [];
+  const value = new Tile({
+    channels: async () => ({ items: [], continuation: 'exhausted' }),
+    guide: async query => ({ from: query.from, until: query.until, items: [], continuation: 'exhausted' }),
+    tune: async id => { tuned.push(id); return tune(id, tuned); }, stop: async () => {},
+  }, () => {}, () => {});
+  value.setMode('on-click', true);
+  return { value, tuned };
+}
+
+test('a guide tuned by Select opens empty at first, then with the channel played last', async () => {
+  const { value, tuned } = resuming(async (_id, all) => plan(`session-${all.length}`));
+  value.update({ ...line, remembered: '' });
+  value.followSelection('two');
+  await settled();
+  expect(tuned).toEqual([]);
+  expect(value.view().state).toBe('tune-in');
+  value.update({ ...line, open: false, remembered: 'three' });
+  value.update({ ...line, remembered: 'three' });
+  value.followSelection('one');
+  await settled();
+  expect(tuned).toEqual(['three']);
+  expect(value.view()).toMatchObject({ state: 'connecting', channelId: 'three' });
+  value.retune('one');
+  await settled();
+  expect(tuned).toEqual(['three', 'one']);
+  value.dispose();
+});
+
+test('a last channel that will not come back leaves the place empty until the viewer picks one', async () => {
+  const { value, tuned } = resuming(async (id, all) => {
+    if (id === 'two') throw new Error('Gone');
+    return plan(`session-${all.length}`);
+  });
+  value.update({ ...line, remembered: 'two' });
+  await settled();
+  expect(tuned).toEqual(['two']);
+  expect(value.view()).toMatchObject({ state: 'tune-in', failure: null });
+  value.followSelection('three');
+  await settled();
+  expect(tuned).toEqual(['two']);
+  value.retune('three');
+  await settled();
+  expect(tuned).toEqual(['two', 'three']);
+  value.update({ ...line, open: false, remembered: 'two' });
+  value.update({ ...line, remembered: 'two' });
+  await settled();
+  expect(tuned).toEqual(['two', 'three', 'two']);
+  value.dispose();
+});
+
+test('a server that only previews on request, and reduced motion, bring no channel back', async () => {
+  for (const [resumes, quiet] of [[false, false], [true, true]] as const) {
+    const { value, tuned } = resuming(async () => plan('session'));
+    value.setMode('on-click', resumes);
+    value.update({ ...line, quiet, remembered: 'two' });
+    await settled();
+    expect(tuned).toEqual([]);
+    expect(value.view().state).toBe('tune-in');
+    value.dispose();
+  }
+});
+
 test('the first Select tunes the preview and the second watches it, even while it connects', () => {
   const idle = { state: 'tune-in', channelId: 'one', fullscreen: false } as const;
   expect(selectTunesPreview('on-click', 'one', idle)).toBe(true);
@@ -177,13 +247,14 @@ test('the viewer keeps a preview behaviour the server allows', () => {
     return controller;
   };
   const first = open('auto');
-  expect(first.guidePreviewMode).toBe('auto');
+  expect(first.guidePreviewMode).toBe('on-click');
+  expect(first.guidePreviewModes).toEqual(['on-click', 'auto', 'off']);
   expect(first.guideFavouritesFirst).toBe(true);
-  first.setGuidePreview('on-click');
+  first.setGuidePreview('auto');
   first.guideFavouritesFirst = false;
   first.dispose();
   const second = open('auto');
-  expect(second.guidePreviewMode).toBe('on-click');
+  expect(second.guidePreviewMode).toBe('auto');
   expect(second.guideFavouritesFirst).toBe(false);
   second.dispose();
   kept.set('guide-preview:preview-choice', 'auto');
@@ -241,7 +312,7 @@ test('the opening preview tunes the remembered channel while programme windows w
 test('a listings-only guide has no ambient tune and releases a preview or full watch when it takes over', async () => {
   const tuned: string[] = [], stopped: string[] = [];
   const controller = new LiveController({
-    scope: 'listings-only-guide', memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    scope: 'listings-only-guide', memory: whileBrowsing, openWatch: () => {},
     source: {
       channels: async () => ({ items: [{ id: 'one', name: 'One', number: '101', kind: 'tv', favorite: false, artwork: [] }], continuation: 'exhausted' }),
       guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),
@@ -292,7 +363,7 @@ test('a listings-only guide has no ambient tune and releases a preview or full w
 test('an idle guide releases its ambient tune and leaves fullscreen playback alone', async () => {
   const tuned: string[] = [], stopped: string[] = [];
   const controller = new LiveController({
-    scope: 'idle-guide', memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    scope: 'idle-guide', memory: whileBrowsing, openWatch: () => {},
     source: {
       channels: async () => ({ items: [{ id: 'one', name: 'One', number: '101', kind: 'tv', favorite: false, artwork: [] }], continuation: 'exhausted' }),
       guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),
@@ -619,7 +690,7 @@ test('repeat preview updates reuse the remembered channel lookup until its input
 test('a preview nobody touches keeps its place with an offer to tune in, and the next touch brings it back', async () => {
   const tuned: string[] = [], stopped: string[] = [];
   const controller = new LiveController({
-    scope: 'resting-preview', memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    scope: 'resting-preview', memory: whileBrowsing, openWatch: () => {},
     source: {
       channels: async () => ({ items: [{ id: 'one', name: 'One', number: '101', kind: 'tv', favorite: false, artwork: [] }], continuation: 'exhausted' }),
       guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),

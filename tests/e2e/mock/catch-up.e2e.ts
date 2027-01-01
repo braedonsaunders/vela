@@ -5,6 +5,7 @@ import { runningBrowserPage } from '../muted-browser';
 import { waitForLaunchDismissal } from './launch-controls';
 import { recoveryStart, videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
+import { tuneGuideIn } from './guide-preview';
 
 const playbackRoute = /\/vela\/v0\/playback$/;
 
@@ -60,6 +61,7 @@ describe('Live TV catch-up release gate', () => {
       await waitForLaunchDismissal(screen);
       await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/live');
       const picture = screen.getByTestId('live-preview-playing');
+      await tuneGuideIn(page);
       await expect(picture).toBeVisible({ timeout: 45_000 });
       expect(starts).toEqual(['channel-1']);
       const previewMute = screen.getByRole('button', 'Unmute preview');
@@ -131,6 +133,7 @@ describe('Live TV catch-up release gate', () => {
       const hero = page.getByRole('region', { name: 'Selected programme' });
       await expect.poll(() => hero.getByRole('heading').innerText()).toBe('Midnight programme 2');
       const tile = screen.getByTestId('guide-tile');
+      await tuneGuideIn(page, 'Field & Forest');
       await expect(tile).toHaveAttribute('aria-label', 'Watch Field & Forest');
       await expect(screen.getByTestId('live-preview-playing')).toBeVisible();
       await screen.getByTestId('guide-watch').tap();
@@ -146,8 +149,8 @@ describe('Live TV catch-up release gate', () => {
   });
 
   for (const [name, explicitMute] of [
-    ['Select carries an explicit preview mute to another channel and Back restores focus', true],
-    ['Select opens another channel unmuted from a default-muted preview', false],
+    ['Watch live carries an explicit preview mute to another channel and Back restores focus', true],
+    ['Watch live opens another channel unmuted from a default-muted preview', false],
   ] as const) {
     test(name, async ({ app, browser, screen }) => {
       await signInMockViewer(app, screen);
@@ -176,6 +179,7 @@ describe('Live TV catch-up release gate', () => {
         await app.open('/vela/live');
         await waitForLaunchDismissal(screen);
         await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/live');
+        await tuneGuideIn(page);
         await expect(screen.getByTestId('live-preview-playing')).toBeVisible({ timeout: 45_000 });
         await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
         if (explicitMute) {
@@ -195,8 +199,13 @@ describe('Live TV catch-up release gate', () => {
         const cell = page.getByTestId(`guide-programme-${channel}|${encodeURIComponent(programmeId)}`);
         const mute = screen.getByTestId('player-mute');
         const label = explicitMute ? 'Unmute' : 'Mute';
+        // The highlight alone leaves the picture where it is.
+        await cell.focus();
+        await expect.poll(() => page.getByRole('region', { name: 'Selected programme' }).getByRole('heading').innerText())
+          .toBe('Midnight programme 2');
+        expect(starts).toEqual(['channel-1']);
         await holdTune(page, channel, async () => {
-          await cell.press('Enter');
+          await screen.getByTestId('guide-watch').tap();
           await expect.poll(() => starts).toEqual(['channel-1', channel]);
           await expect(screen.getByTestId('player-delivery')).toHaveCount(0);
           await expect(mute).toHaveAttribute('aria-label', label);

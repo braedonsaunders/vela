@@ -323,7 +323,7 @@ export class LiveController {
     this.guideViewState = guideViewOf(options.guideView);
     this.current = this.compose();
     // A mode other than automatic publishes a view, which reads every field above.
-    this.tile.setMode(this.guidePreviewMode);
+    this.tile.setMode(this.guidePreviewMode, this.previewResumes);
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -1093,17 +1093,21 @@ export class LiveController {
     return this.canPreview ? guidePreviewModes(this.options.previewMode ?? 'auto') : [];
   }
 
-  /** The viewer's remembered behaviour while the server still allows it, else the server's. */
+  /** The viewer's remembered behaviour while the server still allows it. Without one, a highlight
+   * that only passes over channels never starts them. */
   get guidePreviewMode(): LivePreviewMode {
-    const offered = this.options.previewMode ?? 'auto';
     const kept = this.options.memory.get(this.previewKey);
-    return guidePreviewModes(offered).find(mode => mode === kept) ?? offered;
+    const modes = guidePreviewModes(this.options.previewMode ?? 'auto');
+    return modes.find(mode => mode === kept) ?? modes[0] ?? 'off';
   }
+
+  /** A server that only allows previews a viewer starts gets no channel back on its own. */
+  private get previewResumes(): boolean { return (this.options.previewMode ?? 'auto') === 'auto'; }
 
   setGuidePreview(mode: LivePreviewMode): void {
     if (!this.guidePreviewModes.includes(mode)) return;
     this.options.memory.set(this.previewKey, mode);
-    this.tile.setMode(mode);
+    this.tile.setMode(mode, this.previewResumes);
     this.sync();
   }
 

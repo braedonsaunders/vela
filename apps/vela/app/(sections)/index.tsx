@@ -34,15 +34,17 @@ export default function Home() {
   const env = vela.host('home', 'home')?.env;
   useLiveSurface('home', focused && interactive && vela.viewerReady && env?.canLive === true && !!vela.doc?.document.live?.home && env.query === '');
   const { updater, state: update } = useAndroidUpdates();
+  // An update that is downloaded but not installed yet, as after "No" to Android's question, is still on offer.
+  const offered = update?.phase === 'available' || update?.phase === 'ready' || update?.phase === 'permission' ? update.update : undefined;
   return <DocumentScreen route="home" entry="home" sharedShell wrap={compatibilityError ? (_content, host) => {
     const ui = resolveUi(host.doc.document.ui);
     return <View accessibilityRole="alert" style={{ flex: 1, justifyContent: 'center', padding: 32, backgroundColor: ui.page }}>
       <Text style={{ color: ui.ink, fontSize: 24, textAlign: 'center' }}>{compatibilityError}</Text>
     </View>;
   } : updater ? (content, host, active) => <>
-    {update?.phase === 'available' && active && interactive && vela.viewerReady && host.env.load === 'ready' && !host.env.query &&
+    {offered && active && interactive && vela.viewerReady && host.env.load === 'ready' && !host.env.query &&
       <HostContext.Provider value={host}>
-        <HomeUpdateSlot key={update.update.version} updater={updater} version={update.update.version} />
+        <HomeUpdateSlot key={offered.version} updater={updater} version={offered.version} />
       </HostContext.Provider>}
     {content}
   </> : undefined} lead={lead} />;

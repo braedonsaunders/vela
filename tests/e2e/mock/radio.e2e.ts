@@ -2,6 +2,7 @@ import { expect, type App, type Screen } from 'e2e';
 import { test, type Browser } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
 import { recoveryStart, videoState } from './player-ready';
+import { tuneGuideIn } from './guide-preview';
 import { signInMockViewer } from './sign-in';
 
 async function radioFixture(app: App, browser: Browser, screen: Screen) {
@@ -70,6 +71,7 @@ test('radio plays in the muted guide preview and reuses its session in Watch liv
   try {
     expect(await admin('faults', { guideMidnightEpochMinute: Math.floor(Date.now() / 60_000) - 30 })).toBe(200);
     await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+    await tuneGuideIn(page);
     await expect(screen.getByTestId('live-preview-playing')).toBeVisible({ timeout: 45_000 });
     await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
     await app.screenshot('radio-guide-playing');

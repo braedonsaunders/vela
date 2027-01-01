@@ -62,9 +62,10 @@ export function ConfirmDialog({ title, message, action, onCancel, onConfirm }: {
   const look = useLook('sheet');
   return (
     <Dialog label={title} width={400} onClose={onCancel}>
-      {look.sheetScale !== 1 || message ? <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: look.sheetPx(10) }}>
+      {/* Android gives every scroll view a place in the focus order, so a question of one line has none. */}
+      {message ? <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: look.sheetPx(10) }}>
         <Heading title={title} />
-        {message ? <Words rows={{ 'font-size': '16px' }}>{message}</Words> : null}
+        <Words rows={{ 'font-size': '16px' }}>{message}</Words>
       </ScrollView> : <Heading title={title} />}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: look.sheetPx(12), flexShrink: 0 }}>
         <Pill label={msg('ui.cancel')} preferFocus onPress={onCancel} />

@@ -2,14 +2,15 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import { runningBrowserPage } from '../muted-browser';
 import { waitForVideoPlayback } from './player-ready';
+import { tuneGuideIn } from './guide-preview';
 import { signInMockViewer } from './sign-in';
 
 test('the guide preview keeps no focus frame from a click, and shows one for the keyboard', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
   const page = runningBrowserPage(new URL(await browser.url()).origin);
-  // With reduced motion the preview waits to be tuned in.
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await app.open('/vela/live');
+  await tuneGuideIn(page);
   const tile = page.getByTestId('guide-tile');
   const frame = () => tile.evaluate(element => getComputedStyle(element).boxShadow);
   await tile.click();
