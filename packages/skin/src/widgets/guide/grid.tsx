@@ -113,6 +113,8 @@ export interface GridProps {
   onGroups?(): void;
   onTvGroups?(): void;
   onTvHoldBack?(): boolean;
+  /** The preview plays now: there is a picture a long Back can bring to full screen. */
+  tvPreviewing?: boolean;
   tvPanelOpen?: boolean;
   onTvOptions?(channel: GuideChannel, programme: GuideProgramme): void;
   nativeGroups?: { data: NativeGuideGroups; onPick(id: string): void };
@@ -139,7 +141,7 @@ export const GuideGrid = memo(GuideGridContent, (a, b) =>
   && a.cornerCount === b.cornerCount && a.touchGuide === b.touchGuide && a.topInToolbar === b.topInToolbar
   && a.landscapeRows === b.landscapeRows && a.compactPhone === b.compactPhone && a.fixedPreview === b.fixedPreview && a.activation === b.activation
   && a.onSelect === b.onSelect && a.onPreviewFocus === b.onPreviewFocus && a.onPress === b.onPress && a.onWatch === b.onWatch && a.onWatchFull === b.onWatchFull
-  && a.onNow === b.onNow && a.onTimeShift === b.onTimeShift && a.onTop === b.onTop && a.onGroups === b.onGroups && a.onTvGroups === b.onTvGroups && a.onTvHoldBack === b.onTvHoldBack && a.tvPanelOpen === b.tvPanelOpen && a.onTvOptions === b.onTvOptions && a.nativeGroups === b.nativeGroups && a.onVisible === b.onVisible && a.onViewport === b.onViewport && a.onRange === b.onRange && a.handle === b.handle
+  && a.onNow === b.onNow && a.onTimeShift === b.onTimeShift && a.onTop === b.onTop && a.onGroups === b.onGroups && a.onTvGroups === b.onTvGroups && a.onTvHoldBack === b.onTvHoldBack && a.tvPreviewing === b.tvPreviewing && a.tvPanelOpen === b.tvPanelOpen && a.onTvOptions === b.onTvOptions && a.nativeGroups === b.nativeGroups && a.onVisible === b.onVisible && a.onViewport === b.onViewport && a.onRange === b.onRange && a.handle === b.handle
   && sameGridContent(a.model, a.rows, b.model, b.rows));
 
 function GuideGridContent(props: GridProps) {

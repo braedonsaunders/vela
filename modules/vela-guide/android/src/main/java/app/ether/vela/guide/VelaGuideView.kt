@@ -18,6 +18,7 @@ import com.facebook.react.uimanager.util.ReactFindViewUtil
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
+import java.lang.ref.WeakReference
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -138,6 +139,27 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       onExit(mapOf("toolbar" to false, "escape" to !held, "heldBack" to held))
     }
     return true
+  }
+
+  /** While the preview plays, a long Back from the page's other controls is the guide's too. */
+  internal var holdBackOutside = false
+    set(value) {
+      field = value
+      if (value) outside = WeakReference(this) else if (outside?.get() === this) outside = null
+    }
+
+  private fun takesBackOutside(event: KeyEvent): Boolean {
+    if (!holdBackOutside || !active || coveredByPanel || !isAttachedToWindow || !isShown || !hasWindowFocus()) return false
+    if (event.action != KeyEvent.ACTION_UP || event.isCanceled || event.eventTime - event.downTime < 350L) return false
+    onExit(mapOf("toolbar" to false, "escape" to false, "heldBack" to true))
+    return true
+  }
+
+  companion object {
+    private var outside: WeakReference<VelaGuideView>? = null
+
+    /** A short Back, and the press until its release, keep their own way through the page. */
+    @JvmStatic fun handleHeldBack(event: KeyEvent): Boolean = outside?.get()?.takesBackOutside(event) == true
   }
 
   private var coveredByPanel = false

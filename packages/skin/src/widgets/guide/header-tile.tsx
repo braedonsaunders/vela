@@ -17,7 +17,7 @@ import { viewTag } from '../../view-tag';
 import type { LiveController } from './controller';
 import { useGuideCovered, useLiveContext } from './live';
 import type { GuideLook } from './look';
-import { Glyph, Line, LiveBadge, Press } from './parts';
+import { Glyph, Line, LiveBadge, LogoTile, Press } from './parts';
 import { useHeldGuidePicture } from './phone-picture';
 import { TilePicture } from './picture';
 import { previewFailureMessage, type TileFocus, type TilePart, type TileView } from './tile';
@@ -26,6 +26,8 @@ interface TileProps {
   look: GuideLook;
   tile: TileView;
   channelName: string;
+  /** Stands in the place of the picture until a channel is tuned. */
+  logo?: string;
   channelChrome?: 'name' | 'none';
   height: number;
   small: boolean;
@@ -42,7 +44,7 @@ interface TileProps {
 
 function speakerBox(small: boolean) { return small ? { size: 26, inset: 4 } : { size: 30, inset: 8 }; }
 
-export function GuideTile({ look, tile, channelName, channelChrome, height, small, phone = false, folded = false, externalPicture = false, fittedTv = false, still, controller, onWatch, targets }: TileProps) {
+export function GuideTile({ look, tile, channelName, logo, channelChrome, height, small, phone = false, folded = false, externalPicture = false, fittedTv = false, still, controller, onWatch, targets }: TileProps) {
   const radius = small ? 10 : look.radiusTile;
   const speaker = speakerBox(small);
   const hasSpeaker = tile.state === 'playing';
@@ -68,7 +70,7 @@ export function GuideTile({ look, tile, channelName, channelChrome, height, smal
       {fittedTv ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, {
         borderRadius: radius, borderWidth: 1, borderColor: look.edgeStrong,
       }]} /> : null}
-      <TileAction look={look} tile={tile} channelName={channelName} controller={controller} onWatch={onWatch}
+      <TileAction look={look} tile={tile} channelName={channelName} logo={logo} height={height} controller={controller} onWatch={onWatch}
         phone={phone} reserveRight={hasSpeaker ? speaker.size + speaker.inset : 0} targets={targets} />
       {channelChrome !== 'none' ? <View
         style={[styles.top, phone ? { padding: 4 } : { backgroundColor: look.previewShade, paddingVertical: small ? 5 : 8, paddingHorizontal: small ? 6 : 10 }]}
@@ -157,12 +159,14 @@ function TileAction({
   look,
   tile,
   channelName,
+  logo,
+  height,
   controller,
   onWatch,
   reserveRight,
   phone,
   targets,
-}: Pick<TileProps, 'look' | 'tile' | 'channelName' | 'controller' | 'onWatch' | 'targets'> & { reserveRight: number; phone: boolean }) {
+}: Pick<TileProps, 'look' | 'tile' | 'channelName' | 'logo' | 'height' | 'controller' | 'onWatch' | 'targets'> & { reserveRight: number; phone: boolean }) {
   const action = { ...tileAction(tile, channelName, controller, onWatch), part: 'action' as const, targets };
   const inset = (focused: boolean) => (focused ? `inset 0px 0px 0px 2px ${look.accent}` : undefined);
   const failureMessage = previewFailureMessage(tile.state);
@@ -193,17 +197,20 @@ function TileAction({
           StyleSheet.absoluteFill,
           styles.centre,
           {
-            flexDirection: 'row',
-            gap: 8,
+            gap: phone ? 6 : 10,
+            paddingTop: phone ? 0 : 14,
             backgroundColor: hovered ? look.media : look.previewShade,
             boxShadow: inset(focused),
           },
         ]}
       >
-        <Glyph name="play-fill" size={12} color={look.previewInk} />
-        {!phone ? <Line look={look} size={13} color={look.previewInk} weight={650}>
-          {msg('live.tuneIn')}
-        </Line> : null}
+        {logo ? <LogoTile look={look} logo={logo} name={channelName} width={Math.round(height * 0.62)} height={Math.round(height * 0.34)} /> : null}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Glyph name="play-fill" size={12} color={look.previewInk} />
+          {!phone ? <Line look={look} size={13} color={look.previewInk} weight={650}>
+            {msg('live.tuneIn')}
+          </Line> : null}
+        </View>
       </TileControl>
     );
   }

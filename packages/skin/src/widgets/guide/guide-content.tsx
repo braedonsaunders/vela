@@ -711,8 +711,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     if (!previewPick) return null;
     const tileVisible = tileHeight > 0 && (!tvHeader || tvPreview) && (touchHeader || !landscape || fixedPreview) && tile.state !== 'off' &&
       (panelOpen || keepPreviewChannel.current || guideRowIndex(rows, tile.channelId) >= 0);
-    const tunedName = guideRowById(listingRows, tile.channelId)?.name ?? '';
-    const tileChrome = <GuideTile look={look} tile={tile} channelName={tunedName} height={tileHeight}
+    const tuned = guideRowById(listingRows, tile.channelId), tunedName = tuned?.name ?? '';
+    const tileChrome = <GuideTile look={look} tile={tile} channelName={tunedName} logo={tuned?.logo} height={tileHeight}
       channelChrome={touchGuide || tvHeader ? (tile.channelId === previewPick.channel.id ? 'none' : 'name') : undefined}
       small={small || sidebar} phone={phone || sidebar} folded={phoneFolded} still={still} controller={controller} onWatch={watch}
       externalPicture={sharedPicture} fittedTv={tvHeader} targets={remoteTile} />;
@@ -963,6 +963,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           nativeGroups={nativeGroups}
           onTvGroups={showTvGroups}
           onTvHoldBack={tvPromote ? watchPreview : undefined}
+          tvPreviewing={tvPromote && playingInPreview !== ''}
           tvPanelOpen={panelOpen}
           onTvOptions={sideways ? showDetails : tvHeader ? showProgrammeOptions : undefined}
           onRange={onRange}
@@ -1045,6 +1046,7 @@ interface BodyProps {
   onGroups?(): void;
   onTvGroups: GridProps['onTvGroups'];
   onTvHoldBack?: GridProps['onTvHoldBack'];
+  tvPreviewing?: boolean;
   tvPanelOpen: boolean;
   onTvOptions?: GridProps['onTvOptions'];
   nativeGroups?: GridProps['nativeGroups'];
@@ -1121,6 +1123,7 @@ function GuideBody(props: BodyProps) {
         nativeGroups={props.nativeGroups}
         onTvGroups={props.onTvGroups}
         onTvHoldBack={props.onTvHoldBack}
+        tvPreviewing={props.tvPreviewing}
         tvPanelOpen={props.tvPanelOpen}
         onTvOptions={props.onTvOptions}
         onRange={props.onRange}
