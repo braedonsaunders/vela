@@ -310,6 +310,74 @@ export function handleShowing(show: (shown: boolean) => void, later = setTimeout
   };
 }
 
+/** How long the large current letter stays after fast scrolling stops (ms). */
+export const FAST_LETTER_HOLD_MS = 550;
+/** Fade duration of the large current-letter badge (ms). */
+export const FAST_LETTER_FADE_MS = 180;
+
+/** A fast vertical scroll gesture: one trigger per continuous movement, with a fresh baseline
+ * after a quiet gap or a direction change. The route feeds it scroll offsets; a remote hold, a
+ * wheel/trackpad flick, a touch fling and a tvOS touch-surface swipe all reach it the same way. */
+export function fastScrollWatcher(options: { windowMs?: number; minDistance?: number; minSpeed?: number } = {}) {
+  const windowMs = options.windowMs ?? 220;
+  const minDistance = options.minDistance ?? 120;
+  const minSpeed = options.minSpeed ?? 900;
+  let anchorY: number | undefined;
+  let anchorTime = 0;
+  let previousY = 0;
+  let previousTime = 0;
+  let direction = 0;
+  let triggered = false;
+  const start = (y: number, time: number) => {
+    anchorY = previousY = y;
+    anchorTime = previousTime = time;
+    direction = 0;
+    triggered = false;
+  };
+  return {
+    record(y: number, time = Date.now()): boolean {
+      if (anchorY === undefined || time < previousTime || time - previousTime > windowMs) {
+        start(y, time);
+        return false;
+      }
+      if (triggered) {
+        previousY = y;
+        previousTime = time;
+        return false;
+      }
+      const delta = y - previousY;
+      if (delta === 0) {
+        anchorY = previousY = y;
+        anchorTime = previousTime = time;
+        direction = 0;
+        return false;
+      }
+      const nextDirection = delta > 0 ? 1 : -1;
+      if (direction && direction !== nextDirection) {
+        anchorY = previousY = y;
+        anchorTime = previousTime = time;
+        direction = nextDirection;
+        return false;
+      }
+      direction = nextDirection;
+      previousY = y;
+      previousTime = time;
+      const distance = Math.abs(y - anchorY);
+      const elapsed = time - anchorTime;
+      if (distance >= minDistance && elapsed > 0 && distance * 1000 / elapsed >= minSpeed) {
+        triggered = true;
+        return true;
+      }
+      return false;
+    },
+    reset() {
+      anchorY = undefined;
+      direction = 0;
+      triggered = false;
+    },
+  };
+}
+
 export interface LibraryDirectionPress {
   id: number;
   phase: 'began' | 'repeat' | 'ended' | 'cancelled';
