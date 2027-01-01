@@ -101,6 +101,8 @@ export interface Env {
   route: string;
   load: 'loading' | 'failed' | 'ready';
   loadFailure?: import('@vela/core').FailureKind;
+  /** The title that failed to open is a plugin station. */
+  loadStation?: boolean;
   entry: string;
   flags: string[];
   rowLoading: string[];
@@ -580,7 +582,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'env.load': (_, e) => e.load,
   'env.openingTitle': (_, e) => e.openingTitle ?? '',
   'env.loadMessage': (_, e) => t(e.loadFailure === 'not-found'
-    ? 'ui.titleNotFound'
+    ? (e.loadStation ? 'ui.stationNotFound' : 'ui.titleNotFound')
     : e.loadFailure === 'temporary' ? 'ui.titleTemporarilyUnavailable' : 'ui.titleLoadFailed'),
   'env.canRetry': (_, e) => yes(e.load === 'failed' || e.library?.viewLoad === 'failed'),
   'env.entry': (_, e) => e.entry,
