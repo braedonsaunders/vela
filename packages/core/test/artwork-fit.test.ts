@@ -60,7 +60,6 @@ test('On Now channel entries preserve each artwork slot and accept older artwork
   } });
   expect(withCurrent.contextParts).toEqual([{ label: 'Premier League Goal Zone', select: '' }]);
   expect(withCurrent.facts).toContain('–');
-  expect(withCurrent.facts).toContain('4 min left');
   expect(withCurrent.summary).toBe('Leeds United vs. Everton');
 });
 

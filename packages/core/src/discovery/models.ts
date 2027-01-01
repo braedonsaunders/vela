@@ -8,7 +8,7 @@ import type { Card, DetailModel, HeroAction, HomeModel, Person, PreviewGrant, Ra
 import { loudnessOf } from '../audio/sound';
 import { artworkURL, type Images } from './artwork';
 import { seriesOrder } from '../adapter/series';
-import { clock, duration as timeLeft, minute, msg, number, percent, plural, localeContext, withLocale } from '../i18n';
+import { clock, duration as timeLeft, minute, msg, number, percent, plural, time, localeContext, withLocale } from '../i18n';
 import { dateText } from '../i18n/date';
 import { libraryCardArtwork } from '../library-presentation';
 import { pluginLevelsOf } from '../plugin-levels';
@@ -269,14 +269,10 @@ export function entry(item: RowEntry, images?: Images, artWidth = 2560): Card {
       model.episodeContext = current.title;
       const startMs = current.start ? Date.parse(current.start) : NaN;
       const endMs = current.end ? Date.parse(current.end) : NaN;
-      const fmtTime = (ms: number) =>
-        new Intl.DateTimeFormat(localeContext().formatLocale, { hour: 'numeric', minute: '2-digit' }).format(new Date(ms));
       const span = Number.isFinite(startMs) && Number.isFinite(endMs)
-        ? `${fmtTime(startMs)} – ${fmtTime(endMs)}`
+        ? `${time(startMs)} – ${time(endMs)}`
         : '';
-      const minsLeft = Number.isFinite(endMs) ? Math.max(0, Math.ceil((endMs - Date.now()) / 60000)) : 0;
-      const left = minsLeft > 0 ? `${minute(minsLeft)} left` : '';
-      model.facts = [span, left].filter(Boolean).join(' · ');
+      model.facts = span;
       if (current.summary) model.summary = current.summary;
     }
     return model;
