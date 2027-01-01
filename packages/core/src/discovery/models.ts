@@ -269,11 +269,13 @@ export function entry(item: RowEntry, images?: Images, artWidth = 2560): Card {
       model.episodeContext = current.title;
       const startMs = current.start ? Date.parse(current.start) : NaN;
       const endMs = current.end ? Date.parse(current.end) : NaN;
+      const fmtTime = (ms: number) =>
+        new Intl.DateTimeFormat(localeContext().formatLocale, { hour: 'numeric', minute: '2-digit' }).format(new Date(ms));
       const span = Number.isFinite(startMs) && Number.isFinite(endMs)
-        ? `${clock(startMs)} – ${clock(endMs)}`
+        ? `${fmtTime(startMs)} – ${fmtTime(endMs)}`
         : '';
       const minsLeft = Number.isFinite(endMs) ? Math.max(0, Math.ceil((endMs - Date.now()) / 60000)) : 0;
-      const left = minsLeft > 0 ? timeLeft(minsLeft) : '';
+      const left = minsLeft > 0 ? `${minute(minsLeft)} left` : '';
       model.facts = [span, left].filter(Boolean).join(' · ');
       if (current.summary) model.summary = current.summary;
     }
