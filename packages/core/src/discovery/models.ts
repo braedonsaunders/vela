@@ -261,7 +261,7 @@ export function entry(item: RowEntry, images?: Images, artWidth = 2560): Card {
     const channelArt = pictures(artwork, images, artWidth, backdropWidth);
     if (!channelArt.logo) {
       const logoWidth = Math.min(800, Math.ceil(artWidth / 3));
-      channelArt.logo = art(artwork, 'channel', logoWidth, Math.ceil(logoWidth / 2), images)?.url ?? '';
+      channelArt.logo = picture(artwork.find(a => a.kind === 'channel'), logoWidth, Math.ceil(logoWidth / 2), images)?.url ?? '';
     }
     return plainCard(id, item.kind, name, rating ?? '', channelArt, item.receiptToken);
   }
