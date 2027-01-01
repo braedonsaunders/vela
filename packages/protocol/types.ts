@@ -10,7 +10,11 @@ export type Cursor = string;
 export interface Page<T> { items: T[]; nextCursor?: Cursor; continuation: 'more' | 'exhausted' | 'unknown' }
 export interface Mutation { idempotencyKey: string }
 export interface Ack { accepted: true }
-export interface Device { id: ID; name: string; platform: string; appVersion: string }
+export interface Device {
+  id: ID; name: string; platform: string; appVersion: string;
+  /** The hardware model as the maker names it ("AppleTV5,3"), where the host knows it. */
+  model?: string;
+}
 export interface OriginalPlaybackCapabilities { version: 1; range: true; demuxContainers: string[]; videoDecoders: string[]; audioDecoders: string[]; webgpu: boolean }
 /** What reaches the speakers beyond decoding, measured on the output route at negotiation time. A route
  * change (receiver off, headphones) can change it; the client renegotiates or decodes. */

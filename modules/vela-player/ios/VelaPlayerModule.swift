@@ -205,6 +205,18 @@ public final class VelaPlayerModule: Module {
         // onDownload: background transfer progress, completion and failure (OfflineDownloads).
         Events("onClaimedPlayPause", "onAudio", "onNetwork", "onDownload", "onCapabilitiesChanged", "onFocusMove", "onVideoUpscalingChanged", "onPressFact")
         #if os(tvOS)
+        // "AppleTV5,3": a server tells an Apple TV HD from a 4K by it.
+        Constant("deviceModel") { () -> String in
+            #if targetEnvironment(simulator)
+            return ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? ""
+            #else
+            var system = utsname()
+            uname(&system)
+            return withUnsafePointer(to: &system.machine) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(_SYS_NAMELEN)) { String(cString: $0) }
+            }
+            #endif
+        }
         Constant("reportsPressFocus") {
             NotificationCenter.default.responds(to: NSSelectorFromString(
                 "postNavigationPressEventWithType:keyAction:tag:target:focusEnvironment:"

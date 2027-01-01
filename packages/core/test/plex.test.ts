@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { PlexAdapter, discoverPlexServers, plexHeaders } from '../src/adapter/plex';
+import { plexMediaHeaders } from '../src/adapter/plex/auth';
 import { VelaError } from '../src/adapter/errors';
 import { FakeCredentials, device, restoreFetch, routeFetch } from './helpers';
 
@@ -33,6 +34,11 @@ describe('PlexAdapter addresses', () => {
     expect(named('androidtv', 'Android TV')).toMatchObject({ 'X-Plex-Platform': 'Android', 'X-Plex-Device': 'Android TV' });
     expect(named('windows', 'Vela for Windows')).toMatchObject({ 'X-Plex-Platform': 'Windows', 'X-Plex-Device-Name': 'Vela for Windows' });
     expect(named('web', 'Vela browser')).toMatchObject({ 'X-Plex-Platform': 'Web', 'X-Plex-Device': 'Browser' });
+    // The hardware model goes to the server when the host knows it, and never with a media read.
+    const hd = { id: 'abc', name: 'Apple TV', platform: 'tvos', appVersion: '0.2.50', model: 'AppleTV5,3' };
+    expect(plexHeaders(hd)).toMatchObject({ 'X-Plex-Device': 'Apple TV', 'X-Plex-Model': 'AppleTV5,3' });
+    expect(named('tvos', 'Apple TV')).not.toHaveProperty('X-Plex-Model');
+    expect(plexMediaHeaders(hd)).not.toHaveProperty('X-Plex-Model');
     // A platform Vela does not know yet still reads as a browser rather than nothing.
     expect(named('fridge', '')).toMatchObject({ 'X-Plex-Platform': 'Web', 'X-Plex-Device-Name': 'Vela' });
   });
