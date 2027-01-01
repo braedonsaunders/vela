@@ -98,13 +98,20 @@ describe('EtherAdapter.libraryJumpIndex', () => {
     expect(await ether().libraryJumpIndex('movies')).toEqual([]);
   });
 
-  test('another sort, direction or a tab asks nothing', async () => {
-    const seen = routeFetch({ 'GET /vela/v0/capabilities': { features: { libraryJump: { available: true } } } });
+  test('another sort or direction asks nothing, and a tab travels with the index read', async () => {
+    const seen = routeFetch({
+      'GET /vela/v0/capabilities': { features: { libraryJump: { available: true } } },
+      'GET /vela/v0/libraries/movies/jump': jumpAnswer,
+    });
     const adapter = ether();
     expect(await adapter.libraryJumpIndex('movies', { sort: 'added', direction: 'asc' })).toEqual([]);
     expect(await adapter.libraryJumpIndex('movies', { sort: 'title', direction: 'desc' })).toEqual([]);
-    expect(await adapter.libraryJumpIndex('movies', { sort: 'title', direction: 'asc', tab: 'albums' })).toEqual([]);
     expect(seen).toHaveLength(0);
+    const buckets = await adapter.libraryJumpIndex('movies', { sort: 'title', direction: 'asc', tab: 'albums' });
+    expect(buckets.map(bucket => bucket.key)).toEqual(['#', 'A', 'B', '~']);
+    const reads = seen.filter(request => request.url.pathname.endsWith('/jump'));
+    expect(reads).toHaveLength(1);
+    expect(reads[0]?.url.search).toBe('?sort=title&direction=asc&tab=albums');
   });
 
   test('from goes on the items listing beside the cursor', () => {

@@ -127,20 +127,26 @@ function hasAnyFilter(query: Pick<LibraryQuery, 'query' | 'facets' | 'kind' | 'g
 }
 
 /** Whether a library view is eligible for first-character letter jumping: an unfiltered
- * title-ascending grid of a video movie or show section. */
+ * title-ascending grid of a video movie or show section, or a plugin library view tab. */
 export function jumpIndexEligible(
-  model: Pick<LibraryModel, 'kind' | 'media' | 'sort' | 'direction'> | undefined,
+  model: Pick<LibraryModel, 'kind' | 'media' | 'sort' | 'direction' | 'tabs'> | undefined,
   query: LibraryQuery,
   options: { view: string; layout: string; facetTitle?: string },
 ): boolean {
   if (!model) return false;
-  if (options.view !== 'library' || options.layout !== 'grid' || options.facetTitle) return false;
+  if ((options.view !== 'library' && options.view !== 'view') || options.layout !== 'grid' || options.facetTitle) return false;
   if ((model.media ?? 'video') !== 'video') return false;
   if (model.kind !== 'movies' && model.kind !== 'shows') return false;
   const sort = query.sort ?? model.sort;
   const direction = query.direction ?? model.direction;
   if (sort !== 'title' || direction !== 'asc') return false;
-  return !hasAnyFilter(query);
+  // A view tab names the listing, not a filter. When the query names a tab, it must be one
+  // this library declares for the view on show; the server still refuses a filtered tab.
+  const tab = query.tab ? model.tabs?.find(candidate => candidate.id === query.tab) : undefined;
+  if (query.tab && !tab) return false;
+  if (options.view === 'view' && tab?.kind !== 'view') return false;
+  if (options.view === 'library' && query.tab && tab?.kind !== 'library') return false;
+  return !hasAnyFilter({ ...query, tab: undefined });
 }
 
 export function queryOf(params: LibraryParams): LibraryQuery {

@@ -207,9 +207,9 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   async libraryJumpIndex(id: string, browse?: Pick<V.LibraryBrowseQuery, 'tab' | 'sort' | 'direction'>): Promise<LibraryJumpBucket[]> {
     const sort = browse?.sort ?? 'title';
     const direction = browse?.direction ?? 'asc';
-    if (sort !== 'title' || direction !== 'asc' || browse?.tab) return [];
+    if (sort !== 'title' || direction !== 'asc') return [];
     if (!(await this.describe()).features?.libraryJump?.available) return [];
-    return parseEtherJumpIndex(await this.http.request<V.LibraryJumpContents>('GET', `/libraries/${segment(id)}/jump${query({ sort, direction })}`, undefined, CACHED));
+    return parseEtherJumpIndex(await this.http.request<V.LibraryJumpContents>('GET', `/libraries/${segment(id)}/jump${query({ sort, direction, tab: browse?.tab })}`, undefined, CACHED));
   }
 
   async libraryLevels(id: string): Promise<V.LibraryLevel[]> {

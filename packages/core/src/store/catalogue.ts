@@ -81,12 +81,13 @@ export function libraryKey(id: string, query: LibraryQuery): string {
 /** Where a library window starts: a numeric offset, and on a keyed server the bucket key with it. */
 interface LibraryJump { start?: number; from?: string; total?: number }
 
-/** A listing a bucket key can start: no search, filter, tab or collection, sorted by title ascending
- * as asked or, when the query leaves it out, as the library sorts by default. */
+/** A listing a bucket key can start: no search, filter or collection, sorted by title ascending
+ * as asked or, when the query leaves it out, as the library sorts by default. A tab names the
+ * view; the server refuses a filtered tab just as it refuses any other filter. */
 function keyedJumpQuery(query: Omit<LibraryQuery, 'start'>, defaults: { sort?: string; direction?: string }): boolean {
   // Any filter present, even an empty search, is sent with the read, and the server refuses `from` with it.
   if (query.query !== undefined || query.kind !== undefined || query.genre !== undefined || query.year !== undefined
-    || query.played !== undefined || query.favorite !== undefined || query.collectionId !== undefined || query.tab !== undefined
+    || query.played !== undefined || query.favorite !== undefined || query.collectionId !== undefined
     || Object.values(query.facets ?? {}).some(values => values.length)) return false;
   return (query.sort ?? defaults.sort) === 'title' && (query.direction ?? defaults.direction) === 'asc';
 }
@@ -423,8 +424,8 @@ export class Catalogue {
     return this.heldPart<Choice[]>(partKey('genres', id))?.value;
   }
   /** The session's first-character jump buckets for a library. */
-  cachedLibraryJumpIndex(id: string): LibraryJumpBucket[] | undefined {
-    return this.heldPart<LibraryJumpBucket[]>(partKey('jump', id))?.value;
+  cachedLibraryJumpIndex(id: string, tab?: string): LibraryJumpBucket[] | undefined {
+    return this.heldPart<LibraryJumpBucket[]>(partKey('jump', id, tab))?.value;
   }
   private partState<T>(key: string): HeldPart<T> | undefined {
     const part = this.parts.get().held.get(key);
@@ -851,17 +852,17 @@ export class Catalogue {
 
   /** A library's first-character jump buckets for title-ascending browsing. An empty index can
    * mean the server's tally is not ready, so a later read tries again. */
-  async libraryJumpIndex(id: string, refresh = false, signal?: AbortSignal): Promise<LibraryJumpBucket[] | undefined> {
+  async libraryJumpIndex(id: string, refresh = false, signal?: AbortSignal, tab?: string): Promise<LibraryJumpBucket[] | undefined> {
     const generation = this.jumpGenerations.get(id) ?? 0;
-    const retryEmpty = generation === 0 && this.cachedLibraryJumpIndex(id)?.length === 0;
-    const value = await this.part('jump', partKey('jump', id), 0, refresh || retryEmpty, signal, async (connection, shared) => {
+    const retryEmpty = generation === 0 && this.cachedLibraryJumpIndex(id, tab)?.length === 0;
+    const value = await this.part('jump', partKey('jump', id, tab), 0, refresh || retryEmpty, signal, async (connection, shared) => {
       const adapter = connection.adapter;
       return hasLibraryJumpIndex(adapter)
-        ? this.retrying(() => adapter.libraryJumpIndex(id, { sort: 'title', direction: 'asc' }), shared)
+        ? this.retrying(() => adapter.libraryJumpIndex(id, { sort: 'title', direction: 'asc', ...(tab ? { tab } : {}) }), shared)
         : undefined;
     });
     // A read in flight when the letters were dropped answers with what was dropped.
-    return (this.jumpGenerations.get(id) ?? 0) === generation ? value : this.cachedLibraryJumpIndex(id);
+    return (this.jumpGenerations.get(id) ?? 0) === generation ? value : this.cachedLibraryJumpIndex(id, tab);
   }
 
   /** The library's sort when a query leaves it out: as a window of it was answered (from the top,
@@ -877,9 +878,13 @@ export class Catalogue {
    * every window of `id` that started at a key, so none sends it again. */
   private dropLibraryJumpIndex(id: string): void {
     this.jumpGenerations.set(id, (this.jumpGenerations.get(id) ?? 0) + 1);
-    // An index read still in flight no longer lands in the part.
-    this.partReads.delete(partKey('jump', id));
-    this.setPart(partKey('jump', id), { epoch: this.session.epoch, progressRevision: 0, load: 'ready', value: [], readAt: Date.now() });
+    const prefix = partKey('jump', id);
+    const belongs = (key: string) => key === prefix || key.startsWith(`${prefix}\u0000`);
+    // Index reads still in flight no longer land in their parts.
+    for (const key of Array.from(this.partReads.keys())) if (belongs(key)) this.partReads.delete(key);
+    for (const key of Array.from(this.parts.get().held.keys())) {
+      if (belongs(key)) this.setPart(key, { epoch: this.session.epoch, progressRevision: 0, load: 'ready', value: [], readAt: Date.now() });
+    }
     for (const [key, snapshot] of this.librarySnapshots) if (snapshot.library === id && snapshot.jump.from) this.librarySnapshots.delete(key);
   }
 
@@ -888,7 +893,7 @@ export class Catalogue {
    * listing. Anything else (no index, a failed read, an offset off a bucket start) is the top. */
   private async keyedJump(id: string, query: Omit<LibraryQuery, 'start'>, offset: number | undefined): Promise<LibraryJump> {
     if (offset === undefined || !keyedJumpQuery(query, this.libraryDefaults(id, query, offset))) return {};
-    const buckets = await this.libraryJumpIndex(id).catch(() => undefined);
+    const buckets = await this.libraryJumpIndex(id, false, undefined, query.tab).catch(() => undefined);
     const bucket = buckets?.find(candidate => candidate.startOffset === offset && candidate.from);
     if (!bucket) return {};
     const last = buckets!.at(-1)!;
@@ -1327,6 +1332,6 @@ const COLLECTIONS_REVALIDATE_MS = 60_000;
 const SIDE_READS = 2;
 function partKey(part: 'rows' | 'collections' | 'genres' | 'jump', id: string, tab?: string, search?: string): string {
   if (part === 'collections') return `${part}\u0000${id}\u0000${tab ?? ''}\u0000${search ?? ''}`;
-  // Rows: one key per recommended tab that has its own (recommendationTab()); the library's own otherwise.
-  return part === 'rows' && tab ? `${part}\u0000${id}\u0000${tab}` : `${part}\u0000${id}`;
+  // Rows: one key per recommended tab that has its own (recommendationTab()); a jump index is per view tab.
+  return (part === 'rows' || part === 'jump') && tab ? `${part}\u0000${id}\u0000${tab}` : `${part}\u0000${id}`;
 }

@@ -250,6 +250,17 @@ describe('Catalogue letter jump & offset-started reads', () => {
     };
   }
 
+  test('a view tab sends its index and its from key with the listing', async () => {
+    const f = setupCatalogue(true, true);
+    f.setJumpResponder(async () => etherBuckets());
+    const query = { tab: 'stations', sort: 'title' as const, direction: 'asc' as const };
+    await f.catalogue.libraryJumpIndex('movies', false, undefined, 'stations');
+    await f.catalogue.library('movies', { ...query, start: 340 }, 1);
+    expect(f.libraryCalls).toEqual([{ tab: 'stations', sort: 'title', direction: 'asc', limit: 100, from: 'W' }]);
+    expect(f.catalogue.cachedLibraryJumpIndex('movies', 'stations')).toEqual(etherBuckets());
+    expect(f.catalogue.cachedLibraryJumpIndex('movies')).toBeUndefined();
+  });
+
   test('jumping to an offset issues ONE bounded read at that offset and none below it, and Show more continues from nextCursor', async () => {
     const f = setupCatalogue();
     const jumpedQuery = { sort: 'title' as const, direction: 'asc' as const, start: 340 };
@@ -458,7 +469,6 @@ describe('Catalogue letter jump & offset-started reads', () => {
       { sort: 'title', direction: 'asc', query: 'w', start: 340 },
       // An empty search is still sent, so it is still a filter.
       { sort: 'title', direction: 'asc', query: '', start: 340 },
-      { sort: 'title', direction: 'asc', tab: 'albums', start: 340 },
       { sort: 'title', direction: 'asc', collectionId: 'c', start: 340 },
       { sort: 'title', direction: 'asc', facets: { studio: ['x'] }, start: 340 },
       { sort: 'year', direction: 'asc', start: 340 },

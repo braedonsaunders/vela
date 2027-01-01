@@ -120,7 +120,7 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     return cached ? { key: genresKey, load: 'ready', attempt: 0, value: cached } : noPart;
   });
   // The store drops a library's index when the server refuses a jump by key; the letters follow it.
-  const heldJump = useSyncExternalStore(store.catalogue.subscribeParts, () => store.catalogue.cachedLibraryJumpIndex(id));
+  const heldJump = useSyncExternalStore(store.catalogue.subscribeParts, () => store.catalogue.cachedLibraryJumpIndex(id, browseQuery.tab));
 
   // The Live read the tab's current search and filter ask for.
   const liveKey = `${id}:${liveTab}:${tabQuery}:${liveFilter}:${revision}:${liveAttempt}`;
@@ -294,9 +294,9 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
   useEffect(() => {
     if (!id || !focused || !jumpEligible) return;
     const leave = new AbortController();
-    void store.catalogue.libraryJumpIndex(id, false, leave.signal).catch(() => undefined);
+    void store.catalogue.libraryJumpIndex(id, false, leave.signal, browseQuery.tab).catch(() => undefined);
     return () => leave.abort();
-  }, [store, id, revision, jumpEligible, focused, answerKey, topRequest]);
+  }, [store, id, revision, jumpEligible, focused, answerKey, topRequest, browseQuery.tab]);
 
   // The changes the last read of a view began after; `read` marks one, and a view behind it is read again.
   const feedbackRead = useRef('');

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { LibraryTab } from '@vela/protocol/types';
-import { libraryAnswerQuery, queryForLibraryTab } from '../src/browse/library-query';
+import { jumpIndexEligible, libraryAnswerQuery, queryForLibraryTab } from '../src/browse/library-query';
 
 test('a normal level tab uses the query from the browse toolbar', () => {
   const tab = { id: 'episodes', label: 'Episodes', kind: 'library', level: 'episode', sort: 'title' } satisfies LibraryTab;
@@ -50,4 +50,15 @@ test('an empty facet list is no facet in the request key', () => {
   expect(asked({ facets: {} })).toBe(asked({}));
   expect(asked({ facets: { studio: [], genre: ['Drama', 'Drama'] } })).toBe(asked({ facets: { genre: ['Drama'] } }));
   expect(asked({ facets: { studio: ['North'] } })).not.toBe(asked({}));
+});
+
+
+test('a plugin video view tab can jump by title even though its tab id is in the query', () => {
+  const model = {
+    kind: 'shows' as const, media: 'video' as const, sort: 'title' as const, direction: 'asc' as const,
+    tabs: [{ id: 'stations', label: 'Stations', kind: 'view' as const }],
+  };
+  expect(jumpIndexEligible(model, { tab: 'stations', sort: 'title', direction: 'asc' }, { view: 'view', layout: 'grid' })).toBe(true);
+  expect(jumpIndexEligible(model, { tab: 'stations', sort: 'title', direction: 'asc', favorite: true }, { view: 'view', layout: 'grid' })).toBe(false);
+  expect(jumpIndexEligible(model, { tab: 'other', sort: 'title', direction: 'asc' }, { view: 'view', layout: 'grid' })).toBe(false);
 });
