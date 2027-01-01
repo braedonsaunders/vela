@@ -119,12 +119,13 @@ internal class Media3Engine(
       if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) onLowMemory()
     }
   }
-  private val backBufferMs = if (preview || shared || live) 0 else 15_000
+  private val television = context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
   private var bufferStart: Double? = null
   private val buffering = playbackBuffering(preview || shared, live, lowLatency, fastLivePreview = preview)
+  private val backBufferMs = buffering.backBufferMs(television)
   private val subtitleDelay = SubtitleDelay()
   /** Only full-screen TV video is eligible. The codec decision is held for the loaded item. */
-  private val tunnels = !preview && !shared && context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
+  private val tunnels = !preview && !shared && television
   init {
     if (tunnels) TunneledDecoders.warmLiveCodecs()
   }
@@ -945,11 +946,8 @@ internal class Media3Engine(
     state.duration = player.duration.takeIf { it != C.TIME_UNSET && it >= 0 }?.div(1000.0)?.let { windowStart?.plus(it) ?: timeline.titleTime(it) }
     state.cacheAhead = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0) / 1000.0
     val ahead = state.cacheAhead ?: 0.0
-    state.localSeekRange = if (backBufferMs > 0 && player.isCurrentMediaItemSeekable &&
-        player.playbackState == Player.STATE_READY && ahead > 0) {
-      val start = maxOf(bufferStart ?: state.position, state.position - backBufferMs / 1000.0)
-      bufferStart = start
-      start to state.position + ahead
+    state.localSeekRange = if (player.isCurrentMediaItemSeekable && player.playbackState == Player.STATE_READY) {
+      buffering.localSeekRange(state.position, ahead, bufferStart, backBufferMs)?.also { bufferStart = it.first }
     } else null
     checkBitstreamStall()
     state.receivedBytes = received.get()

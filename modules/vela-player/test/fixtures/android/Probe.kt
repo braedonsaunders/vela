@@ -198,6 +198,16 @@ fun main(args: Array<String>) {
   check(playbackBufferBytes(false, false, null, 80L * mib) == 20 * mib)
   check(playbackBufferBytes(false, true, 512, 512L * mib) == 16 * mib)
   val vod = playbackBuffering(preview = false, live = false)
+  val tvHistory = vod.backBufferMs(television = true)
+  check(tvHistory == 0)
+  check(vod.localSeekRange(40.0, 6.0, 12.0, tvHistory) == (40.0 to 46.0))
+  check(vod.localSeekRange(40.0, 0.0, 12.0, tvHistory) == null)
+  val phoneHistory = vod.backBufferMs(television = false)
+  check(vod.localSeekRange(40.0, 6.0, 0.0, phoneHistory) == (25.0 to 46.0))
+  for (other in listOf(playbackBuffering(true, false), playbackBuffering(false, true))) {
+    check(other.backBufferMs(television = false) == 0)
+    check(other.localSeekRange(40.0, 6.0, null, 0) == null)
+  }
   val budget = 64 * mib
   check(vod.maximumMs(budget, 4_000_000) == 134_217)
   check(vod.maximumMs(budget, 50_000_000) == 50_000)

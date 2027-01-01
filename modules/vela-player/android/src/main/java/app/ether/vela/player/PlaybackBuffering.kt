@@ -4,6 +4,16 @@ internal data class PlaybackBuffering(
   val minimumMs: Int, val maximumMs: Int, val startMs: Int, val resumeMs: Int, val prioritizeTime: Boolean,
   val automaticVod: Boolean = false,
 ) {
+  // Media3 counts retained samples against the same byte limit as upcoming video.
+  // On Android TV, 15 seconds of 4K history can exhaust the entire allocator.
+  fun backBufferMs(television: Boolean): Int = if (automaticVod && !television) 15_000 else 0
+
+  fun localSeekRange(position: Double, ahead: Double, previousStart: Double?, backBufferMs: Int): Pair<Double, Double>? {
+    if (!automaticVod || ahead <= 0) return null
+    val start = maxOf(previousStart ?: position, position - backBufferMs / 1000.0)
+    return start to position + ahead
+  }
+
   fun maximumMs(budgetBytes: Int, bitrateBps: Int?): Int =
     if (automaticVod && bitrateBps != null && bitrateBps > 0)
       (8_000L * budgetBytes / bitrateBps).coerceIn(maximumMs.toLong(), 240_000L).toInt()
