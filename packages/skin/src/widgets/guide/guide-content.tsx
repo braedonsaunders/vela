@@ -507,7 +507,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     if (!channel) return;
     if (watched === place.channel) {
       // A touch that opens full screen at once leaves the header on the channel chosen before it.
-      if (selected.channel !== watched) select(channel, channel.programmes.find(item => item.id === (place.programme || channel.nowId)) ?? null);
+      if (selected.channel !== watched) setSelected({ channel: watched, programme: place.programme || guideClockChannel(channel, epoch).nowId });
       return;
     }
     returnFromPlayback.current = { channel: watched, programme: channel.nowId, flicked: true };
