@@ -64,6 +64,7 @@ describe('jumpIndexEligible', () => {
     expect(jumpIndexEligible(model(), { collectionId: 'c1' }, base)).toBe(false);
     expect(jumpIndexEligible(model(), { facets: { studio: ['a24'] } }, base)).toBe(false);
     expect(jumpIndexEligible(model(), { tab: 'albums' }, base)).toBe(false);
+    expect(jumpIndexEligible(model({ tabs: [{ id: 'albums', label: 'Albums', kind: 'library' }] }), { tab: 'albums' }, base)).toBe(true);
   });
 });
 
