@@ -13,11 +13,12 @@ import { viewerChoices, type SavedViewerChoice, type ViewerChoice, type ViewerSe
 
 const manageId = 'viewer-manage';
 
-export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse, addingViewer, prompted, settings, onSettings, onClose, onBrowse, onAdd, onAddServer }: {
+export function ViewerPicker({ store, activeServer, revision, avatar, origin, canBrowse, addingViewer, prompted, settings, onSettings, onClose, onBrowse, onAdd, onAddServer }: {
   store: Vela;
   activeServer: string;
   revision: number;
   avatar?: string;
+  origin?: string;
   canBrowse: boolean;
   addingViewer: boolean;
   prompted: boolean;
@@ -44,7 +45,7 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
   const { viewport } = useHost();
   const scale = sheetScale(viewport.height, viewport.tvInterfaceSize);
   const sectionGap = 10 * scale;
-  const choices = viewerChoices(servers, activeServer, groupChoices, avatar);
+  const choices = viewerChoices(servers, activeServer, groupChoices, avatar, origin);
   const currentId = choices.find(choice => choice.current)?.id;
   const canDismissOnActive = !prompted && !addingViewer;
 

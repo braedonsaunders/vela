@@ -2,7 +2,7 @@
 // live TV, telemetry, appearance and the string catalogs. No React, no DOM, no React Native;
 // the React bindings are `@vela/core/react`.
 export { artworkURL, type Images } from './discovery/artwork';
-export { card, detailDateDisplay, detailModel, entry, feedRow, homeModel, libraryLiveCard, withDateDisplay, withPlaybackDuration } from './discovery/models';
+export { card, detailDateDisplay, detailModel, entry, feedRow, homeModel, libraryLiveCard, viewerAvatar, withDateDisplay, withPlaybackDuration } from './discovery/models';
 export { adoptRows, drawnAs, refreshCards, refreshRows } from './discovery/progress';
 export { clock, duration, localeContext, minute, msg, number, numeral, percent, plural, relativeTime, second, setLocale, time, withLocale } from './i18n';
 export { calendarDay, dateText } from './i18n/date';
