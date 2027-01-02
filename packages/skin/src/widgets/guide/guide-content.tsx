@@ -339,12 +339,13 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const groupPanel = useGuideGroupPanel(phone && visible && !nativeGroupControls, groupWidth, still);
   const shownFilter = fallsBack ? 'all' as ChannelFilter : filter;
   const tvGroupNames = useMemo(() => model.groups.filter(group => tvGroupIndex?.has(`group:${group}`)), [model.groups, tvGroupIndex]);
-  const showTvGroups = useCallback(() => tvGroups.show(shownFilter === 'listed' ? 'all' : shownFilter),
-    [tvGroups.show, shownFilter]);
+  const openGroup = shownFilter === 'listed' ? 'all' : shownFilter;
+  const showTvGroups = useCallback(() => tvGroups.show(openGroup), [tvGroups.show, openGroup]);
   const commitTvGroup = (next: ChannelFilter) => {
     if (next !== 'listed') {
       setFilter(next);
-      tvGroups.finish(rowsForGroup(next)[0]?.id);
+      // The group the guide already shows keeps its place; another one starts at its first channel.
+      tvGroups.finish(next === openGroup ? undefined : rowsForGroup(next)[0]?.id);
     }
   };
   const shownTab = fallsBack ? '' : tabOn;

@@ -23,12 +23,15 @@ const epoch = Date.now() - (timeshiftMinutes ? (Number.isFinite(ageMinutes) && a
  * another one takes the session over (serveTakeover).
  * stallEvery, stallSeconds: every so many seconds nothing new is published for so long, and then all of it at
  * once, as a provider that hiccups: a player runs dry and is left that much further behind.
+ * stallAt: the same once, from this wall-clock instant; `stallNow: seconds` in the request starts one.
  */
-export const liveFaults = { gapEvery: 0, delayEvery: 0, delayMs: 8000, mediaLeadSeconds: 0, rewindSegments: 0, pluto: 0, takeoverSeconds: 0, stallEvery: 0, stallSeconds: 0 };
+export const liveFaults = { gapEvery: 0, delayEvery: 0, delayMs: 8000, mediaLeadSeconds: 0, rewindSegments: 0, pluto: 0, takeoverSeconds: 0, stallEvery: 0, stallSeconds: 0, stallAt: 0 };
 /** The newest published segment's sequence number. */
 export const edgeSequence = (now = Date.now()) => {
-  const every = liveFaults.stallEvery * 1000, into = every ? (now - epoch) % every : 0;
-  return Math.floor((now - epoch - (every && into < liveFaults.stallSeconds * 1000 ? into : 0)) / 4000);
+  const every = liveFaults.stallEvery * 1000;
+  const into = every ? (now - epoch) % every : liveFaults.stallAt ? now - liveFaults.stallAt : 0;
+  const missing = into > 0 && into < liveFaults.stallSeconds * 1000 ? into : 0;
+  return Math.floor((now - epoch - missing) / 4000);
 };
 /** The segment carrying a wall-clock instant (negative before the broadcast began: the archive). */
 export const sequenceAt = (ms: number) => Math.floor((ms - epoch) / 4000);

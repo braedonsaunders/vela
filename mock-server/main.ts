@@ -2316,7 +2316,7 @@ async function dispatch(req: Request): Promise<Response> {
       return json({ changedChannels, changedListing: resetListings || changedListing });
     }
     if (req.method === 'GET' && url.pathname === '/__admin/live-faults') return json(liveFaults);
-    if (req.method === 'POST' && url.pathname === '/__admin/live-faults') { const data = await req.json(); for (const key of Object.keys(liveFaults) as (keyof typeof liveFaults)[]) if (Number.isFinite(data[key]) && data[key] >= 0) liveFaults[key] = Math.min(60000, Math.floor(data[key])); return json(liveFaults); }
+    if (req.method === 'POST' && url.pathname === '/__admin/live-faults') { const data = await req.json(); for (const key of Object.keys(liveFaults) as (keyof typeof liveFaults)[]) if (Number.isFinite(data[key]) && data[key] >= 0) liveFaults[key] = Math.min(60000, Math.floor(data[key])); if (data.stallNow > 0) { liveFaults.stallAt = Date.now(); liveFaults.stallSeconds = Math.min(600, data.stallNow); } return json(liveFaults); }
     if (url.pathname === '/__admin/audio-shaping') {
       if (req.method === 'POST') {
         const data = await req.json();
