@@ -1315,7 +1315,7 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
         starts.push(item.positionSeconds);
         trace.push(['start', item.id, item.positionSeconds]);
       },
-      stop() { trace.push('stop'); state.playback.plan = null; }, snapshot() {}, publishedSeekRefused() {}, hasFixedQuality: true, onSourceRetry(_: string, run: () => void) { retry = run; return () => {}; }, onLivePictureRecovery() { return () => {}; },
+      stop() { trace.push('stop'); state.playback.plan = null; }, snapshot() {}, publishedSeekRefused() {}, hasFixedQuality: true, retryFrozenPicture() { trace.push('new tune'); return true; }, onSourceRetry(_: string, run: () => void) { retry = run; return () => {}; }, onLivePictureRecovery() { return () => {}; },
     },
   };
   const sessionSlots: unknown[] = [];
@@ -1395,6 +1395,18 @@ function watchPlayer(host: string, start: number, paused: boolean, programme?: '
   };
   p.render();
   return { p, w };
+}
+
+for (const paused of [true, false]) {
+  test('Try again on the reconnecting message asks for the picture, paused=' + paused, async () => {
+    const w = watch(200, paused, 'live');
+    (w.state.playback as { reconnectingPicture?: boolean }).reconnectingPicture = true;
+    w.trace.length = 0;
+    w.renderSession().chrome.retry!();
+    await Promise.resolve();
+    w.renderSession();
+    expect(w.trace).toEqual(paused ? ['new tune', expect.objectContaining({ type: 'play' })] : ['new tune']);
+  });
 }
 
 for (const event of ['source retry', 'sleep timer', 'buffered key']) {

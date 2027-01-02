@@ -151,6 +151,10 @@ export class FrozenLivePicture {
   private pace?: { at: number; behind?: number; played: number };
   /** True while the ordinary watchdog should leave this stall to the ladder. */
   owned = false;
+  /** The player's own word that the viewer paused. The server learns of it a moment later. */
+  paused = false;
+  /** When the viewer last played on from a pause. */
+  private resumedAt = -Infinity;
 
   get repairing(): boolean { return this.step === 'seek' || this.step === 'reopen'; }
   get replacing(): boolean { return this.step === 'replace'; }
@@ -167,6 +171,7 @@ export class FrozenLivePicture {
 
   /** Give a returning picture time to satisfy the healthy rule before spending another session. */
   recoveringPresentation(now: number): boolean {
+    if (now - this.resumedAt <= CONTINUOUS_MS) return true;
     return this.advanced > 0 && now - (this.movedAt ?? -Infinity) <= CONTINUOUS_MS &&
       (!this.frameRepair || this.steadyVideoMs >= STEADY_VIDEO_MS);
   }
@@ -174,6 +179,11 @@ export class FrozenLivePicture {
   /** Whether the viewer sees movement now. A clock that runs over a still image does not count. */
   moving(now: number): boolean {
     return this.advanced > 0 && now - (this.movedAt ?? -Infinity) <= CONTINUOUS_MS && (!this.frameRepair || this.steadyVideoMs > 0);
+  }
+
+  /** Whether the picture has stood long enough to say so. One that only just started to play again has not. */
+  standing(now: number): boolean {
+    return !this.moving(now) && this.movedAt !== undefined && now - this.movedAt >= CONTINUOUS_MS;
   }
 
   /** A repair keeps a deadline even if a failed player never reports again. */
@@ -229,6 +239,8 @@ export class FrozenLivePicture {
 
   sample(sampled: LivePictureSample, now: number): LivePictureAction | undefined {
     let input = sampled;
+    if (this.paused && input.state !== 'paused') this.resumedAt = now;
+    this.paused = input.state === 'paused';
     if (this.step === 'lost' && !this.localRecovery) return;
     const { state } = input;
     const frames = typeof input.frames === 'number' && Number.isFinite(input.frames) && input.frames >= 0

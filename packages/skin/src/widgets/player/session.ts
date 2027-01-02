@@ -609,7 +609,11 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   // An engine failure it can recover from is retried in place; anything else starts over where it stopped.
   const retry = useCallback(() => {
-    if (playback.reconnectingPicture && vela.playback.retryFrozenPicture()) return;
+    if (playback.reconnectingPicture && vela.playback.retryFrozenPicture()) {
+      // A new tune waits while the viewer holds the picture paused. Try again asks for the picture.
+      if (paused.current || viewerPaused.current) send({ type: 'play' });
+      return;
+    }
     if (failure?.recoverable && playback.plan) {
       setFailure(null);
       send({ type: 'retry' });
