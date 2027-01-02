@@ -80,7 +80,6 @@ const PICTURE_RETURNS = 3;
 const STOP_ANSWER_MS = 10_000;
 /** Give the retained guide time to reclaim its preview after the watch route loses focus. */
 const GUIDE_PICTURE_RETURN_MS = 1500;
-const GUIDE_PICTURE_GROW_MS = 32;
 
 interface Stopping {
   plan: PlaybackPlan;
@@ -131,7 +130,6 @@ export class Tile {
   private fullscreen = false;
   private continuousPicture = false;
   private returningPicture?: ReturnType<typeof setTimeout>;
-  private openingWatch?: ReturnType<typeof setTimeout>;
   private mode: LivePreviewMode = 'auto';
   private resumes = false;
   /** The last played channel would not come back: the place stays empty until the viewer picks one. */
@@ -522,16 +520,8 @@ export class Tile {
   watch(channelId: string, promote?: boolean, origin?: GuideWatchOrigin): void {
     this.continuousPicture = !!promote && !!this.held && channelId === this.target;
     this.enterWatch(channelId);
-    const open = () => {
-      this.openingWatch = undefined;
-      if (origin) this.openWatch(channelId, promote, origin);
-      else this.openWatch(channelId, promote);
-    };
-    clearTimeout(this.openingWatch);
-    // The running picture fills the screen first. Building the watch page takes a weak TV box seconds,
-    // and in one step with it the picture would stay small until the page is done.
-    if (this.continuousPicture) this.openingWatch = setTimeout(open, GUIDE_PICTURE_GROW_MS);
-    else open();
+    if (origin) this.openWatch(channelId, promote, origin);
+    else this.openWatch(channelId, promote);
   }
 
   enterWatch(channelId: string): void {
@@ -596,7 +586,6 @@ export class Tile {
   /** Leaving: stop everything, forget the run. A pending stop still completes in the background. */
   dispose(): void {
     this.disposed = true;
-    clearTimeout(this.openingWatch);
     this.inputs = { ...this.inputs, open: false };
     this.fullscreen = false;
     this.drop();

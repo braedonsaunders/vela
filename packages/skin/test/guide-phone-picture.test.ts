@@ -26,11 +26,6 @@ test('opening watch on the previewed channel retains the session and player reco
   expect(tile.view().state).toBe('playing');
   expect(preview?.props.plan).toBe(plan);
   tile.watch('news', true);
-  // The picture has the screen before the watch page is asked for.
-  expect(tile.view().fullscreen).toBe(true);
-  expect(opened).toEqual([]);
-  await new Promise(resolve => setTimeout(resolve, 60));
-  expect(opened).toEqual(['news']);
   tile.update({ open: false, order: ['news'], remembered: '', quiet: false, canPreview: true });
   const duringNavigation = picture(plan.sessionId, false);
   const watch = picture(plan.sessionId, false, plan);

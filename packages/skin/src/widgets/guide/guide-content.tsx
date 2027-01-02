@@ -63,6 +63,9 @@ interface GuideProps {
   canvasScale?: number;
 }
 
+/** Long enough for the grown picture to be drawn before the work behind it starts. */
+const GUIDE_PICTURE_GROW_MS = 32;
+
 export const Guide = memo(function Guide({ active = true, ...props }: GuideProps) {
   const host = useHost();
   const barBottom = usePageTop(host);
@@ -267,6 +270,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const guideChoices = useMemo(() => [{ id: '', label: msg('live.allChannels') },
     ...model.guides.map(guide => ({ id: guide.id, label: guide.name }))], [model.guides]);
   const returnFromPlayback = useRef<GuidePlaybackPlace | null>(null);
+  const growing = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const resetOpening = () => {
     if (handOff) return false;
@@ -495,9 +499,13 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       (current?.channel.id === channelId ? current.programme?.id : undefined) ?? '' };
     // The grid restores its own focus on return. The shell's last press can still be the Live TV tab.
     if (grid.current) notePress(null, '');
-    const promote = !sideways && sharedPicture && phonePicture?.promote(channelId);
-    controller.watch(channelId, Surface?.retainWhileCovered, promote,
+    clearTimeout(growing.current);
+    const open = (promote?: boolean) => controller.watch(channelId, Surface?.retainWhileCovered, promote,
       sideways && controller.guidePreviewEnabled ? 'sideways' : undefined);
+    // The running picture fills the screen by itself first: covering a long guide and building the watch
+    // page take a weak TV box a second and more, and it would stay small until both are done.
+    if (!sideways && sharedPicture && phonePicture?.promote(channelId)) growing.current = setTimeout(() => open(true), GUIDE_PICTURE_GROW_MS);
+    else open();
   }, [controller, Surface, sharedPicture, phonePicture, sideways]);
   /** Channels flicked past in full screen take the guide along: it comes back on the one still playing. */
   const followWatched = () => {
