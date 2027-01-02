@@ -195,6 +195,9 @@ function FastLetterBadge({ layout, top, bottom }: {
     return () => clearTimeout(timer);
   }, [shown, mounted, look.still]);
 
+  useLayoutEffect(() => layout.fastLetter.set(mounted && !!buckets?.length), [layout, mounted, buckets]);
+  useLayoutEffect(() => () => layout.fastLetter.set(false), [layout]);
+
   const opacity = useSharedValue(0);
   useLayoutEffect(() => {
     if (look.still) {

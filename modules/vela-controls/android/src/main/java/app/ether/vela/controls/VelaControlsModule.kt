@@ -20,6 +20,7 @@ class VelaControlsModule : Module() {
       Events("onControlMove")
       Prop("shown") { view: NativeControlsLayer, value: Boolean -> view.show(value) }
       Prop("armed") { view: NativeControlsLayer, value: Boolean -> view.arm(value) }
+      Prop("quietKeys") { view: NativeControlsLayer, value: List<String>? -> view.quietKeys = value ?: emptyList() }
       Prop("still") { view: NativeControlsLayer, value: Boolean -> view.still = value }
       Prop("diagnostics") { view: NativeControlsLayer, value: Boolean -> view.diagnostics = value }
     }
@@ -50,6 +51,7 @@ class VelaControlsModule : Module() {
       Prop("preferred") { view: NativeControlsButton, value: Boolean -> view.prefer(value) }
       Prop("diagnostics") { view: NativeControlsButton, value: Boolean -> view.diagnostics = value }
       Prop("nextForward") { view: NativeControlsButton, value: Int? -> view.nextFocusForwardId = value ?: -1 }
+      Prop("nextDown") { view: NativeControlsButton, value: Int? -> view.nextFocusDownId = value ?: -1 }
       AsyncFunction("focusControl") { view: NativeControlsButton -> view.focusControl() }
     }
   }

@@ -4,7 +4,7 @@ const path = require('node:path');
 const { AndroidConfig, withAndroidColors, withAndroidManifest, withAndroidStyles, withDangerousMod, withMainActivity } = require('expo/config-plugins');
 
 const banner = 'vela_tv_banner';
-const tile = 'vela_tv_tile';
+const icon = 'vela_tv_icon';
 const background = 'splashscreen_background';
 
 function patchHandsetBars(source) {
@@ -49,22 +49,23 @@ module.exports = function withAndroidTVShell(config) {
     const res = path.join(mod.modRequest.platformProjectRoot, 'app/src/main/res');
     const drawable = path.join(res, 'drawable-xhdpi');
     await fs.mkdir(drawable, { recursive: true });
-    for (const [name, file] of [[banner, 'vela-tv-banner.png'], [`${tile}_wide`, 'vela-tv-tile.png']]) {
+    for (const [name, file] of [[banner, 'vela-tv-banner.png'], [`${icon}_clear`, 'vela-tv-icon.png']]) {
       await fs.copyFile(path.join(__dirname, 'assets', file), path.join(drawable, `${name}.png`));
     }
-    for (const [values, target] of [['values', `@drawable/${tile}_wide`], ['values-v31', '@mipmap/ic_launcher']]) {
+    for (const [values, target] of [['values', `@drawable/${icon}_clear`], ['values-v31', '@mipmap/ic_launcher']]) {
       await fs.mkdir(path.join(res, values), { recursive: true });
-      await fs.writeFile(path.join(res, values, `${tile}.xml`),
-        `<resources><item name="${tile}" type="drawable">${target}</item></resources>\n`);
+      await fs.writeFile(path.join(res, values, `${icon}.xml`),
+        `<resources><item name="${icon}" type="drawable">${target}</item></resources>\n`);
     }
     return mod;
   }]);
   config = withAndroidManifest(config, mod => {
-    AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults).$['android:banner'] = `@drawable/${banner}`;
-    // Fire TV's home takes the launched activity's icon for an app that did not come from Amazon's store, and
-    // shows a square one between grey bars. Fire OS is Android 11 or older; Google TV puts the same icon in a
-    // circle, where the wide picture is too small, so Android 12 and newer keep the app's own icon.
-    AndroidConfig.Manifest.getMainActivityOrThrow(mod.modResults).$['android:icon'] = `@drawable/${tile}`;
+    const application = AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults).$;
+    application['android:banner'] = `@drawable/${banner}`;
+    // Fire TV's home ignores the banner of an app that did not come from Amazon's store: it lays the
+    // application's square icon on a grey tile, so there it is the symbol alone, without a ground of its own.
+    // Fire OS is Android 11 or older; Google TV puts the icon in a circle, so Android 12 and newer keep ours.
+    application['android:icon'] = `@drawable/${icon}`;
     return mod;
   });
   config = withAndroidColors(config, mod => {

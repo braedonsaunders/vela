@@ -15,6 +15,9 @@ final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
     private var tooltipView: UILabel?
     private var tooltipDelay: DispatchWorkItem?
     var diagnostics = false
+    #if os(tvOS)
+    private var stepDown: ControlsFocusStep?
+    #endif
 
     private struct Model: Decodable {
         struct Toggle: Decodable {
@@ -22,6 +25,13 @@ final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
             let source: Int
         }
 
+        /// Fills its whole box, with its contents as they are and the outline inside the edge.
+        struct Card: Decodable {
+            let fill: UInt32
+            let focus: UInt32
+        }
+
+        let card: Card?
         let id: String
         let toggle: Toggle?
         let label: String
@@ -50,6 +60,9 @@ final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
         face.zPosition = -1
         layer.insertSublayer(face, at: 0)
         layer.insertSublayer(outline, above: face)
+        #if os(tvOS)
+        stepDown = ControlsFocusStep(.below, of: self, host: appContext)
+        #endif
         isAccessibilityElement = true
         accessibilityTraits = .button
         #if os(iOS)
@@ -108,6 +121,19 @@ final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
 
     private func paintFocus() {
         guard let model else { return }
+        if let card = model.card {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            face.frame = bounds
+            face.cornerRadius = min(model.radius, bounds.height / 2)
+            face.backgroundColor = ControlsModel.color(isFocused ? card.focus : card.fill).cgColor
+            outline.frame = bounds
+            outline.cornerRadius = face.cornerRadius
+            outline.borderWidth = isFocused ? model.outlineWidth : 0
+            outline.borderColor = ControlsModel.color(model.accent).cgColor
+            CATransaction.commit()
+            return
+        }
         let filled = model.filled || model.tv && isFocused
         let width = bounds.width > bounds.height ? bounds.width : model.face
         let radius = min(model.radius, model.face / 2)
@@ -189,6 +215,8 @@ final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
     #if os(tvOS)
     override var canBecomeFocused: Bool { model?.disabled == false }
 
+    func setNextDown(_ value: Int?) { stepDown?.lead(to: value) }
+
     func focusControl() {
         guard canBecomeFocused, window != nil else { return }
         ControlsFocus.request(self)
@@ -196,6 +224,7 @@ final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
+        stepDown?.update()
         if context.nextFocusedView === self {
             preferredPending = false
             reportFocus(true)

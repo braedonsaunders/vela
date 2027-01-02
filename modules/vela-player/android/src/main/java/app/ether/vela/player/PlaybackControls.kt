@@ -15,7 +15,10 @@ object PlaybackControls {
     for (observer in observers) observer.key(root, event)
   }
 
-  interface KeyOwner
+  /** A control the player's own key handling leaves alone: arrows and Select are the system's while it has focus. */
+  interface KeyOwner {
+    val ownsKeys: Boolean get() = true
+  }
   private var keyTime: Long? = null
 
   fun noteKey(uptime: Long) { keyTime = uptime }

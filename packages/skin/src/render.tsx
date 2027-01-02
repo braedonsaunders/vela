@@ -216,6 +216,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
     scrollY: layoutValue(0),
     handleMounted: layoutValue(false),
     visibleItem: layoutValue(0),
+    fastLetter: layoutValue(false),
     lettersShown: layoutValue(false),
     lettersEnterable: layoutValue(false),
     gridLane: layoutValue<GridLane | null | undefined>(undefined, sameGridLane),

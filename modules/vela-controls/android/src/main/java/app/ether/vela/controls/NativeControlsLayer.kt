@@ -79,6 +79,9 @@ internal class NativeControlsLayer(context: Context, appContext: AppContext) :
 
   private var shown = false
   private var armed = false
+  private var woken = false
+  /** Presses that open something else from the bare picture: they leave the controls away. */
+  var quietKeys: List<String> = emptyList()
   private var keyTime = -1L
   var still = false
   var diagnostics = false
@@ -90,10 +93,24 @@ internal class NativeControlsLayer(context: Context, appContext: AppContext) :
 
   fun show(value: Boolean) {
     shown = value
+    woken = false
     paintVisibility(value, instant = value)
   }
 
-  fun arm(value: Boolean) { armed = value }
+  /** A press paints the controls before the player has answered it. When the remote goes elsewhere instead
+   * (a panel opened), no later `shown` takes them away again: they go back to what the player last said. */
+  fun arm(value: Boolean) {
+    armed = value
+    if (value || !woken || shown) return
+    woken = false
+    paintVisibility(false, instant = true)
+  }
+
+  private fun quiet(code: Int): Boolean = !shown && when (code) {
+    KeyEvent.KEYCODE_DPAD_LEFT -> "left" in quietKeys
+    KeyEvent.KEYCODE_DPAD_RIGHT -> "right" in quietKeys
+    else -> false
+  }
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
@@ -112,8 +129,9 @@ internal class NativeControlsLayer(context: Context, appContext: AppContext) :
 
   override fun key(root: View, event: KeyEvent) {
     if (!armed || rootView !== root || !hasWindowFocus() || event.action != KeyEvent.ACTION_DOWN ||
-      event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_MENU) return
+      event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_MENU || quiet(event.keyCode)) return
     if (diagnostics && visibility != VISIBLE) keyTime = event.eventTime
+    if (!shown) woken = true
     paintVisibility(true, instant = true)
   }
 

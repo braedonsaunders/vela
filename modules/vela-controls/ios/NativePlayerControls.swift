@@ -121,24 +121,14 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
     var diagnostics = false { didSet { updateDisplayLink() } }
 
     #if os(tvOS)
-    private let upGuide = UIFocusGuide()
-    private weak var hostContext: AppContext?
-    private var nextUp: Int?
+    private var stepUp: ControlsFocusStep?
     #endif
 
     required init(appContext: AppContext? = nil) {
         super.init(appContext: appContext)
         backgroundColor = .clear
         #if os(tvOS)
-        hostContext = appContext
-        addLayoutGuide(upGuide)
-        NSLayoutConstraint.activate([
-            upGuide.bottomAnchor.constraint(equalTo: topAnchor),
-            upGuide.leadingAnchor.constraint(equalTo: leadingAnchor),
-            upGuide.trailingAnchor.constraint(equalTo: trailingAnchor),
-            upGuide.heightAnchor.constraint(equalToConstant: 1),
-        ])
-        upGuide.isEnabled = false
+        stepUp = ControlsFocusStep(.above, of: self, host: appContext)
         #endif
         for item in [track, buffered, played, markers, segmentLayer, liveDot, halo, thumb, previewImage] { layer.addSublayer(item) }
         for label in [elapsed, duration, finish] {
@@ -473,16 +463,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
     #if os(tvOS)
     override var canBecomeFocused: Bool { active && model != nil }
 
-    func setNextUp(_ value: Int?) {
-        nextUp = value
-        updateUpGuide()
-    }
-
-    private func updateUpGuide() {
-        let destination = isFocused ? nextUp.flatMap { hostContext?.findView(withTag: $0, ofType: UIView.self) } : nil
-        upGuide.preferredFocusEnvironments = destination.map { [$0] } ?? []
-        upGuide.isEnabled = destination != nil
-    }
+    func setNextUp(_ value: Int?) { stepUp?.lead(to: value) }
 
     private func claimFocus() {
         guard preferredPending, !ControlsFocus.waits(for: self, claim: { [weak self] in self?.claimFocus() }) else { return }
@@ -496,7 +477,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
-        updateUpGuide()
+        stepUp?.update()
         if context.nextFocusedView === self {
             preferredPending = false
             reportFocus(true)

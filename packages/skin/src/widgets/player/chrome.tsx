@@ -373,8 +373,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const reminder = useReminderRemote();
   const idle = useIdle(holdsChrome({
     state: view.state, started: playedSession.current === watching,
-    panelOpen: opened !== null || info || !!liveRemote.panel, active: active || hiding, failed: !!failed,
-  }), remote.steps, reminder.yielded);
+    panelOpen: opened !== null || info, active: active || hiding, failed: !!failed,
+  }), remote.steps, reminder.yielded, !!liveRemote.panel);
   const requestStartVersions = (id: string) => {
     if (currentStartVersions?.loading) return;
     setStartVersions({ attempt: startAttempt, loading: true, message: msg('player.start.loadingVersions') });
@@ -1373,7 +1373,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
         <TopBar Layer={state.NativeControlsLayer} Button={state.NativeControlsButton}
-          armed={state.routeFocused !== false && !blocked && !opened && !info && !reminded && !panelHasRemote}
+          armed={state.routeFocused !== false && !blocked && !opened && !info && !reminded && !panelHasRemote} quietKeys={liveRemote.quietKeys}
           menuOpen={!!opened} facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look}
           channel={live.heading?.channel}
           title={pauseHeading?.name || live.heading?.programme || state.title} logo={pauseHeading?.logo}
@@ -1390,7 +1390,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       <View style={[styles.bottom, { bottom: surfaces.lift }, opened !== null && styles.menuAboveStatus,
         transportLayer]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} >
-        <BottomBar remoteElsewhere={info || reminded || panelHasRemote} onInputActivity={steady.nativeActivity} noteNativeSeek={steady.nativeSeek} rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
+        <BottomBar remoteElsewhere={info || reminded || panelHasRemote} quietKeys={liveRemote.quietKeys} onInputActivity={steady.nativeActivity} noteNativeSeek={steady.nativeSeek} rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
           openRowInfo={steady.openRowInfo} recoverRowInfo={steady.recoverRowInfo} openInfo={steady.openInfo}
           look={look}
           state={controlsState}
@@ -1430,7 +1430,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           overlaySwitches={surfaces.switches}
         />
       </View>
-      {liveChannelRow ? <TvLivePlayerRow look={look} channel={live.channelId} remote={liveRemote} bottom={liveRowBottom} timelineNode={timelineNode} onEntryNode={setLiveRowNode} /> : null}
+      {liveChannelRow ? <TvLivePlayerRow look={look} channel={live.channelId} remote={liveRemote} bottom={liveRowBottom} timelineNode={timelineNode} onEntryNode={setLiveRowNode} Card={state.NativeControlsButton} /> : null}
       {liveRemote.panel ? <TvLivePlayerPanels channel={live.channelId} remote={liveRemote} /> : null}
       {/* Single paused accessory row directly above the timeline (Info | Chapters | Up next | Cast).
           Keep it above the transport fade without an elevated full-frame wrapper covering the timeline. */}

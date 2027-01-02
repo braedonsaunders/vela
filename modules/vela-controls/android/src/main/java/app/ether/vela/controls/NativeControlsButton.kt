@@ -46,6 +46,9 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
   private var selectDown = -1L
   var diagnostics = false
 
+  /** A card stands outside the bars, where the player gives keys a meaning of their own (Left on the first one). */
+  override val ownsKeys: Boolean get() = model?.card == null
+
   init {
     setWillNotDraw(false)
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -167,6 +170,7 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
 
   private fun paintFocus() {
     val data = model ?: return
+    if (data.card != null) { invalidate(); return }
     val filled = data.filled || data.tv && isFocused
     val faces = if (childCount == 1) getChildAt(0) as? ViewGroup ?: this else this
     faces.getChildAt(0)?.alpha = if (filled) 0f else 1f
@@ -180,6 +184,7 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
     val data = model ?: return
+    if (data.card != null) { drawCard(canvas, data, data.card); return }
     val face = data.face * density
     val left = if (width > height) 0f else (width - face) / 2
     val right = width - left
@@ -201,6 +206,26 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
       paint.color = data.accent
       canvas.drawRoundRect(left - inset, top - inset, right + inset, bottom + inset, radius, radius, paint)
     }
+    logFocus()
+  }
+
+  /** The whole box, with its contents as they are and the outline inside the edge. */
+  private fun drawCard(canvas: Canvas, data: ButtonModel, card: ButtonModel.Card) {
+    val radius = minOf(data.radius * density, height / 2f)
+    paint.style = Paint.Style.FILL
+    paint.color = if (isFocused) card.focus else card.fill
+    canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radius, radius, paint)
+    if (isFocused) {
+      val line = data.outlineWidth * density
+      paint.style = Paint.Style.STROKE
+      paint.strokeWidth = line
+      paint.color = data.accent
+      canvas.drawRoundRect(line / 2, line / 2, width - line / 2, height - line / 2, radius - line / 2, radius - line / 2, paint)
+    }
+    logFocus()
+  }
+
+  private fun logFocus() {
     if (diagnostics && focusLog) {
       focusLog = false
       PlaybackControls.takeKeyTime()?.let {
@@ -251,9 +276,10 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
     val generation: Int, val id: String, val label: String, val toggle: Toggle?, val ink: Int, val accent: Int, val hover: Int, val popover: Int,
     val tooltip: Boolean, val tooltipFont: String, val tooltipSize: Float,
     val radius: Float, val face: Float, val outlineWidth: Float, val outlineOffset: Float,
-    val filled: Boolean, val selected: Boolean, val disabled: Boolean, val tv: Boolean, val still: Boolean,
+    val filled: Boolean, val selected: Boolean, val disabled: Boolean, val tv: Boolean, val still: Boolean, val card: Card?,
   ) {
     data class Toggle(val session: String, val source: Int)
+    data class Card(val fill: Int, val focus: Int)
 
     companion object {
       fun decode(payload: String): ButtonModel {
@@ -266,7 +292,8 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
           body.getDouble("radius").toFloat(),
           body.getDouble("face").toFloat(), body.getDouble("outlineWidth").toFloat(),
           body.getDouble("outlineOffset").toFloat(), body.getBoolean("filled"), body.getBoolean("selected"),
-          body.getBoolean("disabled"), body.getBoolean("tv"), body.getBoolean("still"))
+          body.getBoolean("disabled"), body.getBoolean("tv"), body.getBoolean("still"),
+          body.optJSONObject("card")?.let { Card(it.getLong("fill").toInt(), it.getLong("focus").toInt()) })
       }
     }
   }

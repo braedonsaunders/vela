@@ -36,7 +36,18 @@ final class NativeControlsLayer: ExpoView, UIGestureRecognizerDelegate {
         }
         return nil
     }
-    var armed = false
+    /// A press paints the controls before the player has answered it. When the remote goes elsewhere instead
+    /// (a panel opened), no later `shown` takes them away again: they go back to what the player last said.
+    var armed = false {
+        didSet {
+            guard !armed, woken, !shown else { return }
+            woken = false
+            paint(false, instant: true)
+        }
+    }
+    /// Presses that open something else from the bare picture: they leave the controls away.
+    var quietKeys: [String] = []
+    private var woken = false
     var still = false
     var diagnostics = false
 
@@ -60,8 +71,17 @@ final class NativeControlsLayer: ExpoView, UIGestureRecognizerDelegate {
 
     @objc private func activateFocusedButton() { focusedButton?.activate() }
 
+    private func quiet(_ press: UIPress) -> Bool {
+        switch press.type {
+        case .leftArrow: return quietKeys.contains("left")
+        case .rightArrow: return quietKeys.contains("right")
+        default: return false
+        }
+    }
+
     private lazy var listener = ControlsWakeRecognizer { [weak self] press in
-        guard let self, self.armed, self.alpha < 1 || self.isHidden else { return }
+        guard let self, self.armed, self.alpha < 1 || self.isHidden, !self.quiet(press) else { return }
+        if !self.shown { self.woken = true }
         self.paint(true, instant: true)
         if self.diagnostics {
             CATransaction.begin()
@@ -109,6 +129,7 @@ final class NativeControlsLayer: ExpoView, UIGestureRecognizerDelegate {
 
     func show(_ value: Bool) {
         shown = value
+        woken = false
         paint(value, instant: value)
     }
 

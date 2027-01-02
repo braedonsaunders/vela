@@ -8,6 +8,7 @@ import { holdBack } from '../../menu-key';
 import { useNativeMixedList, type ListRow } from '../../native-list';
 import { listItemForEvent } from '../../native-list-model';
 import { lastInput, systemTvFocus } from '../../tv-focus';
+import { FocusBand } from '../../blocks/focus';
 import { Button } from '../library/toolbar-controls';
 import { useLook } from './look';
 import { sheetInsets } from './sheet-layout';
@@ -128,11 +129,12 @@ export function ToolbarChoices({ title, anchor, items, selected, onChoose, onClo
 
 export function PanelHeader({ title, onDone, back }: { title: string; onDone(): void; back?: { label: string; onPress(): void } }) {
   const look = useLook();
-  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+  // One band over the whole width: Up from any choice below reaches its buttons, which stand at the edges.
+  return <FocusBand style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
     {back && <Button icon="back" iconOnly label={back.label} onPress={back.onPress} />}
     <Text accessibilityRole="header" style={[look.text({ 'font-size': '18px', 'font-weight': '650' }), { flex: 1 }]}>{title}</Text>
     <Button label={msg('library.done')} quiet onPress={onDone} />
-  </View>;
+  </FocusBand>;
 }
 
 export function Section({ title, children }: { title: string; children: ReactNode }) {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 export const PLAYER_CHROME_IDLE_MS = 3500;
 export const PLAYER_CHROME_TRANSITION_MS = 420;
@@ -16,10 +16,14 @@ export interface Idle {
   hide(reason?: HideReason): void;
 }
 
-export function useIdleVisibility(hold: boolean, delay = PLAYER_CHROME_IDLE_MS): Idle {
+/** `covered`: a panel over the picture has taken the place of the controls. They go as it opens, whatever
+ * holds them, and stay away after it closes until the viewer or a new hold brings them back. */
+export function useIdleVisibility(hold: boolean, delay = PLAYER_CHROME_IDLE_MS, covered = false): Idle {
   const [visible, setVisible] = useState(true);
   const held = useRef(hold);
   held.current = hold;
+  const away = useRef(covered);
+  away.current = covered;
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hiddenBy = useRef<HideReason | null>(null);
   const expire = useCallback(() => {
@@ -29,6 +33,7 @@ export function useIdleVisibility(hold: boolean, delay = PLAYER_CHROME_IDLE_MS):
   }, []);
 
   const wake = useCallback(() => {
+    if (away.current) return false;
     const wasVisible = hiddenBy.current === null;
     hiddenBy.current = null;
     setVisible(true);
@@ -43,8 +48,11 @@ export function useIdleVisibility(hold: boolean, delay = PLAYER_CHROME_IDLE_MS):
     if (hiddenBy.current === null) wake();
   }, [wake]);
 
+  useLayoutEffect(() => { if (covered) hide(); }, [covered, hide]);
+
   useEffect(() => {
     clearTimeout(timer.current);
+    if (away.current) return;
     if (hold) {
       hiddenBy.current = null;
       setVisible(true);
@@ -54,5 +62,5 @@ export function useIdleVisibility(hold: boolean, delay = PLAYER_CHROME_IDLE_MS):
     return () => clearTimeout(timer.current);
   }, [hold, delay, expire]);
 
-  return { visible, hiddenBy: () => hiddenBy.current, wake, stir, hide };
+  return { visible: visible && !covered, hiddenBy: () => hiddenBy.current, wake, stir, hide };
 }

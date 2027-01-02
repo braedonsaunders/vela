@@ -29,6 +29,7 @@ export function LetterHandle({ space, layout, buckets }: {
   const page = host.env.library;
   const still = host.env.still;
   const row = useSyncExternalStore(layout.visibleItem.listen, layout.visibleItem.get);
+  const large = useSyncExternalStore(layout.fastLetter.listen, layout.fastLetter.get);
   const start = page?.jumpStart ?? 0;
   const loadedStart = page?.model?.startOffset ?? 0;
   const loading = !!page?.loading;
@@ -150,7 +151,7 @@ export function LetterHandle({ space, layout, buckets }: {
     <View style={{ position: 'absolute', end: PILL.edge, top: top + (GRAB.height - PILL.height) / 2,
       width: PILL.width, height: PILL.height, borderRadius: PILL.width / 2,
       backgroundColor: drag ? look.ui.accent : look.ui.inkSecondary }} />
-    {bucket && <View testID="library-letter-bubble" pointerEvents="none" style={{
+    {bucket && (!large || drag || pending) && <View testID="library-letter-bubble" pointerEvents="none" style={{
       position: 'absolute', end: GRAB.width + BUBBLE.gap, top: top + (GRAB.height - bubble) / 2,
       width: bubble, height: bubble, borderRadius: bubble / 2,
       alignItems: 'center', justifyContent: 'center', backgroundColor: look.ui.accent,
