@@ -74,12 +74,14 @@ function WebTvList({ rows, initialFocus, selected, rowHeight, onPick, onFocus, o
     if (!element) return;
     cursor.current = index.get(currentId.current) ?? index.get(initial.current) ?? 0;
     let frame = 0;
-    const focus = (attempts = 8) => {
+    const focus = (attempts = 20) => {
       const row = rows[cursor.current];
       if (!row) { element.focus({ preventScroll: true }); return; }
       const target = element.querySelector<HTMLElement>(`#${CSS.escape(railId(row.id))}`);
       target?.focus({ preventScroll: true });
-      if (!target) {
+      // The browser refuses a row that is not there yet, and every row until the panel's entrance has begun:
+      // the panel is hidden up to then.
+      if (!target || document.activeElement !== target) {
         element.focus({ preventScroll: true });
         if (attempts > 0) frame = requestAnimationFrame(() => focus(attempts - 1));
       }
@@ -122,7 +124,7 @@ function WebTvList({ rows, initialFocus, selected, rowHeight, onPick, onFocus, o
         <Press testID={item.testID ?? 'live-tv-panel-row'} label={item.label ?? item.title}
           nativeID={railId(item.id)} onFocus={() => { currentId.current = item.id; setFocused(item.id); }}
           onPress={() => onPick(item.id)}
-          style={focused => ({
+          style={({ focused }) => ({
             height: rowHeight, marginHorizontal: 6, paddingHorizontal: 18, justifyContent: 'center',
             borderRadius: look.radiusControl, backgroundColor: focused ? look.cellHover : selected === item.id ? look.railOn : 'transparent',
           })}>
