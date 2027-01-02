@@ -23,9 +23,9 @@ export function TvGuideViewport({ tv, groupsOpen, panelOpen, still, horizontal, 
 
 const scales: readonly GuideScale[] = ['automatic', 'wider', 'closer'];
 
-export function TvGuideSettings({ look, still, inset, scale, onScale, preview, onPreview,
+export function TvGuideSettings({ look, still, inset, top, scale, onScale, preview, onPreview,
   previews, favouritesFirst, onFavouritesFirst, guides, tab, onTab, close }: {
-  look: GuideLook; still: boolean; inset: number; scale: GuideScale; onScale(scale: GuideScale): void;
+  look: GuideLook; still: boolean; inset: number; top: number; scale: GuideScale; onScale(scale: GuideScale): void;
   preview: LivePreviewMode; previews: readonly LivePreviewMode[]; onPreview(mode: LivePreviewMode): void; favouritesFirst: boolean; onFavouritesFirst(enabled: boolean): void;
   guides: { id: string; label: string }[]; tab: string; onTab(id: string): void; close(): void;
 }) {
@@ -36,7 +36,7 @@ export function TvGuideSettings({ look, still, inset, scale, onScale, preview, o
     { id: 'favourites', title: msg('live.favouritesFirst'), checked: favouritesFirst },
     ...(guides.length <= 1 ? [] : [{ id: 'tab', title: msg('live.guides'), detail: guides.find(guide => guide.id === tab)?.label }]),
   ];
-  return <TvLivePanel look={look} rows={rows} still={still} title={msg('ui.settings')} inset={inset} initialFocus={selected}
+  return <TvLivePanel look={look} rows={rows} still={still} title={msg('ui.settings')} inset={inset} top={top} initialFocus={selected}
     onClose={close} onSide={side => { if (guidePanelAction('settings', side) === 'groups') close(); }}
     onPick={id => {
       setSelected(id);

@@ -140,11 +140,35 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   fun handleGuideBack(event: KeyEvent): Boolean {
     if (!holdBack || !hasGuideFocus()) return false
+    awaitHold(event, backHeld)
     if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
-      val held = event.eventTime - event.downTime >= 350L
+      val held = event.eventTime - event.downTime >= HeldPress.HOLD_MS
       onExit(mapOf("toolbar" to false, "escape" to !held, "heldBack" to held))
     }
     return true
+  }
+
+  private val backHeld = Runnable {
+    if (holdBack && hasGuideFocus() || ownsBackOutside()) {
+      heldPress.spend(holdKey)
+      onExit(mapOf("toolbar" to false, "escape" to false, "heldBack" to true))
+    }
+  }
+  private val selectHeld = Runnable {
+    if (hasGuideFocus() && ready) {
+      heldPress.spend(holdKey)
+      emitProgramme(false, true, "options")
+    }
+  }
+  private var holdKey = KeyEvent.KEYCODE_UNKNOWN
+
+  /** Starts the hold with the press and drops it with the release. */
+  private fun awaitHold(event: KeyEvent, act: Runnable) {
+    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0) return
+    removeCallbacks(act)
+    if (event.action != KeyEvent.ACTION_DOWN || event.isCanceled) return
+    holdKey = event.keyCode
+    postDelayed(act, (HeldPress.HOLD_MS - (SystemClock.uptimeMillis() - event.eventTime)).coerceAtLeast(0L))
   }
 
   /** While the preview plays, a long Back from the page's other controls is the guide's too. */
@@ -154,9 +178,12 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       if (value) outside = WeakReference(this) else if (outside?.get() === this) outside = null
     }
 
+  private fun ownsBackOutside() = holdBackOutside && active && !coveredByPanel && isAttachedToWindow && isShown && hasWindowFocus()
+
   private fun takesBackOutside(event: KeyEvent): Boolean {
-    if (!holdBackOutside || !active || coveredByPanel || !isAttachedToWindow || !isShown || !hasWindowFocus()) return false
-    if (event.action != KeyEvent.ACTION_UP || event.isCanceled || event.eventTime - event.downTime < 350L) return false
+    awaitHold(event, backHeld)
+    if (!ownsBackOutside()) return false
+    if (event.action != KeyEvent.ACTION_UP || event.isCanceled || event.eventTime - event.downTime < HeldPress.HOLD_MS) return false
     onExit(mapOf("toolbar" to false, "escape" to false, "heldBack" to true))
     return true
   }
@@ -166,8 +193,13 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     private const val BROWSING_MS = 1_200L
 
     private var outside: WeakReference<VelaGuideView>? = null
+    private val heldPress = HeldPress()
 
-    /** A short Back, and the press until its release, keep their own way through the page. */
+    /** What is left of a press whose hold has acted, before anything else on screen reads it. */
+    @JvmStatic fun takesSpentPress(event: KeyEvent): Boolean =
+      heldPress.takes(event.keyCode, event.action == KeyEvent.ACTION_DOWN, event.repeatCount)
+
+    /** A short Back, and the press until its hold is up, keep their own way through the page. */
     @JvmStatic fun handleHeldBack(event: KeyEvent): Boolean = outside?.get()?.takesBackOutside(event) == true
   }
 
@@ -533,6 +565,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
         browsing = false
         removeCallbacks(holdPreviewForTravel)
         setPreviewHeld(false)
+        if (keyCode != KeyEvent.KEYCODE_MENU) awaitHold(event, selectHeld)
       }
       else -> {
         if (heldKey == KeyEvent.KEYCODE_UNKNOWN) windowGate.reset()
@@ -566,7 +599,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
           if (began && keyCode == KeyEvent.KEYCODE_DPAD_LEFT && current.listingMinute >= 0 &&
               (minute <= current.listingMinute || selectedCell(current)?.let { current.listingMinute >= it.start && current.listingMinute < it.end } == true)) {
             pendingGroupLeft = true
-            postDelayed(startHeldTime, 350L)
+            postDelayed(startHeldTime, HeldPress.HOLD_MS)
             return true
           }
           if (pendingGroupLeft) return true
@@ -596,11 +629,12 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
     if (!isGuideKey(keyCode) || !active) return super.onKeyUp(keyCode, event)
+    removeCallbacks(selectHeld)
     if (!event.isCanceled && hasGuideFocus()) {
       when (keyCode) {
         KeyEvent.KEYCODE_MENU -> emitProgramme(false, true, "options")
         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-          if (event.eventTime - event.downTime >= 350L) emitProgramme(false, true, "options")
+          if (event.eventTime - event.downTime >= HeldPress.HOLD_MS) emitProgramme(false, true, "options")
           else performClick()
         }
       }
@@ -954,6 +988,8 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private fun stopWork() {
     nameMotion.stop()
     removeCallbacks(startHeldTime)
+    removeCallbacks(backHeld)
+    removeCallbacks(selectHeld)
     travelSpeed = 0.0
     clock.removeFrameCallback(frame)
     removeCallbacks(releasePreview)
