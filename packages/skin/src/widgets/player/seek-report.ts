@@ -24,8 +24,10 @@ export function seekReports() {
           next.state !== 'playing' && next.state !== 'paused') return;
       const from = last;
       last = { session: next.sessionId, position: next.position, at: now };
+      // A seek can be asked for before the first picture is told of.
+      if (!from) return;
       // Another session is another title, unless this one was opened again.
-      if (!from || from.session !== next.sessionId && asked?.reason !== 'reopen') { asked = undefined; return; }
+      if (from.session !== next.sessionId && asked?.reason !== 'reopen') { asked = undefined; return; }
       const moved = next.position - from.position;
       const played = (now - from.at) / 1000 * Math.max(1, next.speed ?? 1);
       if (moved > -JUMP_SECONDS && moved < played + JUMP_SECONDS) return;

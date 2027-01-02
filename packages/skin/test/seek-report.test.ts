@@ -58,3 +58,11 @@ test('a new channel or a pause is no jump, and steps in a row are one way', () =
   seeks.see({ ...at(50), sessionId: 'next' }, 62_500);
   expect(seeks.take()).toEqual({ reason: 'step', fromSeconds: 5, toSeconds: 50 });
 });
+
+test('a seek asked for before the first picture was told of keeps its reason', () => {
+  const seeks = seekReports();
+  seeks.ask('timeline', 0);
+  seeks.see(at(3948), 100);
+  seeks.see(at(360), 300);
+  expect(seeks.take()).toMatchObject({ reason: 'timeline', fromSeconds: 3948, toSeconds: 360 });
+});
