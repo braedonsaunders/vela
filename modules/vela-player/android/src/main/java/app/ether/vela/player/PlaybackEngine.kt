@@ -219,6 +219,7 @@ internal class Media3Engine(
   /** What the live clock runs at; Media3 keeps its own live adjustment out of playbackParameters. */
   @Volatile private var liveClockSpeed = 1f
   private var liveDistance = LiveDistanceLog { Log.i("vela-live", it) }
+  private var liveStandstill = LiveStandstill()
   private var hasManualSpeed = false
   /** Above 1 while the channel makes up time it lost (core live/pace.ts). */
   @Volatile private var catchUpPace = 1f
@@ -709,6 +710,7 @@ internal class Media3Engine(
     liveClockSpeed = 1f
     catchUpPace = 1f
     liveDistance = LiveDistanceLog { Log.i("vela-live", it) }
+    liveStandstill = LiveStandstill()
     startupHasFrame = false
     previewStartup = if (preview) plan?.playActionId?.let(::PreviewStartup) else null
     val builder = MediaItem.Builder().setUri(url).setTag(plan?.selectedPath?.qualityBitrate)
@@ -945,7 +947,10 @@ internal class Media3Engine(
     state.audioWithoutSurface = player.isPlaying && state.audioId != null && videoSurface?.isValid != true
     state.loaded = player.playbackState in listOf(Player.STATE_READY, Player.STATE_ENDED) || state.loaded
     state.paused = !player.playWhenReady && !audioRecovery.resumeAfterNoisy
-    state.pausedForCache = player.playbackState == Player.STATE_BUFFERING
+    val dry = plan?.live == true && liveStandstill.standing(android.os.SystemClock.elapsedRealtime(),
+      player.currentPosition, player.totalBufferedDuration, player.isPlaying)
+    val waiting = player.playbackState == Player.STATE_BUFFERING || dry
+    state.pausedForCache = waiting
     state.finished = player.playbackState == Player.STATE_ENDED
     val windowStart = timeshiftStart(window)
     val positionMs = player.currentPosition
@@ -972,15 +977,17 @@ internal class Media3Engine(
         clock = window.broadcastStartMs()?.let { (System.currentTimeMillis() - it - positionMs) / 1000.0 },
         buffered = player.totalBufferedDuration / 1000.0,
         speed = if (appliedLivePace != 1f) appliedLivePace else liveClockSpeed,
-        waiting = player.playbackState == Player.STATE_BUFFERING,
-      ), player.isPlaying)
+        waiting = waiting,
+      ), player.isPlaying && !dry)
     // The picture stands already, so this is the moment to leave the tunnel: with the first media after the gap.
     if (liveDistance.stalled && player.isTunnelingEnabled && player.totalBufferedDuration >= LEAVE_TUNNEL_BUFFER_MS &&
         tunneledPlayback.leave()) {
       Log.i("vela-media3", "live stall; playing on without tunneling to catch up")
       updateTunneling(player.playbackParameters.speed)
     }
-    if (player.playbackState == Player.STATE_READY) state.reconnecting = false
+    if (player.playbackState == Player.STATE_READY && (plan?.live != true || !player.isPlaying || liveStandstill.moved)) {
+      state.reconnecting = false
+    }
     state.speed = player.playbackParameters.speed.toDouble()
     state.duration = player.duration.takeIf { it != C.TIME_UNSET && it >= 0 }?.div(1000.0)?.let { windowStart?.plus(it) ?: timeline.titleTime(it) }
     state.cacheAhead = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0) / 1000.0

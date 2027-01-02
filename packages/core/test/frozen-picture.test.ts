@@ -294,6 +294,21 @@ test('an outage is waited out, never answered with a step back, and not held aga
   expect(actions).toEqual([]);
 });
 
+test('a player that says it plays with nothing left, and a burst after the gap, are no reason to skip', () => {
+  const picture = new FrozenLivePicture();
+  const actions = [];
+  for (let tick = 0; tick < 480; tick++) {
+    const at = tick / 4;
+    // Nothing new from 40 to 75 s, then all of it at once.
+    const edge = at < 40 ? 20 + at : at < 75 ? 60 : 20 + at;
+    const position = at < 50 ? 10 + at : at < 76 ? 59.8 : at - 16.2;
+    const action = picture.sample({ timeline: 'session', state: 'playing', position, presented: true, frames: Math.round(position * 60),
+      bufferAhead: edge - position, ranges: [{ start: 0, end: edge }], published: true, edge, targetLatency: 6, bytes: at }, at * 1000);
+    if (action) actions.push({ at, ...action });
+  }
+  expect(actions).toEqual([]);
+});
+
 test('a picture that stands at the very end of the media is not sent back', () => {
   const { sample } = clock({ timeline: 'session', state: 'playing', presented: true, published: true, edge: 90, bufferAhead: 9 });
   const actions = Array.from({ length: 12 }, () => sample({ position: 100 })).filter(action => action !== undefined);

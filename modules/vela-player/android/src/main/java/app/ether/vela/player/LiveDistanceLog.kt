@@ -1,5 +1,23 @@
 package app.ether.vela.player
 
+/** Media3 opens a channel again at its very end as ready and playing, although nothing is left to play. */
+internal class LiveStandstill {
+  private var positionMs: Long? = null
+  private var since = 0L
+  /** The playhead has moved since this channel was loaded. */
+  var moved = false
+    private set
+
+  fun standing(nowMs: Long, positionMs: Long, bufferedMs: Long, playing: Boolean): Boolean {
+    if (!playing || positionMs != this.positionMs) {
+      if (playing && this.positionMs != null) moved = true
+      this.positionMs = positionMs
+      since = nowMs
+    }
+    return playing && bufferedMs < 1000 && nowMs - since >= 500
+  }
+}
+
 /** One line a minute, and one for every speed change and stall: how far live playback trails the newest
  * published media and the broadcast clock. A support file then shows whether and why a channel fell back. */
 internal class LiveDistanceLog(private val write: (String) -> Unit) {

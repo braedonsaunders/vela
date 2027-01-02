@@ -797,6 +797,17 @@ private fun tunneledPlaybackRecovery() {
   check(log.stalled)
   log.sample(3000, reading, playing = true)
   check(log.stalled)
+
+  // Ready and playing at the very end of a channel is waiting, until the playhead moves.
+  val stand = LiveStandstill()
+  check(!stand.standing(0, 100, 200, playing = true))
+  check(stand.standing(600, 100, 200, playing = true))
+  check(!stand.moved)
+  check(!stand.standing(800, 100, 9000, playing = true))
+  check(!stand.standing(1000, 300, 9000, playing = true))
+  check(stand.moved)
+  check(!stand.standing(9000, 300, 200, playing = false))
+  check(!stand.standing(9100, 300, 200, playing = true))
 }
 
 private fun tunneledStartupRecovery() {
