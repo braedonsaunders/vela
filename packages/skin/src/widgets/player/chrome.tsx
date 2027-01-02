@@ -717,11 +717,13 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   // end. The claim is let go the moment the flip ends.
   const [flipFocusOwner] = useState(() => ({}));
   const pictureRef = useRef<Focusable>(null);
+  /** The channel and group panels keep the remote until they close: nothing behind them may ask for focus. */
+  const panelHasRemote = !!liveRemote.panel;
   useEffect(() => {
-    if (!flipActive) return;
+    if (!flipActive || panelHasRemote) return;
     remote.requests.claim(PICTURE_TEST_ID, pictureRef.current, flipFocusOwner);
     return () => remote.requests.release(flipFocusOwner, 'flip-ended');
-  }, [flipActive, remote, flipFocusOwner]);
+  }, [flipActive, panelHasRemote, remote, flipFocusOwner]);
   const pictureLaidOut = useRef(false);
   const pictureFocused = useRef(false);
   const timelineRef = useRef<FocusTargetRef | null>(null);
@@ -1328,7 +1330,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
         ref={pictureRef as never}
         // Laid out while the controls hide: the picture asks for focus (Back, above).
         onLayout={() => { pictureLaidOut.current = true; runHandOff({ type: 'laidOut' }); }}
-        focusable={isTvFocus() || liveRemote.active ? stageInputFocusable(idle.visible, kept || hiding || flipActive) : Platform.OS === 'android'}
+        focusable={isTvFocus() || liveRemote.active ? !panelHasRemote && stageInputFocusable(idle.visible, kept || hiding || flipActive) : Platform.OS === 'android'}
         // Focus has left the kept picture: it goes.
         onFocus={() => { pictureFocused.current = true; }}
         onBlur={() => {
@@ -1340,7 +1342,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
         accessibilityElementsHidden={stageHidden || undefined}
         importantForAccessibility={stageHidden ? 'no-hide-descendants' : undefined}
         // A skip button over the hidden chrome takes focus instead, so select skips.
-        hasTVPreferredFocus={picturePreferredFocus(!skip && !reminded && !idle.visible)}
+        hasTVPreferredFocus={picturePreferredFocus(!skip && !reminded && !panelHasRemote && !idle.visible)}
       />}
       {/* A touch on an overlay's control ends a run of picture taps, as one on the chrome's does. */}
       <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onTouchStart={touchInterrupt} onPointerDown={touchInterrupt}>
@@ -1371,7 +1373,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
         <TopBar Layer={state.NativeControlsLayer} Button={state.NativeControlsButton}
-          armed={state.routeFocused !== false && !blocked && !opened && !info && !reminded}
+          armed={state.routeFocused !== false && !blocked && !opened && !info && !reminded && !panelHasRemote}
           menuOpen={!!opened} facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look}
           channel={live.heading?.channel}
           title={pauseHeading?.name || live.heading?.programme || state.title} logo={pauseHeading?.logo}
@@ -1388,14 +1390,14 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       <View style={[styles.bottom, { bottom: surfaces.lift }, opened !== null && styles.menuAboveStatus,
         transportLayer]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} >
-        <BottomBar remoteElsewhere={info || reminded} onInputActivity={steady.nativeActivity} noteNativeSeek={steady.nativeSeek} rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
+        <BottomBar remoteElsewhere={info || reminded || panelHasRemote} onInputActivity={steady.nativeActivity} noteNativeSeek={steady.nativeSeek} rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
           openRowInfo={steady.openRowInfo} recoverRowInfo={steady.recoverRowInfo} openInfo={steady.openInfo}
           look={look}
           state={controlsState}
           view={view}
           visible={idle.visible && (!failed || opened === 'quality')}
           reveal={reveal}
-          informational={flipActive}
+          informational={flipActive || panelHasRemote}
           stepFrom={steady.stepFrom}
           remoteTimeline={remoteTimeline}
           onTimelineFocus={steady.timelineFocus}

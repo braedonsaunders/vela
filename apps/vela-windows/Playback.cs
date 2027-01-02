@@ -267,6 +267,7 @@ internal sealed class Playback : IDisposable
                     "play" or "pause" => Session(type, default),
                     "volume" => mpv.TrySet("volume", Format(Math.Clamp(Num(cmd, "value"), 0, 1) * 100)),
                     "mute" => mpv.TrySet("mute", Get(cmd, "muted").ValueKind == JsonValueKind.True ? "yes" : "no"),
+                    "livePace" => LivePace(Num(cmd, "value")),
                     "speed" => mpv.TrySet("speed", Format(RateLocked() ? 1 : Math.Clamp(Num(cmd, "value"), .25, 4))),
                     _ => false,
                 };
@@ -336,6 +337,13 @@ internal sealed class Playback : IDisposable
     JsonElement SelectedPath() => Get(plan,"paths").ValueKind == JsonValueKind.Array
         ? Get(plan,"paths").EnumerateArray().FirstOrDefault(p => Str(p,"id") == Str(plan,"selectedPathId")) : default;
     /// <summary>Live and anything carrying a live policy play at rate 1; the viewer cannot change the speed.</summary>
+    /// The live clock while a channel makes up lost time. A bitstream to a receiver keeps its own clock.
+    bool LivePace(double value)
+    {
+        if (!LiveTimeline.IsLive(plan)) return true;
+        bool passthrough = mpv.Node("audio-out-params") is JsonElement output && Str(output, "format")?.StartsWith("spdif-", StringComparison.Ordinal) == true;
+        return mpv.TrySet("speed", Format(passthrough || !double.IsFinite(value) ? 1 : Math.Clamp(value, 1, 1.1)));
+    }
     bool RateLocked() => LiveTimeline.IsLive(plan) || Get(plan, "livePolicy").ValueKind == JsonValueKind.Object;
 
     static double? OriginalFrameRate(JsonElement path) => Num(Get(path, "originalVideo"), "frameRate") is var fps && fps > 0 ? fps : null;

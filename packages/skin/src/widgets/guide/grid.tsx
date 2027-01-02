@@ -41,7 +41,8 @@ import { guideScrollHost } from '../../tv-focus';
 interface PendingFocus { index: number; minute: number; after?: string; takeFocus?: boolean; alignTime?: boolean; immediate?: boolean }
 interface GuideDestination { channel: string; programme?: string; minute: number; after?: string }
 
-export interface TvGridPlace { channel: string; minute: number; left: number; topRow: number }
+/** `minute` and `left` count from `startsAt`, which moves when earlier days arrive. */
+export interface TvGridPlace { channel: string; minute: number; left: number; topRow: number; startsAt?: number }
 export interface GridHandle {
   tvPlace?(): TvGridPlace;
   returnTvPlace?(place: TvGridPlace): void;

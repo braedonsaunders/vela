@@ -110,6 +110,9 @@ export type Command = { id: number } & (
   | { type: 'audio'; trackId: string }
   | { type: 'subtitle'; trackId: string | null }
   | { type: 'speed'; value: number }
+  /** The live clock's rate while a channel makes up time it lost (1 = normal). Never the viewer's speed, never
+   * shown as one; an engine that cannot change it here (a bitstream to a receiver) stays at normal speed. */
+  | { type: 'livePace'; value: number }
   | { type: 'subtitleStyle'; value: string }
   /** A delivery choice, 'name=value' (surround=lossless, immersive=off, speakerLayout=7.1.4, dolbyVision=base-layer). */
   | { type: 'outputPreference'; value: string }

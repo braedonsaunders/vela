@@ -404,11 +404,13 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     },
     tvPlace: () => {
       const window = screenWindow();
-      return { channel: nativeChannel.current, minute: time.current, left: window.from, topRow: window.visibleFirst ?? window.first };
+      return { channel: nativeChannel.current, minute: time.current, left: window.from, startsAt: model.startsAt, topRow: window.visibleFirst ?? window.first };
     },
     returnTvPlace(place) {
       const channel = rowIndex.current.has(place.channel) ? place.channel : rows[0]?.id;
-      if (channel) enter(channel, place.minute, true, place.left, false, false, place.topRow);
+      // Earlier days may have arrived under the panel: the same minute then counts from another start.
+      const shift = place.startsAt === undefined || model.startsAt === undefined ? 0 : (place.startsAt - model.startsAt) / 60_000;
+      if (channel) enter(channel, place.minute + shift, true, place.left + shift, false, false, place.topRow);
       else enter(undefined, undefined, true, undefined, true);
     },
     tvHasFocus: () => tvFocused.current,

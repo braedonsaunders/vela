@@ -163,6 +163,7 @@ export async function loadSession(context: HostContext, session: PlaybackSession
   if (session.id !== context.session.current?.id) {
     context.playback.localIntent = undefined;
     context.live.latency.reset(session.livePolicy);
+    context.live.pace = 1;
     context.live.networkRetries = 0;
     // Opening the watch view is a play request. Later ready revisions merely
     // update metadata and must not override an explicit pause.

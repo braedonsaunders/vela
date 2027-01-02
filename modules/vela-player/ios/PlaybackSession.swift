@@ -1086,6 +1086,9 @@ final class PlaybackSession {
             }
             // The quality menu can retry the active path if its decoded output differs from the offer.
             report.sessionCommand(["kind": "switch", "pathId": pathId, "atSeconds": state.position])
+        case "livePace":
+            guard plan?.isLive == true, let value = number(command["value"]) else { return nil }
+            player?.set("live-pace", double: value)
         case "speed":
             guard plan?.isLive != true else {
                 return "Live playback speed is managed automatically"

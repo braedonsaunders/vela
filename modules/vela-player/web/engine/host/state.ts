@@ -147,6 +147,8 @@ export interface HostLifecycleState {
 }
 export interface HostLiveState {
   readonly latency: LiveLatency;
+  /** The live clock's rate: above 1 while the channel makes up time it lost (core live/pace.ts). */
+  pace: number;
   targetSeconds: number;
   networkRetries: number;
   /** Whether the viewer is shown as behind live (held with hysteresis, see behindLive). */

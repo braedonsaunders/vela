@@ -837,6 +837,7 @@ internal class PlayerController(
         speed = value!!
         engine?.speed(speed)
       }
+      "livePace" -> engine?.livePace((command.number("value") ?: 1.0).coerceIn(1.0, 1.1).toFloat())
       "outputPreference" -> return outputPreference(command.text("value") ?: "")
       "pip" -> {
         if (!ownsDisplay || engine == null) return "Picture-in-picture is unavailable"

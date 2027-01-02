@@ -5,9 +5,11 @@ import type { HostContext } from './state';
 import { snapshotBitrate, readPosition } from './position';
 export function adaptLive(context: HostContext) {
   if (!context.session.current?.live) return;
+  const pace = context.live.pace;
   const holdBack = context.media.pipeline?.partHoldBack;
   if (holdBack != null) {
     context.live.targetSeconds = holdBack;
+    context.media.pipeline!.livePlaybackRate = pace;
     return;
   }
   context.live.latency.setPreference(context.session.current.livePolicy);
@@ -36,11 +38,11 @@ export function adaptLive(context: HostContext) {
   context.live.targetSeconds = decision.targetSeconds;
   if (context.media.pipeline) {
     context.media.pipeline.liveTargetSeconds = decision.targetSeconds;
-    context.media.pipeline.livePlaybackRate = decision.playbackRate;
+    context.media.pipeline.livePlaybackRate = pace;
   }
   if (context.media.runtime?.setLiveTarget)
-    context.media.runtime.setLiveTarget(decision.targetSeconds, decision.playbackRate);
-  else if (!context.media.runtime) context.surface.video.playbackRate = decision.playbackRate;
+    context.media.runtime.setLiveTarget(decision.targetSeconds, pace);
+  else if (!context.media.runtime) context.surface.video.playbackRate = pace;
 }
 export function catchUpTarget(context: HostContext): number | null {
   if (!context.session.current?.live) return null;

@@ -101,6 +101,8 @@ final class PlaybackClient {
     private var reportedStarved: Bool?
     private var subscriptions = Set<AnyCancellable>()
     private var liveRateObservation: NSKeyValueObservation?
+    /// What the live clock runs at while a channel makes up time it lost; AVPlayer's own catch-up is never used.
+    private var livePace: Float = 1
     private var liveItemObservation: NSKeyValueObservation?
     private var displayCriteriaObservation: NSKeyValueObservation?
     private var displayObservers: [NSObjectProtocol] = []
@@ -385,6 +387,10 @@ final class PlaybackClient {
             resetSubtitleWindow()
             drawCaptions()
         }
+        if name == "live-pace" {
+            livePace = Float(max(1, min(1.1, double)))
+            applyLivePace()
+        }
         if name == "speed" {
             rate = Float(max(0.5, min(2, double)))
             if !isLive { engine?.setRate(rate) }
@@ -392,6 +398,11 @@ final class PlaybackClient {
         }
         if name == "volume" { volume = Float(double / 100) }
         if name == "volume" { engine?.volume = outputVolume }
+    }
+    /// Writing a rate starts a paused player, so only a playing one is changed.
+    private func applyLivePace() {
+        guard isLive, let player = engine?.currentAVPlayer, player.rate > 0, abs(player.rate - livePace) > 0.001 else { return }
+        player.rate = livePace
     }
     var bufferedSeekRanges: [Range<Double>] {
         guard remoteHLS, let item = engine?.currentAVPlayer?.currentItem else { return [] }
@@ -755,9 +766,9 @@ final class PlaybackClient {
                             if let target { player.currentItem?.preferredForwardBufferDuration = target }
                         }
                     }
-                    self.liveRateObservation = player.observe(\.rate, options: [.initial, .new]) { player, _ in
+                    self.liveRateObservation = player.observe(\.rate, options: [.initial, .new]) { [weak self] _, _ in
                         Task { @MainActor in
-                            if player.rate > 1 { player.rate = 1 }
+                            self?.applyLivePace()
                         }
                     }
                 }

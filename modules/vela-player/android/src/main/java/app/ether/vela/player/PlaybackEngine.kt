@@ -64,6 +64,7 @@ internal interface PlaybackEngine {
   fun subtitleOffset(seconds: Double) {}
   /** Playback speed, pitch kept. The audio output reports the speed it achieved (PlayerState.speed). */
   fun speed(value: Double) {}
+  fun livePace(value: Float) {}
   val assTrackSelected: Boolean
   fun resetBitstreamQuiet() {}
   /** Draws the selected ASS/SSA track at the playing position: -1 none selected, 0 unchanged, 1 drawn, 2 blank. */
@@ -215,14 +216,24 @@ internal class Media3Engine(
 
   @Volatile private var liveCadence: LivePlaylistCadence? = null
   private var appliedLivePace = 1f
+  /** What the live clock runs at; Media3 keeps its own live adjustment out of playbackParameters. */
+  @Volatile private var liveClockSpeed = 1f
+  private var liveDistance = LiveDistanceLog { Log.i("vela-live", it) }
   private var hasManualSpeed = false
+  /** Above 1 while the channel makes up time it lost (core live/pace.ts). */
+  @Volatile private var catchUpPace = 1f
+  /** Building the reserve goes first; making up lost time never runs a low buffer down. */
+  private fun liveRate(bufferedUs: Long): Float {
+    val building = liveCadence?.pace?.speed(bufferedUs) ?: 1f
+    return if (building < 1f) building else if (bufferedUs < LIVE_START_BUFFER_US) 1f else catchUpPace
+  }
   private val liveOffsetControl = DefaultLivePlaybackSpeedControl.Builder().build()
   private val liveSpeed = object : LivePlaybackSpeedControl by liveOffsetControl {
     override fun getTargetLiveOffsetUs(): Long =
       if (liveCadence?.pace != null) liveOffsetControl.targetLiveOffsetUs else C.TIME_UNSET
 
     override fun getAdjustedPlaybackSpeed(liveOffsetUs: Long, bufferedDurationUs: Long): Float =
-      liveCadence?.pace?.speed(bufferedDurationUs) ?: 1f
+      liveRate(bufferedDurationUs).also { liveClockSpeed = it }
   }
 
   private val mediaSources = object : MediaSource.Factory by defaultMediaSources {
@@ -695,6 +706,9 @@ internal class Media3Engine(
     remoteVideo = url.scheme in listOf("http", "https")
     videoTrial.reset()
     loggedLiveWindow = false
+    liveClockSpeed = 1f
+    catchUpPace = 1f
+    liveDistance = LiveDistanceLog { Log.i("vela-live", it) }
     startupHasFrame = false
     previewStartup = if (preview) plan?.playActionId?.let(::PreviewStartup) else null
     val builder = MediaItem.Builder().setUri(url).setTag(plan?.selectedPath?.qualityBitrate)
@@ -893,9 +907,8 @@ internal class Media3Engine(
     // Media3 cannot invoke its live speed controller without PROGRAM-DATE-TIME.
     // The same buffer-based rule works without a wall clock on those playlists.
     if (!hasManualSpeed) {
-      val pace = liveCadence?.pace
-      val speed = if (pace != null && window?.isDynamic == true && window.windowStartTimeMs == C.TIME_UNSET) {
-        if (player.isPlaying) pace.speed(player.totalBufferedDuration * 1000L) else appliedLivePace
+      val speed = if (window?.isDynamic == true && window.windowStartTimeMs == C.TIME_UNSET) {
+        if (player.isPlaying) liveRate(player.totalBufferedDuration * 1000L) else appliedLivePace
       } else 1f
       if (speed != appliedLivePace) {
         appliedLivePace = speed
@@ -953,6 +966,14 @@ internal class Media3Engine(
       if (windowedTrack == null && !imageSubtitleSelected && assTrack == null) onSubtitleCues(player.currentCues)
     }
     state.live = window?.let { readLiveWindow(it, windowStart ?: 0.0) }
+    if (window != null && window.durationMs > 0 && player.playWhenReady) liveDistance.sample(
+      android.os.SystemClock.elapsedRealtime(), LiveDistanceLog.Reading(
+        edge = (window.durationMs - positionMs) / 1000.0,
+        clock = window.broadcastStartMs()?.let { (System.currentTimeMillis() - it - positionMs) / 1000.0 },
+        buffered = player.totalBufferedDuration / 1000.0,
+        speed = if (appliedLivePace != 1f) appliedLivePace else liveClockSpeed,
+        waiting = player.playbackState == Player.STATE_BUFFERING,
+      ), player.isPlaying)
     if (player.playbackState == Player.STATE_READY) state.reconnecting = false
     state.speed = player.playbackParameters.speed.toDouble()
     state.duration = player.duration.takeIf { it != C.TIME_UNSET && it >= 0 }?.div(1000.0)?.let { windowStart?.plus(it) ?: timeline.titleTime(it) }
@@ -1155,6 +1176,10 @@ internal class Media3Engine(
     appliedLivePace = 1f
     updateTunneling(value.toFloat())
     player.playbackParameters = PlaybackParameters(value.toFloat())
+  }
+  override fun livePace(value: Float) {
+    // Neither a tunneled picture nor a bitstream to a receiver can change speed.
+    catchUpPace = if (plan?.live != true || player.isTunnelingEnabled || state.format.passthrough) 1f else value
   }
   override fun warmAdmission(fields: Map<String, Any?>) {
     val active = plan ?: return
