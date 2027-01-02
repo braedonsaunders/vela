@@ -1,4 +1,4 @@
-import { GUIDE_NAME_END_PAUSE, GUIDE_NAME_REST, guideNameTravel } from '../name-motion';
+import { GUIDE_NAME_AGAIN, GUIDE_NAME_END_PAUSE, GUIDE_NAME_REST, guideNameTravel } from '../name-motion';
 
 export type NameSlot = {
   name: string; left: number; top: number; width: number; height: number;
@@ -22,11 +22,15 @@ export class WebGuideNameMotion {
     this.stop();
     if (candidate === undefined) return;
     this.candidate = candidate;
+    this.wait(read, GUIDE_NAME_REST);
+  }
+
+  private wait(read: () => NameSlot | undefined, delay: number) {
     this.timer = this.root.ownerDocument.defaultView!.setTimeout(() => {
       this.timer = undefined;
       const slot = read();
-      if (slot) this.start(slot);
-    }, GUIDE_NAME_REST);
+      if (slot) this.start(slot, () => this.wait(read, GUIDE_NAME_AGAIN));
+    }, delay);
   }
 
   stop() {
@@ -48,7 +52,7 @@ export class WebGuideNameMotion {
     this.source = undefined;
   }
 
-  private start(slot: NameSlot) {
+  private start(slot: NameSlot, again: () => void) {
     if (!this.root.isConnected || slot.width <= 0 || slot.height <= 0) return;
     if (!this.clip || !this.text) {
       this.clip = this.root.ownerDocument.createElement('div');
@@ -119,7 +123,7 @@ export class WebGuideNameMotion {
       { transform: end, offset: (travel.duration + GUIDE_NAME_END_PAUSE) / duration, easing: ease },
       { transform: origin, offset: 1 },
     ], duration);
-    this.animation.onfinish = () => this.clear();
+    this.animation.onfinish = () => { this.clear(); again(); };
   }
 
   dispose() { this.stop(); this.clip?.remove(); }

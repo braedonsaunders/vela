@@ -1,5 +1,7 @@
 export const GUIDE_NAME_REST = 1000;
 export const GUIDE_NAME_END_PAUSE = 850;
+/** A long name slides again after this rest, for as long as it stays chosen. The native guides hold the same value. */
+export const GUIDE_NAME_AGAIN = 3000;
 export const GUIDE_NAME_MIN_TRAVEL = 750;
 export const GUIDE_NAME_SPEED = 32;
 

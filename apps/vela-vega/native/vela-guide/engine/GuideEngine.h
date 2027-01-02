@@ -67,6 +67,8 @@ struct GuideEngine {
     NamePhase advanceName(int64_t ns) noexcept;
     std::optional<NameCaption> nameCaption() const noexcept;
     void resetNameMotion() noexcept;
+    /** The caption finished its pass; it may start again after a rest. */
+    void restName(int64_t ns) noexcept;
     std::vector<Event> takeEvents() noexcept;
     // Borrowed until the next prop update or engine destruction.
     std::string_view channelId() const noexcept;

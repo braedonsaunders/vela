@@ -7,7 +7,7 @@ import { useNativeList, type ListRow } from '../../native-list';
 import { solid } from '../../screen/colour';
 import { type GuideLook } from './look';
 import { Line, Press, Progress } from './parts';
-import { GUIDE_NAME_END_PAUSE, GUIDE_NAME_MIN_TRAVEL, GUIDE_NAME_REST, GUIDE_NAME_SPEED } from './name-motion';
+import { GUIDE_NAME_AGAIN, GUIDE_NAME_END_PAUSE, GUIDE_NAME_MIN_TRAVEL, GUIDE_NAME_REST, GUIDE_NAME_SPEED } from './name-motion';
 import { railId } from './geometry';
 import { useSharedGuideNameMotion } from './shared-name-motion';
 import { isOptionsKey } from './tv-guide-keys';
@@ -36,7 +36,7 @@ export function TvLivePanel({ look, rows, title, initialFocus, selected, still, 
     selected: look.railOn, background, separator: look.hairline,
     titleSize: 21, detailSize: 15, titleLines: 1,
     font: look.font(400).fontFamily,
-    nameMotion: still ? undefined : { rest: GUIDE_NAME_REST, pause: GUIDE_NAME_END_PAUSE, minimum: GUIDE_NAME_MIN_TRAVEL, speed: GUIDE_NAME_SPEED },
+    nameMotion: still ? undefined : { rest: GUIDE_NAME_REST, pause: GUIDE_NAME_END_PAUSE, minimum: GUIDE_NAME_MIN_TRAVEL, speed: GUIDE_NAME_SPEED, again: GUIDE_NAME_AGAIN },
   }), [look, still, rowHeight, background]);
   const latest = useRef(onClose);
   latest.current = onClose;

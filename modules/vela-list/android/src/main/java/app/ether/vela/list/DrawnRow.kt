@@ -250,6 +250,7 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
           movingName = null
           nameAnimation = null
           invalidate()
+          if (lit) postDelayed(startName, motion.optLong("again", 3000))
         }
       })
       start()

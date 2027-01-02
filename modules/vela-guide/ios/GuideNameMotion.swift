@@ -92,7 +92,14 @@ final class GuideNameMotion {
         animation.timingFunctions = [ease, CAMediaTimingFunction(name: .linear), ease]
         animation.duration = total
         full.layer.add(animation, forKey: "guideName")
-        let work = DispatchWorkItem { [weak self] in self?.clear() }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.clear()
+            // The name stays chosen: show it once more after a rest (GUIDE_NAME_AGAIN).
+            let again = DispatchWorkItem { [weak self] in self?.start() }
+            self.delay = again
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: again)
+        }
         finish = work
         DispatchQueue.main.asyncAfter(deadline: .now() + total, execute: work)
     }

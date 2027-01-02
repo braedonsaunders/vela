@@ -480,7 +480,13 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         animation.timingFunctions = [ease, CAMediaTimingFunction(name: .linear), ease]
         animation.duration = total
         nameMoving.add(animation, forKey: "listName")
-        let finish = DispatchWorkItem { [weak self] in self?.stopName() }
+        let finish = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.stopName()
+            let again = DispatchWorkItem { [weak self] in self?.animateName(motion) }
+            self.nameWork = again
+            DispatchQueue.main.asyncAfter(deadline: .now() + (motion["again"]?.doubleValue ?? 3000) / 1000, execute: again)
+        }
         nameWork = finish
         DispatchQueue.main.asyncAfter(deadline: .now() + total, execute: finish)
     }

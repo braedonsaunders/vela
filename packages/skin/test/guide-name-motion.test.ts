@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { GUIDE_NAME_REST, guideNameLines, guideNameTravel, restingGuideName } from '../src/widgets/guide/name-motion';
+import { GUIDE_NAME_AGAIN, GUIDE_NAME_REST, guideNameLines, guideNameTravel, restingGuideName } from '../src/widgets/guide/name-motion';
 
 test('guide name moves only when it overflows a positive caption width', () => {
   expect(guideNameTravel(100, 101)).toBeUndefined();
@@ -46,6 +46,31 @@ test('guide name replacement cancels the earlier caption timer', async () => {
   motion.rest('first', () => { started.push('first'); return undefined; });
   motion.stop();
   expect(queued.size).toBe(0);
+});
+
+test('a long guide name slides again after a rest while it stays chosen', async () => {
+  const { WebGuideNameMotion } = await import('../src/widgets/guide/web/name-motion');
+  const queued: { run(): void; delay: number }[] = [];
+  const animations: { onfinish: (() => void) | null; cancel(): void }[] = [];
+  const element = () => ({ style: { setProperty() {} }, setAttribute() {}, append() {}, remove() {}, childElementCount: 1, offsetHeight: 40,
+    animate() { const made = { onfinish: null, cancel() {} }; animations.push(made); return made; } });
+  const root = { isConnected: true, append() {}, ownerDocument: { createElement: element, defaultView: {
+    setTimeout(run: () => void, delay: number) { queued.push({ run, delay }); return queued.length; },
+    clearTimeout() { queued.length = 0; },
+    getComputedStyle: () => ({ width: '200px' }),
+  } } } as unknown as HTMLElement;
+  const motion = new WebGuideNameMotion(root);
+  motion.rest('long', () => ({ name: 'A long channel name', left: 0, top: 0, width: 100, height: 20, font: '', colour: '' }));
+  expect(queued.map(each => each.delay)).toEqual([GUIDE_NAME_REST]);
+  queued.shift()!.run();
+  expect(animations).toHaveLength(1);
+  animations[0]!.onfinish!();
+  expect(queued.map(each => each.delay)).toEqual([GUIDE_NAME_AGAIN]);
+  queued.shift()!.run();
+  expect(animations).toHaveLength(2);
+  animations[1]!.onfinish!();
+  motion.stop();
+  expect(queued).toHaveLength(0);
 });
 
 test('guide name glides only if the two-line rail block truncates', () => {

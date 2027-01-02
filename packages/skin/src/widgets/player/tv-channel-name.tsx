@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { I18nManager, Platform, StyleSheet, Text, View, type TextStyle } from 'react-native';
-import Animated, { Easing, cancelAnimation, useAnimatedStyle, useSharedValue, withDelay, withSequence, withTiming } from 'react-native-reanimated';
-import { GUIDE_NAME_END_PAUSE, GUIDE_NAME_REST, guideNameTravel } from '../guide/name-motion';
+import Animated, { Easing, cancelAnimation, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
+import { GUIDE_NAME_AGAIN, GUIDE_NAME_END_PAUSE, GUIDE_NAME_REST, guideNameTravel } from '../guide/name-motion';
 
 /** The web rail supplies its own measured name layer. Native tiles use the same guide timing. */
 export function TvChannelName({ name, id, font, focused, still }: {
@@ -23,14 +23,16 @@ function NativeChannelName({ name, font }: { name: string; font: TextStyle }) {
     if (!travel) return;
     const shift = I18nManager.isRTL ? travel.distance : -travel.distance;
     const ease = Easing.bezier(0.35, 0, 0.65, 1);
-    x.value = withDelay(GUIDE_NAME_REST, withSequence(
+    x.value = withDelay(GUIDE_NAME_REST, withRepeat(withSequence(
       withTiming(shift, { duration: travel.duration, easing: ease }),
       withDelay(GUIDE_NAME_END_PAUSE, withTiming(0, { duration: travel.duration, easing: ease })),
-    ));
-    showing.value = withDelay(GUIDE_NAME_REST, withSequence(
+      withDelay(GUIDE_NAME_AGAIN, withTiming(0, { duration: 0 })),
+    ), -1));
+    showing.value = withDelay(GUIDE_NAME_REST, withRepeat(withSequence(
       withTiming(1, { duration: 0 }),
       withDelay(2 * travel.duration + GUIDE_NAME_END_PAUSE, withTiming(0, { duration: 0 })),
-    ));
+      withDelay(GUIDE_NAME_AGAIN, withTiming(0, { duration: 0 })),
+    ), -1));
     return () => {
       cancelAnimation(x);
       cancelAnimation(showing);
