@@ -26,7 +26,7 @@ mock.module('expo-crypto', () => ({ getRandomValues() {} }));
 mock.module('expo-constants', () => ({ default: {} }));
 mock.module('expo-modules-core', () => ({ requireNativeViewManager() {}, requireOptionalNativeModule: () => null }));
 mock.module('@vela/player', () => ({
-  canEmbed() {}, canLaunchPluginApp() {}, onPlayerFocusMove() {}, playerPressClaims: {}, PlayerPressScope: {},
+  canEmbed() {}, canLaunchPluginApp() {}, onPlayerFocusMove() {}, playerPressClaims: {}, PlayerPressScope: {}, PlayerMenuFrame: undefined,
   remoteTraceClock() {}, requestPlayerFocus() {}, traceRemote() {}, VelaPlayer: {}, velaDownloads: {},
   reportsPlayerFocusMoves: () => false, reportsPlayerPressFocus: () => Platform.OS === 'ios',
   onPlayerPressFact: () => () => {},

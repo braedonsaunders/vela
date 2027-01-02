@@ -1547,6 +1547,13 @@ void GuideEngine::resetNameMotion() noexcept {
     if (state) state->resetName();
 }
 
+void GuideEngine::restName(int64_t ns) noexcept {
+    if (!state || !state->nameChecked) return;
+    // advanceName waits one second itself: three in all (GUIDE_NAME_AGAIN).
+    state->nameRest = ns + 2000000000;
+    state->nameChecked = false;
+}
+
 void GuideEngine::draw(DrawSink& sink) noexcept {
     if (!state) return;
     try { state->draw(sink); } catch (...) {}

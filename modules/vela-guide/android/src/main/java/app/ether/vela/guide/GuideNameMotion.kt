@@ -108,6 +108,8 @@ internal class GuideNameMotion(private val host: ViewGroup, private val slot: ()
         override fun onAnimationEnd(animator: Animator) {
           window.visibility = View.INVISIBLE
           animationSet = null
+          // The name stays chosen: show it once more after a rest (GUIDE_NAME_AGAIN).
+          host.postDelayed(begin, 3000)
         }
       })
       start()

@@ -7,7 +7,7 @@ import Constants from 'expo-constants';
 import { AppState, DeviceEventEmitter, Dimensions, Platform, TVEventHandler, type ViewProps } from 'react-native';
 import { canReadBooks } from '../media/experience-capabilities';
 import { platformEmbedsTrailers, type DiagnosticHostFacts, type VelaPlatform } from '@vela/core';
-import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, onPlayerPressFact, playerPressClaims, PlayerPressScope, remoteTraceClock, requestPlayerFocus, reportsPlayerFocusMoves, reportsPlayerPressFocus, traceRemote, VelaPlayer, velaDownloads } from '@vela/player';
+import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, onPlayerPressFact, PlayerMenuFrame, playerPressClaims, PlayerPressScope, remoteTraceClock, requestPlayerFocus, reportsPlayerFocusMoves, reportsPlayerPressFocus, traceRemote, VelaPlayer, velaDownloads } from '@vela/player';
 import { preferFocus, isTvFormFactor, noteInput, reportFocusMove, setPlayerFocusHost, setTvHostFacts, type LibraryPressScopeProps, type TvHostFacts } from '@vela/skin/src/tv-focus';
 import { tvKeyboardEnabled } from '@vela/skin/src/tv-keyboard-preference';
 import type { PrimaryInput } from '@vela/skin/src/host';
@@ -85,7 +85,7 @@ function onBackground(listener: () => void) {
 // (focus-request.ts, back-steps.ts). Android TV and phones: the view's own focus, always granted.
 setPlayerFocusHost(appleTv
   ? {
-      Scope: PlayerPressScope, requestFocus: (target, _ref, scope) => requestPlayerFocus(target, scope), onPressFact: onPlayerPressFact,
+      Scope: PlayerPressScope, MenuFrame: PlayerMenuFrame, requestFocus: (target, _ref, scope) => requestPlayerFocus(target, scope), onPressFact: onPlayerPressFact,
       claims: playerPressClaims,
       onBackground,
     }

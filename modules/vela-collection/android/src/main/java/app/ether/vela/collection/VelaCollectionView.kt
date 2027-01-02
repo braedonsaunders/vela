@@ -261,7 +261,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
-        finishGridFling()
+        // The finger takes the list over while it still counts as moving, so this tap only stops it.
+        finishGridFling(settle = false)
         touchDownX = event.x
         touchDownY = event.y
         val view = header
@@ -762,7 +763,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   private fun startGridFling(velocity: Int) {
-    finishGridFling()
+    finishGridFling(settle = false)
     gridFlingDirection = if (velocity > 0) 1 else -1
     gridArtworkDirection = gridFlingDirection
     gridFlingSpeed = abs(velocity).toFloat()
@@ -785,11 +786,13 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     postOnAnimation(gridFlingFrame)
   }
 
-  private fun finishGridFling() {
+  private fun finishGridFling(settle: Boolean = true) {
     if (gridFlingDirection == 0) return
     removeCallbacks(gridFlingFrame)
     gridScroller.forceFinished(true)
     gridFlingDirection = 0
+    // RecyclerView left the drag to this fling and still reports it. Full posters wait for idle.
+    if (settle) outer.stopScroll()
   }
 
   private fun scrollPreparedGrid(lane: Lane, direction: Int, step: Int, speed: Float) {

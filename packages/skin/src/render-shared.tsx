@@ -138,10 +138,14 @@ export interface RouteLayoutValue {
   lettersEnterable: ReturnType<typeof layoutValue<boolean>>;
   /** Undefined without a library grid, null while the mounted grid measures. */
   gridLane: ReturnType<typeof layoutValue<GridLane | null | undefined>>;
+  /** Measure the mounted grid's lane again: the route moved in the window without a new layout. */
+  measureLane?(): void;
   /** Window y where the route's content stops being covered by the toolbar or shell bar. */
   contentTop?: number;
   toolbar?: HostInstance;
   enterLetters?(): boolean;
+  /** Forget the current fast-scroll gesture (a jumped window reset or programmatic scroll). */
+  resetFastScroll?(): void;
   /** The route's own focus handoff to a jumped window's first poster: it outlives the letter strip. */
   jumpFocus?: { focusAfterJump(targetStart: number): void };
   /** Request focus for the grid's first card, drawing it first if it is not (a grid that draws only

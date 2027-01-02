@@ -35,7 +35,10 @@ const GUIDE_ON_SHOW_MS = 2500;
  * channel was being decided is not taken to it.
  */
 export function openLiveTv(live: LiveController | null, entry: LiveTvEntry, here: () => string): void {
-  const guide = () => switchSection(options => router.push('/live', options));
+  const guide = () => {
+    live?.enterGuide();
+    switchSection(options => router.push('/live', options));
+  };
   const attempt = ++attempts;
   if (!live || entry !== 'last-channel') { guide(); return; }
   const from = here();

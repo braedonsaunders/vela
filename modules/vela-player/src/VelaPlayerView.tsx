@@ -122,6 +122,10 @@ const apple = Platform.OS === 'ios';
  * the player to wrap its picture and controls in. Other hosts have none. */
 export const PlayerPressScope: ComponentType<ViewProps & { scope?: string }> | undefined = apple && Platform.isTV
   ? requireNativeViewManager<ViewProps & { scope?: string }>('VelaPlayer', 'TVPressScope') : undefined;
+/** Apple TV: a frame above the page stack that takes Menu while `takesMenu` (TVMenuFrame.swift): `onMenu` is
+ * a press no player inside it owned. Other hosts send Back to the app wherever focus is. */
+export const PlayerMenuFrame: ComponentType<ViewProps & { takesMenu?: boolean; onMenu?(): void }> | undefined = apple && Platform.isTV
+  ? requireNativeViewManager<ViewProps & { takesMenu?: boolean; onMenu?(): void }>('VelaPlayer', 'TVMenuFrame') : undefined;
 export const liveScrubSeek = (_props: VelaPlayerViewProps) => nativeModule.liveScrubSeek === true;
 export const reportsPlayerPressFocus = () => nativeModule.reportsPressFocus === true;
 export const reportsPlayerFocusMoves = () => nativeModule.reportsFocusMoves === true;

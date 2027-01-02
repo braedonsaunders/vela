@@ -197,4 +197,5 @@ test('guide chrome respects a floating bar, a window inset and the TV focus marg
   expect(guideHeaderSpace(62, 24, false, true, 0)).toEqual({ top: 70, previous: 74, reclaimed: 4 });
   expect(guideHeaderSpace(0, 30, true, false, 0).top).toBe(30);
   expect(guideHeaderSpace(0, 30, true, false, 56).top).toBe(4);
+  expect(guideHeaderSpace(0, 30, true, false, 56, true, true).top).toBe(8);
 });

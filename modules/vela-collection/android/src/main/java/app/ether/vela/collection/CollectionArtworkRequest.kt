@@ -16,8 +16,10 @@ internal fun collectionArtworkRequest(manager: RequestManager, uri: String, head
   val request = manager.asDrawable().load(encoded ?: artworkModel(uri, headers)).override(width, height)
     .downsample(if (fit == "cover") DownsampleStrategy.CENTER_OUTSIDE else DownsampleStrategy.FIT_CENTER)
     .dontTransform()
-  // Glide already owns network coalescing, decoded caches and bounded executors.
-  return if (preview) request.useAnimationPool(true).priority(Priority.HIGH) else request
+  // Glide already owns network coalescing, decoded caches and bounded executors. A preview keeps clear of the
+  // full pictures' threads, on a pool that may read the network: the animation pool may not, and a preview that
+  // did not arrive in one piece failed there and left its connection open.
+  return if (preview) request.useUnlimitedSourceGeneratorsPool(true).priority(Priority.HIGH) else request
 }
 
 // Both the warmer and the mounted card use the same DATA-only Glide job.

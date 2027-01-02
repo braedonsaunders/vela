@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { LibraryJumpBucket, LibraryModel } from '@vela/core';
 import { filteredBy, flipped, jumpIndexEligible, paramsOf, queryOf, sortedBy } from '../../../apps/vela/src/browse/library-query';
-import { activeJumpBucket, bucketAt, currentTitle, firstPosterTarget, handleEnd, handleFraction, handlePresence, handleShowing, HANDLE_COLUMN, HANDLE_HIDE_MS, letterMode, fitLetters, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, snapToPixel, spreadLetters, stripLengths, stripReplacesJump, entersLetterStrip, type LibraryDirectionPress, populatedLetters, tenFootLane, tenFootRows, tenFootUnit, keepRowInView } from '../src/widgets/library/jump-model';
+import { activeJumpBucket, bucketAt, currentTitle, fastScrollWatcher, firstPosterTarget, handleEnd, handleFraction, handlePresence, handleShowing, HANDLE_COLUMN, HANDLE_HIDE_MS, letterMode, fitLetters, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, snapToPixel, spreadLetters, stripLengths, stripReplacesJump, entersLetterStrip, type LibraryDirectionPress, populatedLetters, tenFootLane, tenFootRows, tenFootUnit, keepRowInView } from '../src/widgets/library/jump-model';
 import { bucketAtFraction, handleDrag, handleGrab } from '../src/widgets/library/letter-drag';
 import type { LibraryPage } from '../src/widgets/library/model';
 
@@ -812,6 +812,41 @@ describe('phone letter handle', () => {
     showing.scrolled();
     showing.cancel();
     expect(timers.size).toBe(0);
+  });
+});
+
+describe('fast scroll detection', () => {
+  test('a quick vertical movement triggers once for the whole continuous gesture', () => {
+    const fast = fastScrollWatcher();
+    expect(fast.record(0, 0)).toBe(false);
+    expect(fast.record(60, 50)).toBe(false);
+    expect(fast.record(140, 100)).toBe(true);
+    expect(fast.record(260, 150)).toBe(false);
+    expect(fast.record(380, 200)).toBe(false);
+  });
+
+  test('slow scrolling, direction reversals and quiet gaps do not trigger', () => {
+    const fast = fastScrollWatcher();
+    expect(fast.record(0, 0)).toBe(false);
+    expect(fast.record(10, 100)).toBe(false);
+    expect(fast.record(20, 200)).toBe(false);
+    expect(fast.record(30, 300)).toBe(false);
+    expect(fast.record(20, 340)).toBe(false);
+    expect(fast.record(10, 380)).toBe(false);
+    expect(fast.record(500, 1000)).toBe(false);
+    expect(fast.record(560, 1050)).toBe(false);
+    expect(fast.record(640, 1100)).toBe(true);
+  });
+
+  test('a new gesture after a quiet gap can trigger again, and reset forgets one in progress', () => {
+    const fast = fastScrollWatcher();
+    expect(fast.record(0, 0)).toBe(false);
+    expect(fast.record(150, 100)).toBe(true);
+    expect(fast.record(400, 500)).toBe(false);
+    expect(fast.record(560, 600)).toBe(true);
+    fast.reset();
+    expect(fast.record(1000, 1000)).toBe(false);
+    expect(fast.record(1120, 1100)).toBe(true);
   });
 });
 

@@ -44,7 +44,7 @@ export interface ListLook {
   titleSize: number;
   titleWeight?: string;
   titleLines?: number;
-  nameMotion?: { rest: number; pause: number; minimum: number; speed: number };
+  nameMotion?: { rest: number; pause: number; minimum: number; speed: number; again: number };
   detailSize?: number;
   padding?: number;
   gap?: number;

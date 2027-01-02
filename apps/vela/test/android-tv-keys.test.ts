@@ -79,6 +79,10 @@ test('the native guide and collections refresh preview activity without forwardi
   const collection = source.slice(source.indexOf('"vela-native-collection-card"'), source.indexOf('if (!isVelaTelevision())'));
   expect(guide).toContain('noteVelaNativeRemoteActivity(event)');
   expect(collection).toContain('noteVelaNativeRemoteActivity(event)');
+  // Back is noted before a guide or a held press can take it.
+  const back = source.slice(source.indexOf('if (velaDispatchHomeScroll(event)) return true'), source.indexOf('val listSelect'));
+  expect(back.indexOf('if (isVelaTelevision()) noteVelaNativeRemoteActivity(event)')).toBeGreaterThan(-1);
+  expect(back.indexOf('noteVelaNativeRemoteActivity(event)')).toBeLessThan(back.indexOf('handleGuideBack(event)'));
 });
 
 test('a press swallowed by a focus guide enters the guide, but a scroll or an editor keeps its press', async () => {

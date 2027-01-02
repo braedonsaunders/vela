@@ -7,7 +7,7 @@ import { useNativeList, type ListRow } from '../../native-list';
 import { solid } from '../../screen/colour';
 import { type GuideLook } from './look';
 import { Line, Press, Progress } from './parts';
-import { GUIDE_NAME_END_PAUSE, GUIDE_NAME_MIN_TRAVEL, GUIDE_NAME_REST, GUIDE_NAME_SPEED } from './name-motion';
+import { GUIDE_NAME_AGAIN, GUIDE_NAME_END_PAUSE, GUIDE_NAME_MIN_TRAVEL, GUIDE_NAME_REST, GUIDE_NAME_SPEED } from './name-motion';
 import { railId } from './geometry';
 import { useSharedGuideNameMotion } from './shared-name-motion';
 import { isOptionsKey } from './tv-guide-keys';
@@ -36,7 +36,7 @@ export function TvLivePanel({ look, rows, title, initialFocus, selected, still, 
     selected: look.railOn, background, separator: look.hairline,
     titleSize: 21, detailSize: 15, titleLines: 1,
     font: look.font(400).fontFamily,
-    nameMotion: still ? undefined : { rest: GUIDE_NAME_REST, pause: GUIDE_NAME_END_PAUSE, minimum: GUIDE_NAME_MIN_TRAVEL, speed: GUIDE_NAME_SPEED },
+    nameMotion: still ? undefined : { rest: GUIDE_NAME_REST, pause: GUIDE_NAME_END_PAUSE, minimum: GUIDE_NAME_MIN_TRAVEL, speed: GUIDE_NAME_SPEED, again: GUIDE_NAME_AGAIN },
   }), [look, still, rowHeight, background]);
   const latest = useRef(onClose);
   latest.current = onClose;
@@ -74,12 +74,14 @@ function WebTvList({ rows, initialFocus, selected, rowHeight, onPick, onFocus, o
     if (!element) return;
     cursor.current = index.get(currentId.current) ?? index.get(initial.current) ?? 0;
     let frame = 0;
-    const focus = (attempts = 8) => {
+    const focus = (attempts = 20) => {
       const row = rows[cursor.current];
       if (!row) { element.focus({ preventScroll: true }); return; }
       const target = element.querySelector<HTMLElement>(`#${CSS.escape(railId(row.id))}`);
       target?.focus({ preventScroll: true });
-      if (!target) {
+      // The browser refuses a row that is not there yet, and every row until the panel's entrance has begun:
+      // the panel is hidden up to then.
+      if (!target || document.activeElement !== target) {
         element.focus({ preventScroll: true });
         if (attempts > 0) frame = requestAnimationFrame(() => focus(attempts - 1));
       }
@@ -122,7 +124,7 @@ function WebTvList({ rows, initialFocus, selected, rowHeight, onPick, onFocus, o
         <Press testID={item.testID ?? 'live-tv-panel-row'} label={item.label ?? item.title}
           nativeID={railId(item.id)} onFocus={() => { currentId.current = item.id; setFocused(item.id); }}
           onPress={() => onPick(item.id)}
-          style={focused => ({
+          style={({ focused }) => ({
             height: rowHeight, marginHorizontal: 6, paddingHorizontal: 18, justifyContent: 'center',
             borderRadius: look.radiusControl, backgroundColor: focused ? look.cellHover : selected === item.id ? look.railOn : 'transparent',
           })}>

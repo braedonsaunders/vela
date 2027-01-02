@@ -78,4 +78,33 @@ test('a held key in the TV guide acts while it is still down, and its panels use
   await page.keyboard.up('Escape');
   await page.waitForTimeout(500);
   expect(path()).toMatch(/^\/vela\/watch\//);
+
+  // With motion on the panel slides in, and no browser gives focus to what is still hidden: it has the remote all the same.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await app.open('/vela/live');
+  await expect.poll(inGuide, { timeout: 45_000 }).toBe(true);
+  const row = () => page.evaluate(() => document.activeElement?.id);
+  await page.keyboard.press('ContextMenu');
+  await expect.poll(row).toBe('guide-rail-watch');
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(row).not.toBe('guide-rail-watch');
+  // Only the row with the remote is filled.
+  await expect.poll(() => panel.getByTestId('live-tv-panel-row').evaluateAll(rows =>
+    rows.filter(each => getComputedStyle(each).backgroundColor !== 'rgba(0, 0, 0, 0)').map(each => each.id === document.activeElement?.id))).toEqual([true]);
+
+  // Live TV chosen a second time hands the remote to the guide kept from the first visit.
+  await page.keyboard.press('Escape');
+  await expect.poll(() => panel.count()).toBe(0);
+  await expect.poll(inGuide).toBe(true);
+  for (let visit = 0; visit < 2; visit++) {
+    const home = page.getByRole('link', { name: 'Home', exact: true });
+    await home.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(path).toMatch(/^\/vela\/?$/);
+    const live = page.getByRole('link', { name: 'Live TV', exact: true });
+    await live.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(path).toBe('/vela/live');
+    await expect.poll(inGuide, { timeout: 10_000 }).toBe(true);
+  }
 });

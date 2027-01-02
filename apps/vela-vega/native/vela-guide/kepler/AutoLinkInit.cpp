@@ -378,7 +378,10 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
             name_.stop(parent);
         }
         const bool captionMoving = name_.advance(parent, now);
-        if (changed || held_ || decoding || captionMoving || namePhase == GuideEngine::NamePhase::Waiting) requestFrame();
+        const bool captionEnded = captionMoved_ && !captionMoving;
+        captionMoved_ = captionMoving;
+        if (captionEnded && namePhase == GuideEngine::NamePhase::Resting) drawing_->engine.restName(now);
+        if (changed || held_ || decoding || captionMoving || captionEnded || namePhase == GuideEngine::NamePhase::Waiting) requestFrame();
         return true;
     }
 
@@ -544,6 +547,7 @@ private:
     Ptr<IGraphicsModule> graphics_;
     Ptr<GuideDrawing> drawing_;
     GuideNameOverlay name_;
+    bool captionMoved_ = false;
     Ptr<IDrawableLayer> layer_;
     Ptr<IFocusManager> focus_;
     Ptr<IAccessibilityService> accessibility_;

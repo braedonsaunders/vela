@@ -684,6 +684,10 @@ void viewportDayAndRestingCaption() {
     CHECK(engine.advanceName(2 * second + 1) == Phase::Resting);
     engine.setData("{" + std::string(days) + "\"nameMotion\":true," + data.substr(1));
     CHECK(engine.advanceName(2 * second + 2) == Phase::Resting);
+    engine.restName(2 * second);
+    CHECK(engine.advanceName(5 * second - 1) == Phase::Waiting);
+    CHECK(engine.advanceName(5 * second) == Phase::Start);
+    CHECK(engine.advanceName(5 * second + 1) == Phase::Resting);
 
     CHECK(engine.key(Key::Right, true, 2 * second));
     for (int i = 1; i <= 85; ++i) {

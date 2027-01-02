@@ -126,8 +126,9 @@ export const GUIDE_PREVIEW_GAP = 4;
 
 /** Clear the window inset and whatever part of a floating bar extends into the page. */
 export function guideHeaderSpace(barBottom: number, safeTop: number, flow: boolean, tv: boolean,
-  pageTop = 0, fitted = true) {
-  const gap = tv ? 8 : 4;
+  pageTop = 0, fitted = true, wide = tv) {
+  // A rounded picture that nearly touches the bar looks cut off by it. Only a phone needs those pixels more.
+  const gap = wide ? 8 : 4;
   const safe = Math.max(tv ? 24 : 0, safeTop);
   const previousGap = tv ? 12 : 8;
   const previous = fitted

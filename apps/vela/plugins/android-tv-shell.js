@@ -4,6 +4,7 @@ const path = require('node:path');
 const { AndroidConfig, withAndroidColors, withAndroidManifest, withAndroidStyles, withDangerousMod, withMainActivity } = require('expo/config-plugins');
 
 const banner = 'vela_tv_banner';
+const tile = 'vela_tv_tile';
 const background = 'splashscreen_background';
 
 function patchHandsetBars(source) {
@@ -45,16 +46,25 @@ module.exports = function withAndroidTVShell(config) {
   const color = config.android?.backgroundColor ?? config.backgroundColor ?? '#090b0e';
 
   config = withDangerousMod(config, ['android', async mod => {
-    const drawable = path.join(mod.modRequest.platformProjectRoot, 'app/src/main/res/drawable-xhdpi');
+    const res = path.join(mod.modRequest.platformProjectRoot, 'app/src/main/res');
+    const drawable = path.join(res, 'drawable-xhdpi');
     await fs.mkdir(drawable, { recursive: true });
-    await fs.copyFile(
-      path.join(__dirname, 'assets/vela-tv-banner.png'),
-      path.join(drawable, `${banner}.png`),
-    );
+    for (const [name, file] of [[banner, 'vela-tv-banner.png'], [`${tile}_wide`, 'vela-tv-tile.png']]) {
+      await fs.copyFile(path.join(__dirname, 'assets', file), path.join(drawable, `${name}.png`));
+    }
+    for (const [values, target] of [['values', `@drawable/${tile}_wide`], ['values-v31', '@mipmap/ic_launcher']]) {
+      await fs.mkdir(path.join(res, values), { recursive: true });
+      await fs.writeFile(path.join(res, values, `${tile}.xml`),
+        `<resources><item name="${tile}" type="drawable">${target}</item></resources>\n`);
+    }
     return mod;
   }]);
   config = withAndroidManifest(config, mod => {
     AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults).$['android:banner'] = `@drawable/${banner}`;
+    // Fire TV's home takes the launched activity's icon for an app that did not come from Amazon's store, and
+    // shows a square one between grey bars. Fire OS is Android 11 or older; Google TV puts the same icon in a
+    // circle, where the wide picture is too small, so Android 12 and newer keep the app's own icon.
+    AndroidConfig.Manifest.getMainActivityOrThrow(mod.modResults).$['android:icon'] = `@drawable/${tile}`;
     return mod;
   });
   config = withAndroidColors(config, mod => {

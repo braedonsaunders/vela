@@ -28,6 +28,7 @@ export function useWindowReset(layout: RouteLayoutValue, loadedStart: number, re
     if (previous.current === loadedStart) return;
     previous.current = loadedStart;
     latest.current();
+    layout.resetFastScroll?.();
     layout.visibleItem.set(0);
     layout.scrollToTop?.();
   }, [layout, loadedStart]);

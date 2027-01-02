@@ -5,6 +5,7 @@ import {
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { PlaybackPlan, Snapshot, VelaPlayerViewProps } from '@vela/player-api';
+import { playerFocusHost } from '../../tv-focus';
 import { useGuideCovered, useLiveContext, useLiveTile } from './live';
 import { heldGuidePicture, heldPicturePlayer, keepsGuidePreview, phonePicturePlan, phonePicturePlayer, phonePictureSnapshot } from './phone-picture-plan';
 
@@ -12,7 +13,8 @@ type ViewRef = ComponentRef<typeof View>;
 type Frame = { left: number; top: number; width: number; height: number };
 /** `scale` is what the page draws the slot at: the picture's chrome and corner follow it. */
 type Preview = { frame: Frame; scale: number; geometry: object; radius: number; chrome: ReactNode; shown: boolean; holdWhileHidden?: boolean };
-type Watch = { view: VelaPlayerViewProps; chrome: ReactNode; frame: { top: number; right: number; bottom: number; left: number } };
+/** `onMenu`: a Menu press on a host that gives Back to the page focus is in, for the page this watch stands for. */
+type Watch = { view: VelaPlayerViewProps; chrome: ReactNode; onMenu?(): void; frame: { top: number; right: number; bottom: number; left: number } };
 
 const PictureContext = createContext<{
   measure(anchor: ViewRef, apply: (frame: Frame) => void, transformed?: boolean): void;
@@ -190,6 +192,8 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
   // tvOS takes a view over a control as covering it, drawn or not, and then refuses it the remote. So this
   // layer stands only while it has something to show, and on a TV a preview's layer is as large as its picture.
   const layered = !!heldPlayer || !!player || !!previewPositioned || !!watch;
+  const MenuFrame = playerFocusHost().MenuFrame;
+  const Layer: NonNullable<typeof MenuFrame> = MenuFrame ?? View;
   const fitted = Platform.isTV && !watch && !heldWatch && !pictureInPictureWindow ? previewFrame?.frame : undefined;
   const previewAt = (frame: Frame) => fitted ? { ...frame, left: 0, top: 0 } : frame;
   return <PictureContext.Provider value={slots}><AbovePictureContext.Provider value={above}>
@@ -197,7 +201,8 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
       setLayout(old => old?.left === box.x && old.top === box.y && old.width === box.width && old.height === box.height
         ? old : { left: box.x, top: box.y, width: box.width, height: box.height })}>
       {children}
-      {layered && <View testID="shared-picture" collapsable={false} pointerEvents={Platform.isTV && !watch ? 'none' : 'box-none'}
+      {layered && <Layer testID="shared-picture" collapsable={false} {...(MenuFrame && { takesMenu: !!watch, onMenu: () => watch?.onMenu?.() })}
+        pointerEvents={Platform.isTV && !watch ? 'none' : 'box-none'}
         style={fitted ? { position: 'absolute', ...fitted, zIndex: 1 } : [StyleSheet.absoluteFill, { zIndex: 1 }]}>
         {/* One flat style: React Native compares lists entry by entry, and the picture that grows would lose the
             edges the preview had unset, and stand at no size at all until the watch page is built. */}
@@ -218,7 +223,7 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
         </View>}
         {watch && <View pointerEvents={pictureInPictureWindow ? 'none' : 'auto'}
           style={[StyleSheet.absoluteFill, { zIndex: 1, opacity: pictureInPictureWindow ? 0 : 1 }]}>{watch.chrome}</View>}
-      </View>}
+      </Layer>}
       {pictureInPictureWindow ? null : Object.entries(notices).map(([id, notice]) =>
         <View key={id} pointerEvents="box-none" style={Platform.isTV ? NOTICE_LINE : [StyleSheet.absoluteFill, { zIndex: 2 }]}>{notice}</View>)}
     </View>
@@ -269,9 +274,9 @@ export function PhoneGuidePreviewSlot({ height, radius, shown, chrome, holdWhile
   return <View ref={anchor} collapsable={false} onLayout={measure} style={{ height, aspectRatio: 16 / 9 }}>{children}</View>;
 }
 
-export function PhoneGuideWatchSlot({ view, chrome, frame }: Watch) {
+export function PhoneGuideWatchSlot({ view, chrome, frame, onMenu }: Watch) {
   const setWatch = usePhoneGuidePicture()?.setWatch;
-  useLayoutEffect(() => { setWatch?.({ view, chrome, frame }); }, [setWatch, view, chrome, frame]);
+  useLayoutEffect(() => { setWatch?.({ view, chrome, frame, onMenu }); }, [setWatch, view, chrome, frame, onMenu]);
   useLayoutEffect(() => () => setWatch?.(null), [setWatch]);
   return null;
 }
