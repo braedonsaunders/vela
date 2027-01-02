@@ -165,6 +165,13 @@ export function programmeAt(channel: GuideChannel, minute: number): GuideProgram
 
 export type ChannelFilter = 'all' | 'favourites' | 'listed' | `group:${string}`;
 
+/** Wide TV guides need a search entry button, while regular desktop guides show the field directly. */
+export function wideGuideSearchControls(wideTvToolbar: boolean, searchVisible: boolean) {
+  return wideTvToolbar
+    ? { toggle: true, toolbarField: false, expandedField: searchVisible }
+    : { toggle: false, toolbarField: true, expandedField: false };
+}
+
 /** The rows for a remembered filter and tab, falling back to All channels when none match
  * (no favourites left, or a named Guide that is gone), so the guide never opens empty. The
  * stored choice itself is left alone. */
@@ -187,6 +194,66 @@ export function keeps(channel: GuideChannel, filter: ChannelFilter, tab: string)
   if (filter === 'listed') return !channel.listingsLoaded || channel.listed;
   if (filter.startsWith('group:')) return channel.group === filter.slice(6);
   return true;
+}
+
+type ChannelSearchable = Pick<GuideChannel, 'name' | 'number' | 'group' | 'guideIds' | 'now' | 'next' | 'nextLabel' | 'nowEpisode' | 'nowGenre' | 'programmes'>;
+
+export interface GuideChannelSearchIndex {
+  channels: GuideChannel[];
+  searchable: readonly string[];
+}
+
+function searchText(parts: readonly (string | undefined)[]): string {
+  return parts.filter(Boolean).join(' ').toLowerCase();
+}
+
+function channelSearchParts(channel: ChannelSearchable, guideNames?: ReadonlyMap<string, string>) {
+  const identity = [channel.name, channel.number, channel.group];
+  const programming = [channel.now, channel.next, channel.nextLabel, channel.nowEpisode, channel.nowGenre];
+  if (guideNames) for (const id of channel.guideIds) {
+    const label = guideNames.get(id);
+    if (label) identity.push(label);
+  }
+  for (const programme of channel.programmes) {
+    if (programme.guideGap) continue;
+    programming.push(programme.name, programme.episode, programme.genre);
+  }
+  return { identity: searchText(identity), programming: searchText(programming) };
+}
+
+function textMatches(haystack: string, tokens: readonly string[]): boolean {
+  return tokens.every(token => haystack.includes(token));
+}
+
+/** Matches channel identity and high-signal programme information. */
+export function matchesChannelSearch(channel: ChannelSearchable, query: string, guideNames?: ReadonlyMap<string, string>): boolean {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return true;
+  const parts = channelSearchParts(channel, guideNames);
+  return textMatches(`${parts.identity} ${parts.programming}`, tokens);
+}
+
+/** Build once for a lineup and Guide list; per-keystroke filtering only scans normalized strings. */
+export function indexGuideChannelSearch(channels: GuideChannel[], guides?: readonly { id: string; name: string }[]): GuideChannelSearchIndex {
+  const guideNames = guides?.length ? new Map(guides.map(guide => [guide.id, guide.name])) : undefined;
+  const indexed = channels.map(channel => channelSearchParts(channel, guideNames));
+  return { channels, searchable: indexed.map(item => `${item.identity} ${item.programming}`) };
+}
+
+/** Filters channels by all searchable metadata and loaded guide programmes, keeping identity when idle. */
+export function filterGuideChannels(
+  channels: GuideChannel[],
+  query: string,
+  guides?: readonly { id: string; name: string }[],
+): GuideChannel[] {
+  if (!query.trim()) return channels;
+  return searchGuideChannelIndex(indexGuideChannelSearch(channels, guides), query);
+}
+
+export function searchGuideChannelIndex(index: GuideChannelSearchIndex, query: string): GuideChannel[] {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return index.channels;
+  return index.channels.filter((_, i) => textMatches(index.searchable[i]!, tokens));
 }
 
 /** A channel's two-letter monogram, for a channel without a logo. */

@@ -8,7 +8,7 @@ import type { Card, DetailModel, HeroAction, HomeModel, Person, PreviewGrant, Ra
 import { loudnessOf } from '../audio/sound';
 import { artworkURL, type Images } from './artwork';
 import { seriesOrder } from '../adapter/series';
-import { clock, duration as timeLeft, minute, msg, number, percent, plural, localeContext, withLocale } from '../i18n';
+import { clock, duration as timeLeft, minute, msg, number, percent, plural, time, localeContext, withLocale } from '../i18n';
 import { dateText } from '../i18n/date';
 import { libraryCardArtwork } from '../library-presentation';
 import { pluginLevelsOf } from '../plugin-levels';
@@ -257,9 +257,27 @@ export function entry(item: RowEntry, images?: Images, artWidth = 2560): Card {
     return model;
   }
   if (item.kind === 'channel') {
-    const { id, name, rating, artwork } = item.channel;
-    const art = pictures(artwork, images, artWidth, backdropWidth);
-    return plainCard(id, item.kind, name, rating ?? '', art, item.receiptToken);
+    const { id, name, rating, artwork, current } = item.channel;
+    const channelArt = pictures(artwork, images, artWidth, backdropWidth);
+    if (!channelArt.logo) {
+      const logoWidth = Math.min(800, Math.ceil(artWidth / 3));
+      channelArt.logo = picture(artwork.find(a => a.kind === 'channel'), logoWidth, Math.ceil(logoWidth / 2), images)?.url ?? '';
+    }
+    const model = plainCard(id, item.kind, name, rating ?? '', channelArt, item.receiptToken);
+    if (current?.title) {
+      const startMs = current.start ? Date.parse(current.start) : NaN;
+      const endMs = current.end ? Date.parse(current.end) : NaN;
+      const ended = Number.isFinite(endMs) && endMs <= Date.now();
+      if (!ended) {
+        model.contextParts = [{ label: current.title, select: '' }];
+        model.episodeContext = current.title;
+        model.facts = Number.isFinite(startMs) && Number.isFinite(endMs)
+          ? `${time(startMs)} – ${time(endMs)}`
+          : '';
+        if (current.summary) model.summary = current.summary;
+      }
+    }
+    return model;
   }
   if (item.kind === 'person') {
     const model = plainCard(item.person.id, 'person', item.person.name, '', pictures([], images, artWidth), item.receiptToken);
