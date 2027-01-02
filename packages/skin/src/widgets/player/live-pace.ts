@@ -10,7 +10,7 @@ export interface LivePaceActions {
 
 /** Feeds a channel's reports to core's LivePace and passes on what changes. One per player screen. */
 export function livePaceWatch() {
-  let pace = new LivePace(), session = '', generation = '', sent = 1;
+  let pace = new LivePace(), channel: string | undefined, session = '', generation = '', sent = 1;
   return {
     /** The viewer paused, moved or went to live: where the channel now settles is where it belongs. */
     viewerMoved() { pace.viewerMoved(); },
@@ -18,8 +18,10 @@ export function livePaceWatch() {
       const live = plan?.live;
       if (!plan || !live || live.mode === 'startOver' || next.sessionId !== plan.sessionId) return;
       if (session !== plan.sessionId) {
+        // A session opened again for the same channel goes on where the viewer was, at the distance they had.
+        if (channel === undefined || plan.channelId !== channel) pace = new LivePace();
         session = plan.sessionId;
-        pace = new LivePace();
+        channel = plan.channelId;
         sent = 1;
       }
       const source = `${next.sourceGeneration}:${next.seekGeneration}:${next.strategy}`;

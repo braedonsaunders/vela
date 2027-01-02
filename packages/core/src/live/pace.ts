@@ -34,7 +34,7 @@ const USUAL_LIMIT = 20;
 const START_SLACK = 2.5, STOP_SLACK = 0.5;
 /** Seconds that must be buffered to start and to go on; a channel held closer to live needs less. */
 const START_BUFFER = 6, STOP_BUFFER = 4;
-const FAR = 15, GENTLE = 1.03, BRISK = 1.05;
+const FAR = 6, GENTLE = 1.03, BRISK = 1.05;
 /** Room added after stalls, so the way back does not end where the last stall was. It wears off. */
 const MARGIN_LIMIT = 8, MARGIN_HALF_LIFE_MS = 10 * 60_000;
 /** Faster playback that gains nothing for this long is not being honoured (a bitstream to a receiver). */
