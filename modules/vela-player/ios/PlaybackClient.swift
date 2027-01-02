@@ -103,6 +103,8 @@ final class PlaybackClient {
     private var liveRateObservation: NSKeyValueObservation?
     /// What the live clock runs at while a channel makes up time it lost; AVPlayer's own catch-up is never used.
     private var livePace: Float = 1
+    /// Close to the newest place AVPlayer offers. Reaching it faster than live ends the item.
+    private var atLiveEnd = false
     private var liveItemObservation: NSKeyValueObservation?
     private var displayCriteriaObservation: NSKeyValueObservation?
     private var displayObservers: [NSObjectProtocol] = []
@@ -403,8 +405,9 @@ final class PlaybackClient {
     }
     /// Writing a rate starts a paused player, so only a playing one is changed.
     private func applyLivePace() {
-        guard isLive, let player = engine?.currentAVPlayer, player.rate > 0, abs(player.rate - livePace) > 0.001 else { return }
-        player.rate = livePace
+        guard isLive, let player = engine?.currentAVPlayer, player.rate > 0 else { return }
+        let pace = atLiveEnd ? 1 : livePace
+        if abs(player.rate - pace) > 0.001 { player.rate = pace }
     }
     var bufferedSeekRanges: [Range<Double>] {
         guard remoteHLS, let item = engine?.currentAVPlayer?.currentItem else { return [] }
@@ -568,6 +571,12 @@ final class PlaybackClient {
                     case .ended:
                         if self.received.refusedStatus != nil {
                             Task { @MainActor [weak self] in self?.failPath() }
+                            return
+                        }
+                        // Without an end in its playlist a channel is not over: AVPlayer says so when it has
+                        // played, faster than live, up to the newest place it offers.
+                        if self.isLive, !self.preview, let item = self.lastRemoteHLSItem, item.duration.isIndefinite {
+                            Task { @MainActor [weak self] in self?.failPath(liveStopped: true) }
                             return
                         }
                         if self.retainPausedPicture { self.freezePicture() }
@@ -813,6 +822,8 @@ final class PlaybackClient {
             }
             // AVPlayer moves this end on with the clock even while nothing new is published.
             var edge = CMTimeRangeGetEnd(last).seconds
+            atLiveEnd = edge - now < 1.5
+            if atLiveEnd, livePace > 1 { applyLivePace() }
             if let stopped = playlistStoppedAt {
                 let loaded = loadedEnd(item) ?? stopped
                 if loaded > stopped + 0.5 { playlistStoppedAt = nil } else { edge = max(first.start.seconds, min(edge, loaded)) }
@@ -1220,7 +1231,7 @@ final class PlaybackClient {
         #endif
     }
 
-    private func failPath(readBudgetExpired: Bool = false, refusedStatus: Int? = nil) {
+    private func failPath(readBudgetExpired: Bool = false, refusedStatus: Int? = nil, liveStopped: Bool = false) {
         guard !dead, !failed, !reconnecting || readBudgetExpired || refusedStatus != nil else { return }
         defer { if failed { presentationTimer?.invalidate() } }
         if received.originalLost {
@@ -1259,7 +1270,7 @@ final class PlaybackClient {
             mediaHTTPStatus(code: underlyingError?.code, comment: underlyingError?.localizedDescription) ??
             mediaHTTPStatus(code: typedHTTPCode, comment: remoteHLS ? failure?.message : nil)
         let ioCodes = [-110, -104, -1001, -1005, -1009, -1004]
-        let retryRead = readBudgetExpired || (httpStatus.map(transientMediaHTTPStatus) ??
+        let retryRead = readBudgetExpired || liveStopped || (httpStatus.map(transientMediaHTTPStatus) ??
             (ioCodes.contains(Int(failure?.underlyingCode ?? 0)) || ioCodes.contains(Int(failure?.ffmpegErrorCode ?? 0))))
         if retryRead, !readBudgetExpired, let url {
             let now = ProcessInfo.processInfo.systemUptime

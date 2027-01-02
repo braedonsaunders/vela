@@ -5,7 +5,7 @@ import { LivePace } from '../src/live/pace';
 function channel({ distance = 9, hold = 50, honours = true, holdBack = 0 } = {}) {
   let held = 0;
   const pace = new LivePace();
-  let now = 0, position = 100 - distance, lost = 0, rate = 1, top = 1, stalled = 0;
+  let now = 0, position = 100 - distance, lost = 0, rate = 1, top = 1, stalled = 0, room = Infinity;
   const rejoins: number[] = [];
   const edge = () => 100 + Math.floor(now / 2000) * 2 - held;
   const tick = (waiting = false) => {
@@ -15,6 +15,7 @@ function channel({ distance = 9, hold = 50, honours = true, holdBack = 0 } = {})
       playing: !waiting, waiting });
     rate = decision.rate;
     top = Math.max(top, rate);
+    if (rate > 1) room = Math.min(room, edge() - holdBack - position);
     if (decision.rejoinAt !== undefined) { rejoins.push(decision.rejoinAt); position = decision.rejoinAt; }
     lost = 100 + now / 1000 - position;
   };
@@ -25,6 +26,10 @@ function channel({ distance = 9, hold = 50, honours = true, holdBack = 0 } = {})
     jump(seconds: number) { position += seconds; return this; },
     /** Pieces a source kept back arrive one after the other while the channel plays on. */
     late(seconds: number) { held = seconds; position -= seconds; for (; held > 0; held = Math.max(0, held - 0.5)) tick(); return this; },
+    /** The source publishes nothing while the channel plays on. */
+    pause(seconds: number) { for (let i = 0; i < seconds * 4; i++) { held += 0.25; tick(); } return this; },
+    /** How close to the newest place the engine offers it came while playing faster. */
+    get room() { return room; },
     honour(value: boolean) { honours = value; return this; },
     get behind() { return lost; }, get rate() { return rate; }, get top() { return top; },
     resetTop() { top = 1; return this; },
@@ -112,6 +117,16 @@ test('an engine that leaves its hold-back out of the edge is brought back as wel
   const live = channel({ distance: 12, holdBack: 12 }).play(200);
   expect(live.top).toBe(1);
   expect(live.stall(25).play(900).behind).toBeLessThan(17);
+});
+
+test('the newest place an engine offers is never reached at a faster speed', () => {
+  // AVPlayer ends a channel that does so. The source pauses again while the first gap is still being made up.
+  const live = channel({ distance: 11, holdBack: 12 }).play(200).stall(30).play(120);
+  expect(live.rate).toBeGreaterThan(1);
+  live.pause(32);
+  expect(live.rate).toBe(1);
+  expect(live.room).toBeGreaterThan(1.9);
+  expect(channel({ distance: 11, holdBack: 12 }).play(200).stall(30).play(900).room).toBeGreaterThan(1.9);
 });
 
 test('a picture standing more than half a minute back rejoins instead of creeping', () => {

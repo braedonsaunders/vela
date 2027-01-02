@@ -34,6 +34,8 @@ const USUAL_LIMIT = 20;
 const START_SLACK = 2.5, STOP_SLACK = 0.5;
 /** Seconds that must be buffered to start and to go on; a channel held closer to live needs less. */
 const START_BUFFER = 6, STOP_BUFFER = 4;
+/** AVPlayer offers less than it has loaded, and ends a channel that reaches that place faster than live. */
+const EDGE_ROOM = 2;
 const FAR = 6, GENTLE = 1.03, BRISK = 1.05;
 /** Room added after stalls, so the way back does not end where the last stall was. It wears off. */
 const MARGIN_LIMIT = 8, MARGIN_HALF_LIFE_MS = 10 * 60_000;
@@ -112,8 +114,9 @@ export class LivePace {
     }
     const over = low - this.usual - this.margin;
     const faster = this.rate > 1;
-    const wanted = faster ? over > STOP_SLACK && buffered >= Math.min(STOP_BUFFER, this.usual * 0.5)
-      : over > START_SLACK && buffered >= Math.min(START_BUFFER, Math.max(1, this.usual * 0.7));
+    const room = reading.edge - reading.position;
+    const wanted = room > (faster ? EDGE_ROOM : EDGE_ROOM + 1) && (faster ? over > STOP_SLACK && buffered >= Math.min(STOP_BUFFER, this.usual * 0.5)
+      : over > START_SLACK && buffered >= Math.min(START_BUFFER, Math.max(1, this.usual * 0.7)));
     if (!wanted || this.refused(now)) return this.normal();
     this.rate = over > FAR ? BRISK : GENTLE;
     if (!this.trial || low > this.trial.distance + TRIAL_RISE) this.trial = { at: now, distance: low };
