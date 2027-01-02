@@ -158,7 +158,7 @@ export function TvLivePlayerRow({ channel, remote, bottom, look, timelineNode, o
     name: string; label: string; lit?: boolean; pick(): void; style: ViewStyle & { paddingHorizontal: number; paddingVertical?: number };
   }, children: ReactNode) => {
     const fill = lit ? channelFill : look.popover;
-    const box: ViewStyle = { flex: 1, minWidth: 0, justifyContent: 'center', ...style };
+    const box: ViewStyle = { justifyContent: 'center', ...style };
     return Card ? <NativePlayerCard key={id} Surface={Card} look={look} id={id} label={label} fill={fill} focusFill={focusFill}
       nextDown={timelineNode} onFocusChange={focused => moved(id, name, focused)} onPress={pick}
       style={{ ...box, paddingHorizontal: style.paddingHorizontal + PLAYER_CARD_OUTLINE, paddingVertical: (style.paddingVertical ?? 0) + PLAYER_CARD_OUTLINE }}>
@@ -166,7 +166,7 @@ export function TvLivePlayerRow({ channel, remote, bottom, look, timelineNode, o
     </NativePlayerCard> : <Press key={id} testID={id} focusID={id} nativeID={name ? railId(name) : undefined} nextFocusDown={timelineNode}
       label={label} onFocus={() => moved(id, name, true)} onBlur={() => moved(id, name, false)} onPress={pick}
       style={({ focused }) => ({
-        ...box, borderWidth: PLAYER_CARD_OUTLINE, borderRadius: look.radiusControl,
+        ...box, flex: 1, minWidth: 0, borderWidth: PLAYER_CARD_OUTLINE, borderRadius: look.radiusControl,
         borderColor: focused ? look.accent : 'transparent', backgroundColor: focused ? focusFill : fill,
       })}>{children}</Press>;
   };

@@ -89,11 +89,12 @@ export function NativePlayerCard({ Surface, look, id, label, fill, focusFill, ne
     tv: look.tv, still: look.still, card: { fill, focus: focusFill },
   }), [look, label, id, fill, focusFill]);
   return (
-    <Surface ref={ref} testID={id} preferred={false} nextDown={nextDown} model={model} style={style}
+    <Surface ref={ref} testID={id} preferred={false} nextDown={nextDown} model={model} style={{ flex: 1, minWidth: 0 }}
       diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'}
       onControlFocus={({ nativeEvent: { focused } }) => onFocusChange(focused)}
       onControlPress={event => { if (event.nativeEvent.id === id) onPress(); }}>
-      {children}
+      {/* The host lays out one child, over the whole card. */}
+      <View collapsable={false} pointerEvents="none" aria-hidden style={[{ flex: 1, alignSelf: 'stretch' }, style]}>{children}</View>
     </Surface>
   );
 }

@@ -590,7 +590,7 @@ ${homeScroll}
       if (releaseListSelect || (listSelect && velaListSelectDown && event.repeatCount > 0)) return true
       if (dispatchVelaSearchKey(event)) return true
       app.ether.vela.player.PlaybackControls.observeKey(window.decorView, event)
-      if (currentFocus is app.ether.vela.player.PlaybackControls.KeyOwner) {
+      if ((currentFocus as? app.ether.vela.player.PlaybackControls.KeyOwner)?.ownsKeys == true) {
         when (event.keyCode) {
           android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN,
           android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT,

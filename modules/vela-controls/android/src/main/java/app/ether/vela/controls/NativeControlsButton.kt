@@ -46,6 +46,9 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
   private var selectDown = -1L
   var diagnostics = false
 
+  /** A card stands outside the bars, where the player gives keys a meaning of their own (Left on the first one). */
+  override val ownsKeys: Boolean get() = model?.card == null
+
   init {
     setWillNotDraw(false)
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
