@@ -649,7 +649,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   }, [canvasScale]);
   const canvasSafeTop = viewport.headerTop ?? viewport.insets.top;
   const { top, previous, reclaimed } = guideHeaderSpace(barBottom, canvasSafeTop,
-    flowHeader, tvHeader, pageFrame?.y, fittedHeader || phoneLayout);
+    flowHeader, tvHeader, pageFrame?.y, fittedHeader || phoneLayout, fittedHeader);
   const fallbackPageY = flowHeader ? barBottom : 0;
   const pageY = pageFrame?.y ?? fallbackPageY;
   const [requiredCopy, setRequiredCopy] = useState(0);
@@ -833,7 +833,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           <IconButton look={look} label={msg('live.jumpToNow')} glyph="clock" color={look.now} onPress={jumpNow} phone />
           {guides}
           {!sideways && <IconButton look={look} label={expanded ? msg('live.exitFullGuide') : msg('live.fullGuide')}
-            glyph={expanded ? 'close' : 'layers'} on={expanded} onPress={toggleExpanded} phone />}
+            glyph={expanded ? 'close' : 'expand'} on={expanded} onPress={toggleExpanded} phone />}
           <IconButton look={look} label={msg('live.favourites')} glyph="star-fill" on={favourites}
             color={favourites ? look.accent : look.inkSecondary} onPress={toggleFavourites} phone />
           {nativeGroups ? <IconButton look={look} label={`${msg('live.filter')}: ${filterLabel(shownFilter)}`}
@@ -908,7 +908,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
             <IconButton
               look={look}
               label={expanded ? msg('live.exitFullGuide') : msg('live.fullGuide')}
-              glyph={expanded ? 'close' : 'layers'}
+              glyph={expanded ? 'close' : 'expand'}
               on={expanded}
               onPress={toggleExpanded}
             />
@@ -1171,7 +1171,7 @@ function PhoneGuideToolbar({ look, side, mode, onMode, touch, showGrid, expanded
     selected={viewportDay ?? model.day} onPick={pickDay} covered={covered} />
     : <DayMenu look={look} model={model} viewportDay={viewportDay} onPick={pickDay} covered={covered} />;
   const full = <IconButton look={look} label={msg(expanded ? 'live.exitFullGuide' : 'live.fullGuide')}
-    glyph={expanded ? 'close' : 'layers'} on={expanded} onPress={toggleExpanded} phone />;
+    glyph={expanded ? 'close' : 'expand'} on={expanded} onPress={toggleExpanded} phone />;
   return <View style={{ zIndex: 10, paddingHorizontal: side }}>
     <View onLayout={event => setWidth(event.nativeEvent.layout.width)}
       style={{ flexDirection: 'row', alignItems: 'center', minHeight: PHONE_CONTROL.target, gap }}>
