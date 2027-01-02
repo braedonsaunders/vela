@@ -6,10 +6,11 @@ import type { Person, PlaybackChoices, Sleep, SleepMode, StreamingSettings, Tric
 import { createContext, useContext } from 'react';
 import type { Command, Failure, PlaybackPlan, PlaybackSound, Snapshot } from '@vela/player-api';
 import type { PlayingTitleFacts } from './paused-info-model';
+import type { SeekReason } from '@vela/protocol/types';
 
 type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
 /** A view command before the route numbers it. */
-export type CommandInput = WithoutId<Command> & { bufferedStep?: boolean };
+export type CommandInput = WithoutId<Command> & { bufferedStep?: boolean; reason?: SeekReason };
 
 /** Why playback could not start: all streams in use (capacity), a refusal, or no server. */
 export interface StartFailure {
@@ -122,7 +123,7 @@ export interface PlayerChromeState {
   statsPinned?: boolean;
   pinStats?(pinned: boolean): void;
   nativePlayIntent?(paused: boolean): void;
-  nativeSeekIntent?(seconds: number): void;
+  nativeSeekIntent?(seconds: number, reason?: SeekReason): void;
   send(command: CommandInput): void;
   switchVersion(versionId: string): void;
   useAutomaticVersion?(): void;

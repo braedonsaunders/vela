@@ -158,7 +158,7 @@ export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot
   useEffect(() => {
     if (placeAt === null || !plan || Date.now() - wentLive.current < GO_LIVE_GRACE_MS) return;
     placed.current = plan.sessionId;
-    send?.({ type: 'seek', seconds: placeAt });
+    send?.({ type: 'seek', seconds: placeAt, reason: 'start-over' });
   }, [placeAt, plan?.sessionId]);
   const windowStartAt = Number.isFinite(archiveStart) ? archiveStart : windowEdgeAt - ((window?.edge ?? 0) - (window?.start ?? 0)) * 1000;
   const guideChannel = channelId ? guideClockChannelById(guide, channelId) : undefined;

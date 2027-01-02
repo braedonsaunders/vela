@@ -21,6 +21,24 @@ precondition(scrubTravel(position: 50, start: 0, end: 100, step: 10, held: 0.2, 
 // A slow click is still one step; a hold runs.
 precondition(!remoteHoldRuns(0) && !remoteHoldRuns(0.16) && !remoteHoldRuns(0.4))
 precondition(remoteHoldRuns(0.5) && remoteHoldRuns(2))
+// A channel: a run to the oldest moment never takes the picture there by itself.
+var lost = ScrubChoice()
+lost.step()
+precondition(lost.release() == .commit && lost.reason == "timeline")
+precondition(!lost.run(to: 50, start: 0, live: true) && lost.release() == .commit && lost.reason == "timeline-hold")
+precondition(lost.leave(holding: true) == .cancel && lost.leave(holding: false) == .commit)
+precondition(lost.run(to: 0, start: 0, live: true) && lost.fleeting)
+precondition(lost.release() == .wait && lost.leave(holding: false) == .cancel && lost.leave(holding: true) == .cancel)
+precondition(lost.select() == .commit && lost.reason == "timeline-select")
+var film = ScrubChoice()
+precondition(!film.run(to: 0, start: 0, live: false) && film.release() == .commit)
+// Select twice on a thumb that was not moved leaves the picture where it is.
+var grabbed = ScrubChoice()
+grabbed.grab()
+precondition(grabbed.select() == .cancel)
+grabbed.step()
+precondition(grabbed.select() == .commit && !grabbed.fleeting)
+precondition(grabbed.run(to: 0, start: 0, live: true) && !grabbed.fleeting)
 `);
     const executable = join(scratch, 'scrub');
     const compile = Bun.spawn([compiler!, source, probe, '-o', executable], { stderr: 'pipe' });

@@ -41,6 +41,7 @@ import { useMultiview } from '../multiview/context';
 import { focusZoneProps } from './key-target';
 import { PLAYER_CHROME_TRANSITION_MS } from './idle-visibility';
 import { PlayerControlsLayer } from './controls-layer';
+import type { SeekReason } from '@vela/protocol/types';
 
 /** TV: focus to a control once the one it replaces has left the tree. */
 function focusLater(target: { current: Focusable | null }): void {
@@ -302,7 +303,7 @@ export const TopBar = memo(function TopBar({ menuOpen, look, channel, title, log
 interface BottomProps {
   remoteElsewhere?: boolean;
   onInputActivity?(): void;
-  noteNativeSeek?(seconds: number): void;
+  noteNativeSeek?(seconds: number, reason?: SeekReason): void;
   closeButton: React.RefObject<Focusable | null>;
   rowInfoAvailable: boolean;
   nextTab?: number;
@@ -348,7 +349,7 @@ interface BottomProps {
   bottomInset?: number;
   send(command: CommandInput): void;
   toggleFullscreen(): void;
-  seek(seconds: number): void;
+  seek(seconds: number, reason?: SeekReason): void;
   seekBy(seconds: number): void;
   toggle(menu: Exclude<Opened, null>, from?: string): void;
   closeMenu(): void;
@@ -506,7 +507,7 @@ export function BottomBar(props: BottomProps) {
           </View>
         ) : null}
         {props.inlineChapters && view.chapters.length ? (
-          <ChapterStrip look={look} view={view} disabled={blocked} onSeek={props.seek} />
+          <ChapterStrip look={look} view={view} disabled={blocked} onSeek={seconds => props.seek(seconds, 'chapter')} />
         ) : null}
         {props.live.live ? (
           <View
@@ -618,8 +619,8 @@ function NativeTimeline({ look, state, view, blocked, opened, visible, reveal, i
     nextUp={timelineNextFocusUp} preview={preview} onPreview={showPreview}
     onCommit={({ nativeEvent: event }) => {
       if (!sameNativeControlsSource(plan, event) || !Number.isFinite(event.seconds)) return;
-      if (event.handled) noteNativeSeek?.(event.seconds);
-      else seek(event.seconds);
+      if (event.handled) noteNativeSeek?.(event.seconds, event.reason);
+      else seek(event.seconds, event.reason);
       onInputActivity?.();
       onActive(false);
     }}
@@ -732,7 +733,7 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewCle
         timelineOwner={state.timeline}
         remoteTimeline={remoteTimeline}
         onFocusChange={onTimelineFocus}
-        onSeek={seconds => seek(window.start + seconds)}
+        onSeek={(seconds, reason) => seek(window.start + seconds, reason)}
         onActive={onActive}
         onPreviewClearance={onPreviewClearance}
         live={{ start: window.start, label: seconds => time(startsAt + seconds * 1000), color: look.live, atEdge: !window.delayed && !window.startOver }}
@@ -903,7 +904,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
             NativeSlider={remoteVolume} showMutedLevel={!!remoteVolume} hideMute={!!transport && onBar('volume')} />
         </View>;
       case 'chapters':
-        return <ChapterList look={look} view={view} disabled={blocked} onSeek={seek} />;
+        return <ChapterList look={look} view={view} disabled={blocked} onSeek={seconds => seek(seconds, 'chapter')} />;
       case 'subtitles':
         return <SubtitlesMenu look={look} view={view} blocked={blocked} send={send} overlays={overlaySwitches} />;
       case 'audio':
@@ -1026,12 +1027,12 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
         {play}
         {timeline || rewind ? steps : null}
         {timeline && onBar('startOver') ? <ChromeButton look={look} icon="restart" label={msg('ui.startOver')}
-          disabled={blocked} testID="player-start-over" onPress={() => seek(0)} /> : null}
+          disabled={blocked} testID="player-start-over" onPress={() => seek(0, 'start-over')} /> : null}
         {/* An episode's next one, at any time, and after it ends (where it takes TV focus). */}
         {onBar('next') ? props.phoneNext && nextButton ? <View style={{ marginStart: PHONE_NEXT_GAP }}>{nextButton}</View> : nextButton : null}
         {/* On a channel: the programme on air from its start (its start is in the archive); in Start over, back to its beginning. */}
         {archiveStart && onBar('startOver') ? <ChromeButton look={look} icon="restart" label={msg('ui.startOver')}
-          disabled={blocked} testID="player-start-over" onPress={() => seek(live.window!.start)} /> : null}
+          disabled={blocked} testID="player-start-over" onPress={() => seek(live.window!.start, 'start-over')} /> : null}
         {startOverLabel && live.startOver && onBar('startOver') ? <ChromeButton look={look} icon="restart" text={msg('catchUp.startOver')} label={msg('catchUp.startOver')}
           disabled={blocked} testID="player-start-over" onPress={live.startOver} /> : null}
         {!timeline && onBar('channels') ? channels : null}
@@ -1179,7 +1180,7 @@ function PhoneActions({ menuFocus, look, state, view, blocked, live, overlay, se
         {action('channelDown', msg('live.channelDown'), 'player-channel-down', () => live.zap(1), !live.canZap)}
       </> : null}
       {(timeline || typeof atStart === 'number') && yielded('startOver') ? action('restart', msg('ui.startOver'), 'player-start-over',
-        () => seek(typeof atStart === 'number' ? atStart : 0), blocked) : null}
+        () => seek(typeof atStart === 'number' ? atStart : 0, 'start-over'), blocked) : null}
       {!timeline && !live.archive && live.startOver && yielded('startOver') ? action('restart', msg('catchUp.startOver'), 'player-start-over', live.startOver, blocked) : null}
       {timeline && state.nextEpisode && yielded('next', !phoneNext) ? action('next', nextButtonLabel(state.nextEpisode),
         'player-next-episode', phoneNext ?? state.nextEpisode.play) : null}

@@ -148,6 +148,9 @@ internal object LiveTimeline {
     return minOf(maxOf(seconds, window.start), maxOf(window.start, window.edge - 1))
   }
 
+  /** A place older than anything the window still holds. */
+  fun isBefore(window: LiveWindow?, seconds: Double?): Boolean = window != null && seconds != null && seconds < window.start
+
   /** Where a paused live stream resumes when the window slid past its position meanwhile: a little inside
    * the window's start, so the next slide does not take it again at once. Null when still inside. */
   fun resumeTarget(window: LiveWindow, position: Double): Double? {

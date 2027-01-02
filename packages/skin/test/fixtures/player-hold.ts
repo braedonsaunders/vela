@@ -1299,6 +1299,7 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
   const commandIds = new Set<number>();
   let retry!: () => void;
   const trace: unknown[] = [];
+  const observed: { seek?: unknown }[] = [];
   store = {
     getState: () => state,
     client: async () => ({}),
@@ -1315,7 +1316,7 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
         starts.push(item.positionSeconds);
         trace.push(['start', item.id, item.positionSeconds]);
       },
-      stop() { trace.push('stop'); state.playback.plan = null; }, snapshot() {}, publishedSeekRefused() {}, hasFixedQuality: true, onSourceRetry(_: string, run: () => void) { retry = run; return () => {}; }, onLivePictureRecovery() { return () => {}; },
+      stop() { trace.push('stop'); state.playback.plan = null; }, snapshot() {}, publishedSeekRefused() {}, hasFixedQuality: true, async observe(_: string, observation: unknown) { observed.push(observation as typeof observed[number]); }, retryFrozenPicture() { trace.push('new tune'); return true; }, onSourceRetry(_: string, run: () => void) { retry = run; return () => {}; }, onLivePictureRecovery() { return () => {}; },
     },
   };
   const sessionSlots: unknown[] = [];
@@ -1368,7 +1369,12 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
     renderSession().view.onSessionRefresh!({ sessionId });
     await Promise.resolve();
   }
-  return { session, state, commands, renderSession, home, back, report, replace, change, starts, trace, expire, retry };
+  /** What the next report to the server says of a jump. */
+  function told() {
+    renderSession().view.onObservation!({ sessionId: state.playback.plan!.sessionId, observation: {} } as never);
+    return observed.at(-1)?.seek;
+  }
+  return { told, session, state, commands, renderSession, home, back, report, replace, change, starts, trace, expire, retry };
 }
 
 for (const paused of [true, false]) {
@@ -1396,6 +1402,32 @@ function watchPlayer(host: string, start: number, paused: boolean, programme?: '
   p.render();
   return { p, w };
 }
+
+for (const paused of [true, false]) {
+  test('Try again on the reconnecting message asks for the picture, paused=' + paused, async () => {
+    const w = watch(200, paused, 'live');
+    (w.state.playback as { reconnectingPicture?: boolean }).reconnectingPicture = true;
+    w.trace.length = 0;
+    w.renderSession().chrome.retry!();
+    await Promise.resolve();
+    w.renderSession();
+    expect(w.trace).toEqual(paused ? ['new tune', expect.objectContaining({ type: 'play' })] : ['new tune']);
+  });
+}
+
+test('a seek in a rewind window, sent through the server, tells why', () => {
+  const w = watch(3000, false, 'live');
+  w.report(3000);
+  w.session.chrome.send({ type: 'seek', seconds: 400, reason: 'timeline' });
+  advance(1000);
+  w.renderSession();
+  w.report(400);
+  expect(w.told()).toMatchObject({ reason: 'timeline', fromSeconds: 3000, toSeconds: 400 });
+  w.session.chrome.send({ type: 'catchUp' });
+  w.renderSession();
+  w.report(3005);
+  expect(w.told()).toMatchObject({ reason: 'live', toSeconds: 3005 });
+});
 
 for (const event of ['source retry', 'sleep timer', 'buffered key']) {
   test('Home stops before React renders a same-tick ' + event, () => {
@@ -2553,6 +2585,43 @@ for (const mode of modes) {
   }
 }
 
+// On a channel a hold that ran to the oldest moment is not a choice: a lost release would drop the viewer
+// half an hour behind live. It stands there for Select and goes back by itself.
+test('a live hold that ran to the oldest moment waits for Select and then goes back', () => {
+  for (const select of [false, true]) {
+    const p = player('tvOS', 9000, false, { start: 100, position: 200, edge: 900 });
+    p.send('longLeft', 0);
+    advance(3000);
+    expect(p.position()).toBe(0);
+    p.send('longLeft', 1);
+    advance(2000);
+    expect(p.seeks).toEqual([]);
+    if (select) p.render().onPress();
+    advance(12_000);
+    expect(p.seeks).toEqual(select ? [100] : []);
+    if (!select) expect(p.position()).toBe(100);
+    p.unmount();
+  }
+});
+
+test('a live hold whose release never came does not move the picture when focus leaves', () => {
+  const p = player('tvOS', 9000, false, { start: 100, position: 200, edge: 900 });
+  p.send('longLeft', 0);
+  advance(5000);
+  p.render().onBlur();
+  advance(12_000);
+  expect(p.seeks).toEqual([]);
+});
+
+test('Select twice without a move lets go of the timeline', () => {
+  const p = player('tvOS', 9000, false, { start: 100, position: 200, edge: 900 });
+  p.render().onPress();
+  advance(4000);
+  p.render().onPress();
+  advance(2000);
+  expect(p.seeks).toEqual([]);
+});
+
 // A live preview commits in the window that painted it, grabbed or not.
 for (const mode of modes) {
   test('tvOS ' + mode + ' live hold commits in the window of its last step', () => {
@@ -2665,6 +2734,8 @@ for (const host of tvHosts) {
   test(host + ' a target sent where playback was is released by its own report', () => {
     const { p, w } = watchPlayer(host, 100, false);
     p.render().onPress();
+    p.send('right', 1);
+    for (let back = 0; back < 6; back++) p.send('left', 1);
     p.render().onPress();
     advance(800);
     w.renderSession();

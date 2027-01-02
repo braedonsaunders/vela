@@ -3141,7 +3141,9 @@ export class Playback {
       const active = this.box.get().playback.plan;
       if (active?.sessionId !== sessionId || !samePlaybackDelivery(active, observation) || ended || observation.error) return false;
       if (this.queuedObservation?.sessionId !== sessionId || observation.sequence >= this.queuedObservation.observation.sequence) {
-        this.queuedObservation = { sessionId, observation };
+        // A jump is told once: it must not go with a report that a newer one replaces.
+        const seek = observation.seek ?? (this.queuedObservation?.sessionId === sessionId ? this.queuedObservation.observation.seek : undefined);
+        this.queuedObservation = { sessionId, observation: seek ? { ...observation, seek } : observation };
       }
       return true;
     };
@@ -3699,8 +3701,10 @@ export class Playback {
         this.frozenReconnect = undefined;
       }
       // The message covers the picture, so it goes as soon as that moves. The retry budget is kept until it is healthy.
-      const reconnectingPicture = !healthy && !picture.moving(now);
-      if (reconnectingPicture !== this.box.get().playback.reconnectingPicture) this.patch({ reconnectingPicture });
+      // A paused picture stands because the viewer stopped it: the player's own controls must stay in reach.
+      const shown = !!this.box.get().playback.reconnectingPicture;
+      const reconnectingPicture = !healthy && !picture.paused && (shown ? !picture.moving(now) : picture.standing(now));
+      if (reconnectingPicture !== shown) this.patch({ reconnectingPicture });
     }
     return action ? this.applyLivePicture(plan, action) : false;
   }
@@ -3737,7 +3741,7 @@ export class Playback {
     this.silentSource.start(async silentSource => {
       const current = this.box.get().playback.plan ?? this.abandoned;
       if (!silentSource.canSend()) return;
-      if (current?.state === 'paused' || current?.live?.interruption || picture.recoveringPresentation(Date.now())) {
+      if (picture.paused || current?.state === 'paused' || current?.live?.interruption || picture.recoveringPresentation(Date.now())) {
         silentSource.defer(LIVE_PICTURE_REPORT_GRACE_MS);
         return;
       }
@@ -3781,6 +3785,7 @@ export class Playback {
   retryFrozenPicture(): boolean {
     if (!this.frozenReconnect) return false;
     this.frozenReconnect.suspend();
+    this.frozenReconnect.paused = false;
     this.silentSource.retry(true);
     return true;
   }

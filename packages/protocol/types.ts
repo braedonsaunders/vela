@@ -710,12 +710,18 @@ export type SessionCommand = Mutation & Generations & (
    * new plan is ready, and the answer is the unchanged plan when the source cannot go higher. */
   { kind: 'replan'; maxHeight: number });
 export interface TimeRange { startSeconds: number; endSeconds: number }
+/** Why the picture is somewhere else than it played to. `player` was asked for by nobody in the app. */
+export type SeekReason = 'step' | 'timeline' | 'timeline-select' | 'timeline-hold' | 'live' | 'start-over' | 'chapter' |
+  'system' | 'recovery' | 'reopen' | 'window' | 'player';
+export interface SeekReport { reason: SeekReason; fromSeconds: number; toSeconds: number }
 export interface PlayerObservation extends Mutation, Generations { sequence: number; observedAt: Timestamp;
   positionSeconds: number; state: 'playing' | 'paused' | 'buffering' | 'ended'; playableRanges: TimeRange[];
   throughputBps?: number; droppedFrames?: number; totalFrames?: number; selectedPathId: ID;
   audioTrackId?: ID; subtitleTrackId?: ID | null; transferredBytes?: number;
   /** Informational state. This observation never requests server processing. */
   audioShaping?: AudioShapingReport;
+  /** Sent once, after the picture jumped. For the server's log only. */
+  seek?: SeekReport;
   error?: { class: 'source' | 'decoder' | 'transient'; message: string } }
 export interface SessionSnapshot extends PlayingRelease { cursor: Cursor; revision: number; plan: PlaybackPlan;
   /** Server publication does not prove transfer, accepted buffer, or playback progress. */

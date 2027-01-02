@@ -505,6 +505,67 @@ test.each([
   });
 });
 
+test('a pause while the picture returns shows the paused player, and playing again ends at a picture', async () => {
+  await withPlayback(async h => {
+    await h.watch();
+    h.answer(() => plan('replacement'));
+    const disconnect = h.playback.onLivePictureRecovery('old', () => {});
+    const report = (position: number, state: 'playing' | 'paused', frames: number) => h.playback.snapshot({
+      sessionId: 'old', live: null, position, state, bufferAheadSeconds: 10, videoPresented: true, presentedFrames: frames });
+    for (let sec = 0; sec < 18; sec++) {
+      report(92, 'playing', 100);
+      await h.advance(1000);
+    }
+    report(92, 'playing', 100);
+    expect(h.state().reconnectingPicture).toBe(true);
+    // The picture comes back in the moment the viewer presses OK.
+    report(93, 'paused', 130);
+    expect(h.state().reconnectingPicture).toBe(false);
+    for (let sec = 0; sec < 60; sec++) {
+      await h.advance(1000);
+      report(93, 'paused', 130);
+    }
+    expect(h.state().reconnectingPicture).toBe(false);
+    for (let sec = 1; sec <= 20; sec++) {
+      report(93 + sec, 'playing', 130 + sec * 30);
+      expect(h.state().reconnectingPicture).toBe(false);
+      await h.advance(1000);
+    }
+    expect(h.state().sessionId).toBe('old');
+    disconnect();
+  });
+});
+
+test('the reconnecting message returns when playing again brings no picture', async () => {
+  await withPlayback(async h => {
+    await h.watch();
+    h.answer(() => plan('replacement'));
+    const disconnect = h.playback.onLivePictureRecovery('old', () => {});
+    const report = (state: 'playing' | 'paused') => h.playback.snapshot({
+      sessionId: 'old', live: null, position: 92, state, bufferAheadSeconds: 10, videoPresented: true, presentedFrames: 100 });
+    for (let sec = 0; sec <= 18; sec++) {
+      report('playing');
+      if (sec < 18) await h.advance(1000);
+    }
+    report('paused');
+    expect(h.state().reconnectingPicture).toBe(false);
+    await h.advance(10_000);
+    expect(h.asks).toHaveLength(0);
+    report('playing');
+    expect(h.state().reconnectingPicture).toBe(false);
+    await h.advance(2000);
+    report('playing');
+    expect(h.state().sessionId).toBe('old');
+    await h.advance(1000);
+    if (h.state().sessionId === 'old') report('playing');
+    expect(h.state().reconnectingPicture || h.asks.length > 0).toBe(true);
+    await h.advance(3000);
+    expect(h.state().sessionId).toBe('replacement');
+    await h.advance(0);
+    disconnect();
+  });
+});
+
 test('leaving a frozen watch during a replacement start stops its late session', async () => {
   await withPlayback(async h => {
     await h.watch();

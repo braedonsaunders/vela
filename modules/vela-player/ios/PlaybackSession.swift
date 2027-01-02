@@ -62,6 +62,7 @@ final class PlaybackSession {
             localSeekRequest = nil
             report.publishedSeekTarget = nil
             state.rendering = false
+            if pendingSeek == nil { report.seekReason = nil }
         }
     }
     private var localSeekRequest: UUID?
@@ -437,6 +438,7 @@ final class PlaybackSession {
             return
         }
         lastCommand = id
+        report.seekReason = nil
         let failure = previewSource == nil ? perform(command) : performOnPreview(command)
         var result: [String: Any] = ["id": id, "ok": failure == nil]
         if let failure {
@@ -1040,6 +1042,7 @@ final class PlaybackSession {
             // never at the edge (AVPlayer's time-offset preservation and Aether's resume clamp are off).
             if plan?.isLive == true, pendingSeek == nil, let window = state.live,
                let target = LiveTimeline.resumeTarget(window, position: state.position) {
+                report.seekReason = "window"
                 seek(to: target)
             }
             player?.set("pause", flag: false)
@@ -1311,8 +1314,12 @@ extension PlaybackSession: SystemMediaOwner {
         case .toggle:
             failure = perform(["type": state.phase == .playing ? "pause" : "play"])
         case .skip(let seconds):
+            report.seekReason = "system"
             failure = perform(["type": "seekBy", "seconds": seconds])
         case .seek(let position):
+            // A channel has no beginning to go to: a place before its window is not one the viewer saw.
+            if plan?.isLive == true, LiveTimeline.isBefore(state.live, position) { return false }
+            report.seekReason = "system"
             failure = perform(["type": "seek", "seconds": position])
         case .enableAudio(let trackId):
             failure = perform(["type": "audio", "trackId": trackId])
@@ -1325,6 +1332,7 @@ extension PlaybackSession: SystemMediaOwner {
             return false
         }
         guard failure == nil else {
+            report.seekReason = nil
             return false
         }
         report.publish(state, seekTarget: reportedSeekTarget, force: true)
