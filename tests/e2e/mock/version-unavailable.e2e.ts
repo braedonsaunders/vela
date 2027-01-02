@@ -1,7 +1,7 @@
 import { expect } from 'e2e';
 import { test } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
-import { videoState, waitForVideoPlayback } from './player-ready';
+import { recoveryStart, videoState, waitForVideoPlayback } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
 const cases = [
@@ -25,7 +25,7 @@ for (const { mode, name } of cases) {
     });
     let starts = 0;
     page.on('request', req => {
-      if (req.method() === 'POST' && new URL(req.url()).pathname === '/vela/v0/playback') starts++;
+      if (req.method() === 'POST' && new URL(req.url()).pathname === '/vela/v0/playback' && !recoveryStart(req.postDataJSON())) starts++;
     });
     const startAndRefuse = async () => {
       await app.open('/vela/title/' + title);

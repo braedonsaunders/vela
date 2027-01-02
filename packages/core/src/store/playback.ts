@@ -3141,7 +3141,9 @@ export class Playback {
       const active = this.box.get().playback.plan;
       if (active?.sessionId !== sessionId || !samePlaybackDelivery(active, observation) || ended || observation.error) return false;
       if (this.queuedObservation?.sessionId !== sessionId || observation.sequence >= this.queuedObservation.observation.sequence) {
-        this.queuedObservation = { sessionId, observation };
+        // A jump is told once: it must not go with a report that a newer one replaces.
+        const seek = observation.seek ?? (this.queuedObservation?.sessionId === sessionId ? this.queuedObservation.observation.seek : undefined);
+        this.queuedObservation = { sessionId, observation: seek ? { ...observation, seek } : observation };
       }
       return true;
     };

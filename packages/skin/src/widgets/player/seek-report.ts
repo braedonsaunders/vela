@@ -5,17 +5,19 @@ import type { Snapshot } from '@vela/player-api';
 
 /** A seek that has not shown by then is not what moved the picture. */
 const ASKED_MS = 15_000;
+/** An engine can land in two steps: to the start of a segment, then to the place itself. */
+const LANDING_MS = 3_000;
 /** Less than this is a keyframe, a slid window or the clock's own unevenness. */
 const JUMP_SECONDS = 3;
 
 type Seen = Pick<Snapshot, 'sessionId' | 'state' | 'position' | 'seekTarget'> & { speed?: number | null };
 
 export function seekReports() {
-  let asked: { reason: SeekReason; at: number } | undefined;
+  let asked: { reason: SeekReason; until: number } | undefined;
   let last: { session: string | null; position: number; at: number } | undefined;
   let pending: SeekReport | undefined;
   return {
-    ask(reason: SeekReason, now: number) { asked = { reason, at: now }; },
+    ask(reason: SeekReason, now: number) { asked = { reason, until: now + ASKED_MS }; },
     /** A position the player reports as the place of the picture. */
     see(next: Seen, now: number) {
       if (!Number.isFinite(next.position) || next.seekTarget != null ||
@@ -27,8 +29,8 @@ export function seekReports() {
       const moved = next.position - from.position;
       const played = (now - from.at) / 1000 * Math.max(1, next.speed ?? 1);
       if (moved > -JUMP_SECONDS && moved < played + JUMP_SECONDS) return;
-      const reason = asked && now - asked.at < ASKED_MS ? asked.reason : 'player';
-      asked = undefined;
+      const reason = asked && now < asked.until ? asked.reason : pending?.reason ?? 'player';
+      if (asked) asked.until = Math.min(asked.until, now + LANDING_MS);
       // Several jumps between two reports are one way from the first place to the last.
       pending = { reason, fromSeconds: pending?.fromSeconds ?? from.position, toSeconds: next.position };
     },

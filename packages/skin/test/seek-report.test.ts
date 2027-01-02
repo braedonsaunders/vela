@@ -27,6 +27,18 @@ test('a jump nobody asked for is the player\'s own', () => {
   expect(seeks.take()).toMatchObject({ reason: 'player', toSeconds: 20 });
 });
 
+test('a landing in two steps keeps its reason, and a later jump has none of it', () => {
+  const seeks = seekReports();
+  seeks.see(at(3948), 0);
+  seeks.ask('timeline', 100);
+  seeks.see(at(340), 900);
+  expect(seeks.take()).toMatchObject({ reason: 'timeline', fromSeconds: 3948 });
+  seeks.see(at(360), 1400);
+  expect(seeks.take()).toMatchObject({ reason: 'timeline', toSeconds: 360 });
+  seeks.see(at(20), 6000);
+  expect(seeks.take()).toMatchObject({ reason: 'player' });
+});
+
 test('a stream opened again says where it came back', () => {
   const seeks = seekReports();
   seeks.see(at(1000), 0);
