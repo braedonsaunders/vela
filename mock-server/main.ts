@@ -959,12 +959,15 @@ function plexSelection(deviceId: string, old?: Grant): V.PlexHomeSelection {
 }
 function currentSession(id: string, g: Grant): Session { const s = sessions.get(id); if (!s || s.owner !== g.id || s.expires <= Date.now()) fail('not-found', 'session_not_found', 'Session not found'); return s; }
 
-const protectedGroupProfile = { id: 'viewer-second', name: 'Second Viewer', initials: 'SV', pinRequired: true };
-const libraryGroupProfile = { id: 'viewer-library', name: 'Library Viewer', initials: 'LV', pinRequired: false };
-const outsiderProfile = { id: 'viewer-outsider', name: 'Outside Viewer', initials: 'OV', pinRequired: false };
+function profileAvatar(id: string): V.ArtworkRef {
+  return { id, kind: 'person', tag: '1', sizes: [{ width: 240, height: 240, url: `/vela/v0/images/plexavatar-${id}` }] };
+}
+const protectedGroupProfile = { id: 'viewer-second', name: 'Second Viewer', initials: 'SV', pinRequired: true, avatar: profileAvatar('viewer-second') };
+const libraryGroupProfile = { id: 'viewer-library', name: 'Library Viewer', initials: 'LV', pinRequired: false, avatar: profileAvatar('viewer-library') };
+const outsiderProfile = { id: 'viewer-outsider', name: 'Outside Viewer', initials: 'OV', pinRequired: false, avatar: profileAvatar('viewer-outsider') };
 
 function profileChoices(grant: Grant): V.ProfileChoices {
-  const demo = { id: viewer.id, name: viewer.name, initials: 'DV', pinRequired: false };
+  const demo = { id: viewer.id, name: viewer.name, initials: 'DV', pinRequired: false, avatar: profileAvatar(viewer.id) };
   const anchor = grant.anchor ?? grant.viewer.id;
   const groups = [
     [demo, protectedGroupProfile],
