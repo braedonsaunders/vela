@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { GuideChannel, GuideProgramme } from '@vela/core';
-import { filterGuideChannels, matchesChannelSearch } from '../src/widgets/guide/geometry';
+import { filterGuideChannels, matchesChannelSearch, wideGuideSearchControls } from '../src/widgets/guide/geometry';
 
 function programme(overrides: Partial<GuideProgramme> = {}): GuideProgramme {
   return {
@@ -90,6 +90,12 @@ const sample: GuideChannel[] = [
     ],
   }),
 ];
+
+test('wide TV guides expose a search toggle and only open the field after it is selected', () => {
+  expect(wideGuideSearchControls(true, false)).toEqual({ toggle: true, toolbarField: false, expandedField: false });
+  expect(wideGuideSearchControls(true, true)).toEqual({ toggle: true, toolbarField: false, expandedField: true });
+  expect(wideGuideSearchControls(false, false)).toEqual({ toggle: false, toolbarField: true, expandedField: false });
+});
 
 test('empty or whitespace query returns the original array reference', () => {
   expect(filterGuideChannels(sample, '', guides)).toBe(sample);

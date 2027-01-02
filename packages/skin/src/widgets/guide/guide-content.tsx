@@ -22,7 +22,7 @@ import { HostContext, useHost, type WidgetProps } from '../../host';
 import { hasBackPressPhases, isTvFocus, isTvFormFactor, systemTvFocus } from '../../tv-focus';
 import { sameGuidePreview, type LiveController, type LiveView } from './controller';
 import { ChannelSearchField, DayChips, DayMenu, FilterMenu, GuideChoiceButton, IconButton, NowChip, PHONE_CONTROL, Segments, TouchGuideToolbar, channelFilterOptions, filterLabel } from './controls-bar';
-import { filterGuideChannels, gutter, keeps, programmeAt, keptGuideRows, rowHeight, type ChannelFilter } from './geometry';
+import { filterGuideChannels, gutter, keeps, programmeAt, keptGuideRows, rowHeight, wideGuideSearchControls, type ChannelFilter } from './geometry';
 import { guideHeaderLayout } from './preview-layout';
 import { GuideGrid, type GridHandle, type GridProps } from './grid';
 import { guideFavouriteRows, guideGroupRows, projectedGuideGroup, guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow } from '@vela/core';
@@ -798,6 +798,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   }, [searchOpen, channelQuery]);
   const showCompactSearch = searchOpen || channelQuery.length > 0;
   const searchToggleActive = showCompactSearch;
+  const wideTvToolbar = tvHeader && !phone && !(touchToolbar && showGrid) && !small;
+  const wideSearchControls = wideGuideSearchControls(wideTvToolbar, showCompactSearch);
 
   return (
     <GuideFocusScope active={visible} enter={() => grid.current?.focusGrid()} leave={() => grid.current?.leaveGrid()}
@@ -951,8 +953,19 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
               color={favourites ? look.accent : look.inkSecondary}
               onPress={toggleFavourites}
             />
+            {wideSearchControls.toggle ? (
+              <IconButton
+                look={look}
+                label={msg('ui.search')}
+                glyph="search"
+                on={searchToggleActive}
+                color={searchToggleActive ? look.accent : look.inkSecondary}
+                onPress={toggleChannelSearch}
+                testID="guide-channel-search-toggle"
+              />
+            ) : null}
             {guides}
-            {!tvHeader ? (
+            {wideSearchControls.toolbarField ? (
               <ChannelSearchField
                 look={look}
                 value={channelQuery}
@@ -966,6 +979,21 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           </View>
         </View>
       )}
+      {wideSearchControls.expandedField ? (
+        <View style={{ paddingHorizontal: side, paddingBottom: 8, alignItems: 'flex-end' }}>
+          <View style={{ width: 380, maxWidth: '100%' }}>
+            <ChannelSearchField
+              look={look}
+              value={channelQuery}
+              onChange={setChannelQuery}
+              onClear={() => setChannelQuery('')}
+              compact
+              autoFocus={searchOpen && !channelQuery}
+              testID="guide-channel-search"
+            />
+          </View>
+        </View>
+      ) : null}
       </GuideToolbar>
       <View style={{ flex: 1, minHeight: 0, overflow: tvHeader ? 'hidden' : undefined }}
         onTouchEnd={shellMenu?.open ? shellMenu.dismiss : undefined}

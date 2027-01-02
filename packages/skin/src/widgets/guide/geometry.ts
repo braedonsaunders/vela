@@ -165,6 +165,13 @@ export function programmeAt(channel: GuideChannel, minute: number): GuideProgram
 
 export type ChannelFilter = 'all' | 'favourites' | 'listed' | `group:${string}`;
 
+/** Wide TV guides need a search entry button, while regular desktop guides show the field directly. */
+export function wideGuideSearchControls(wideTvToolbar: boolean, searchVisible: boolean) {
+  return wideTvToolbar
+    ? { toggle: true, toolbarField: false, expandedField: searchVisible }
+    : { toggle: false, toolbarField: true, expandedField: false };
+}
+
 /** The rows for a remembered filter and tab, falling back to All channels when none match
  * (no favourites left, or a named Guide that is gone), so the guide never opens empty. The
  * stored choice itself is left alone. */
