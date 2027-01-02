@@ -44,6 +44,8 @@ interface HeroProps {
   touchHeader?: boolean;
   touchActions?: boolean;
   tvHeader?: boolean;
+  /** A TV's panel lies over the copy, and would leave cut-off ends of it beside itself. */
+  behindPanel?: boolean;
   onContentHeight?(height: number): void;
   tileMarksLive?: boolean;
   localClock?: boolean;
@@ -54,7 +56,7 @@ interface HeroProps {
   recordings?: LiveRecordings;
 }
 
-export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, recordings, spacious = false, copyTop = 0, alignPreview = false, height, pageHeight, headerTop, onRequiredHeight, compact = false, sidebar = false, phone = false, tileMarksLive = false, localClock = false, touchHeader = false, touchActions = false, tvHeader = false, onContentHeight }: HeroProps) {
+export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, recordings, spacious = false, copyTop = 0, alignPreview = false, height, pageHeight, headerTop, onRequiredHeight, compact = false, sidebar = false, phone = false, tileMarksLive = false, localClock = false, touchHeader = false, touchActions = false, tvHeader = false, behindPanel = false, onContentHeight }: HeroProps) {
   const lightweight = useGuideLightweight();
   const covered = useGuideCovered();
   const deferArtwork = useDeferredValue(lightweight);
@@ -92,7 +94,7 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
         />
       </PagePaint>
       <View
-        style={fitted ? { marginLeft: side, marginRight: inset, paddingBottom: tvHeader ? 4 : 2 } : phone ? { marginLeft: side, marginRight: inset, paddingTop: alignPreview ? 0 : 2, paddingBottom: 2 } : {
+        style={fitted ? { marginLeft: side, marginRight: inset, paddingBottom: tvHeader ? 4 : 2, opacity: behindPanel ? 0 : 1 } : phone ? { marginLeft: side, marginRight: inset, paddingTop: alignPreview ? 0 : 2, paddingBottom: 2 } : {
           position: 'absolute',
           left: side,
           right: inset,

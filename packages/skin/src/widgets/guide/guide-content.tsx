@@ -729,6 +729,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           still={still}
           touchHeader={touchHeader}
           tvHeader={tvHeader}
+          behindPanel={panelOpen}
           touchActions={touchGuide}
           onContentHeight={setContentHeight}
           alignPreview={tileVisible && !horizontalPreview && (!cinematic || !band.stacked || phone)}
