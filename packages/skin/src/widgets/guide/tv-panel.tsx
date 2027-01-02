@@ -10,6 +10,7 @@ import { Line, Press, Progress } from './parts';
 import { GUIDE_NAME_END_PAUSE, GUIDE_NAME_MIN_TRAVEL, GUIDE_NAME_REST, GUIDE_NAME_SPEED } from './name-motion';
 import { railId } from './geometry';
 import { useSharedGuideNameMotion } from './shared-name-motion';
+import { isOptionsKey } from './tv-guide-keys';
 
 export type TvPanelSide = 'left' | 'right';
 
@@ -18,9 +19,11 @@ export function useTvPanelWidth(inset: number) {
   return Math.min(350, Math.max(0, viewport.width - inset) * 0.7);
 }
 
-export function TvLivePanel({ look, rows, title, initialFocus, selected, still, onPick, onFocus, onClose, onSide, inset }: {
+export function TvLivePanel({ look, rows, title, initialFocus, selected, still, onPick, onFocus, onClose, onSide, inset, top = 0 }: {
   look: GuideLook; rows: readonly ListRow[]; title: string; initialFocus: string; selected?: string; still: boolean;
   onPick(id: string): void; onFocus?(id: string): void; onClose(): void; onSide?(side: TvPanelSide): void; inset: number;
+  /** Where the panel starts: under the top menu, and from there down to the screen's edge. */
+  top?: number;
 }) {
   const NativeList = useNativeList();
   const width = useTvPanelWidth(inset);
@@ -40,7 +43,7 @@ export function TvLivePanel({ look, rows, title, initialFocus, selected, still, 
   useLayoutEffect(() => holdBack(() => { latest.current(); return true; }), []);
   return (
     <Animated.View entering={still ? undefined : SlideInLeft.duration(180)} testID="live-tv-panel"
-      style={[styles.panel, { paddingLeft: inset, paddingRight: 8, width: inset + width, backgroundColor: background, borderColor: look.edge }]}>
+      style={[styles.panel, { top, paddingLeft: inset, paddingRight: 8, width: inset + width, backgroundColor: background, borderColor: look.edge }]}>
       <Line look={look} size={25} weight={700} style={styles.heading}>{title}</Line>
       {NativeList ? <NativeList style={styles.list} rows={rows} look={palette}
         autoFocus trap still={still} selected={selected} initialFocus={initialFocus}
@@ -84,7 +87,7 @@ function WebTvList({ rows, initialFocus, selected, rowHeight, onPick, onFocus, o
     const key = (event: KeyboardEvent) => {
       const side = event.key === 'ArrowLeft' ? 'left' : event.key === 'ArrowRight' ? 'right' : undefined;
       const vertical = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
-      if (!(vertical || side || event.key === 'Escape' || event.key === 'Backspace' || event.key === 'Enter')) return;
+      if (!(vertical || side || event.key === 'Escape' || event.key === 'Backspace' || event.key === 'Enter' || isOptionsKey(event))) return;
       event.preventDefault();
       event.stopPropagation();
       if (vertical) {
@@ -133,7 +136,7 @@ function WebTvList({ rows, initialFocus, selected, rowHeight, onPick, onFocus, o
 
 const styles = StyleSheet.create({
   // From the screen's edge: a strip of the guide beside it would show cut-off channel numbers.
-  panel: { position: 'absolute', left: 0, top: 0, bottom: 0, zIndex: 30, elevation: 16, borderRightWidth: 1 },
+  panel: { position: 'absolute', left: 0, bottom: 0, zIndex: 30, elevation: 16, borderRightWidth: 1 },
   list: { flex: 1, minHeight: 0 },
   heading: { margin: 18 },
 });

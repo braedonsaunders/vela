@@ -4,7 +4,7 @@ import { Platform, View } from 'react-native';
 import { RegisterSectionEntry } from '../../focus-boundary';
 import { ContentLoader } from '../common/loading';
 import { msg } from '@vela/core';
-import type { GuideLook } from './look';
+import { focusRing, type GuideLook } from './look';
 import { Line, Press } from './parts';
 
 interface StatusProps {
@@ -53,7 +53,7 @@ export function GuideStatus({ look, text, busy, onRetry, action, sectionEntry }:
             borderWidth: 1,
             borderColor: hovered ? look.edgeStrong : look.edge,
             backgroundColor: look.control,
-            boxShadow: focused ? `0px 0px 0px 2px ${look.page}, 0px 0px 0px 4px ${look.accent}` : undefined,
+            boxShadow: focusRing(look, focused),
           })}
         >
           <Line look={look} size={14}>

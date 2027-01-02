@@ -224,31 +224,29 @@ function ReminderCard({ item, seconds, automatic, ready, busy, error, show, hide
   const width = Math.min(size(420), viewport.width - 2 * gutter);
   const logo = safeLogo(item.channelLogo, origin);
   return (
-    <View pointerEvents="box-none" style={styles.layer}>
-      <View testID="live-reminder-notice"
-        onLayout={({ nativeEvent: { layout } }) => { show(); note({ bottom: layout.y + layout.height }); }}
-        style={{ position: 'absolute', top: viewport.insets.top + gutter, right: Math.max(gutter, (viewport.width < width + 3 * gutter ? (viewport.width - width) / 2 : viewport.insets.right)),
-          width, padding: size(14), gap: size(13), borderRadius: look.radiusPanel, backgroundColor: look.raised,
-          borderColor: look.glassEdge, borderWidth: 1, boxShadow: `0px 8px 24px ${look.shadow}` }}>
-        <View style={styles.facts}>
-          {logo ? <Image source={{ uri: logo }} contentFit="contain" style={{ width: size(48), height: size(40) }} />
-            : <Glyph name="bell" color={look.accent} size={size(24)} />}
-          <View style={styles.title}>
-            <Text style={look.text(13, 650, look.accent)}>{caption}{channel ? ` · ${channel}` : ''}</Text>
-            <Text numberOfLines={2} accessibilityRole="header" style={look.text(17, 700)}>{item.title}</Text>
-          </View>
+    <View testID="live-reminder-notice"
+      onLayout={({ nativeEvent: { layout } }) => { show(); note({ bottom: layout.y + layout.height }); }}
+      style={{ position: 'absolute', zIndex: 1000, top: viewport.insets.top + gutter, right: Math.max(gutter, (viewport.width < width + 3 * gutter ? (viewport.width - width) / 2 : viewport.insets.right)),
+        width, padding: size(14), gap: size(13), borderRadius: look.radiusPanel, backgroundColor: look.raised,
+        borderColor: look.glassEdge, borderWidth: 1, boxShadow: `0px 8px 24px ${look.shadow}` }}>
+      <View style={styles.facts}>
+        {logo ? <Image source={{ uri: logo }} contentFit="contain" style={{ width: size(48), height: size(40) }} />
+          : <Glyph name="bell" color={look.accent} size={size(24)} />}
+        <View style={styles.title}>
+          <Text style={look.text(13, 650, look.accent)}>{caption}{channel ? ` · ${channel}` : ''}</Text>
+          <Text numberOfLines={2} accessibilityRole="header" style={look.text(17, 700)}>{item.title}</Text>
         </View>
-        {error ? <Text style={look.text(14)}>{error}</Text> : null}
-        <FocusBoundary active trap={overPlayer && asksFocus} style={styles.actions}
-          {...(Platform.OS === 'web' && overPlayer && asksFocus ? { dataSet: { velaDirectionScope: '' } } : {})}>
-          {error ? <NoticeButton look={look} label={msg('liveReminder.keepWatching')} action={clear} enabled preferred takesFocus onHold={onHold} /> : <>
-            <NoticeButton look={look} label={msg(automatic ? 'liveReminder.cancel' : 'liveReminder.watch')}
-              action={() => answer(automatic ? 'dismiss' : 'watch')} enabled={ready && !busy} preferred takesFocus={takesFocus} onHold={onHold} />
-            <NoticeButton look={look} label={msg(automatic ? 'liveReminder.watch' : 'liveReminder.dismiss')}
-              action={() => answer(automatic ? 'watch' : 'dismiss')} enabled={ready && !busy} onHold={onHold} />
-          </>}
-        </FocusBoundary>
       </View>
+      {error ? <Text style={look.text(14)}>{error}</Text> : null}
+      <FocusBoundary active trap={overPlayer && asksFocus} style={styles.actions}
+        {...(Platform.OS === 'web' && overPlayer && asksFocus ? { dataSet: { velaDirectionScope: '' } } : {})}>
+        {error ? <NoticeButton look={look} label={msg('liveReminder.keepWatching')} action={clear} enabled preferred takesFocus onHold={onHold} /> : <>
+          <NoticeButton look={look} label={msg(automatic ? 'liveReminder.cancel' : 'liveReminder.watch')}
+            action={() => answer(automatic ? 'dismiss' : 'watch')} enabled={ready && !busy} preferred takesFocus={takesFocus} onHold={onHold} />
+          <NoticeButton look={look} label={msg(automatic ? 'liveReminder.watch' : 'liveReminder.dismiss')}
+            action={() => answer(automatic ? 'watch' : 'dismiss')} enabled={ready && !busy} onHold={onHold} />
+        </>}
+      </FocusBoundary>
     </View>
   );
 }
@@ -279,7 +277,6 @@ function NoticeButton({ look, label, action, enabled, preferred = false, takesFo
 }
 
 const styles = StyleSheet.create({
-  layer: { ...StyleSheet.absoluteFill, zIndex: 1000 },
   facts: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   title: { flex: 1, gap: 3 },
   actions: { flexDirection: 'row', gap: 8 },

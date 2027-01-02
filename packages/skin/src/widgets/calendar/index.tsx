@@ -4,7 +4,7 @@ import { controlHeight } from '../../control-height';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Image } from 'expo-image';
 import { Pressable, ScrollView, StyleSheet, Text, TVFocusGuideView, View, type ViewStyle } from 'react-native';
-import { CALENDAR_FILTERS, dateText, msg, number, parseDay, stepCalendar, type CalendarItem, type CalendarView, type calendarWindow, type Loadable } from '@vela/core';
+import { CALENDAR_FILTERS, dateText, msg, number, numeral, parseDay, stepCalendar, type CalendarItem, type CalendarView, type calendarWindow, type Loadable } from '@vela/core';
 import type { CalendarFilter } from '@vela/protocol/types';
 import { textWidth } from '../../blocks/table-fit';
 import { points } from '../../css';
@@ -376,7 +376,7 @@ const EventCard = memo(function EventCard({ event, locale, timezone, open, sheet
   const titleWidth = width - 2 - (sheet ? 130 * scale : 6 * scale);
   const narrow = !sheet && titleWidth < 60;
   const episodeText = narrow && event.season != null && event.episode == null
-    ? msg('calendar.seasonShort', { season: number(event.season) })
+    ? msg('calendar.seasonShort', { season: numeral(event.season) })
     : episode;
   const air = event.airAt ? Date.parse(event.airAt) : NaN;
   const time = Number.isFinite(air) ? dateText(locale, { timeZone: timezone, hour: 'numeric', minute: '2-digit' }, air, 'minute') : '';

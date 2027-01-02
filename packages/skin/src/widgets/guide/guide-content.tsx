@@ -729,6 +729,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           still={still}
           touchHeader={touchHeader}
           tvHeader={tvHeader}
+          behindPanel={panelOpen}
           touchActions={touchGuide}
           onContentHeight={setContentHeight}
           alignPreview={tileVisible && !horizontalPreview && (!cinematic || !band.stacked || phone)}
@@ -974,26 +975,26 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           onAll={() => { setFilter('all'); setTab(''); }}
         />
       </TvGuideViewport>
-      {programmeOptions && optionPick ? <TvLivePanel look={look} rows={programmeOptions} still={still}
-        title={optionPick.programme.name} initialFocus="watch" inset={side} onClose={tvGroups.finish}
-        onSide={side => { if (side === 'right') tvGroups.finish(); }} onPick={id => {
-          tvGroups.finish(); programmeOptions.find(option => option.id === id)?.run();
-        }} /> : null}
-      {tvGroups.settings ? <TvGuideSettings look={look} still={still} inset={side} scale={guideScale}
-        onScale={scale => controller.setGuideView({ scale, zoom: undefined })}
-        preview={previewMode} previews={controller.guidePreviewModes} onPreview={mode => {
-          setPreviewMode(mode); controller.setGuidePreview(mode);
-        }} favouritesFirst={favouritesFirst} onFavouritesFirst={first => {
-          setFavouritesFirst(first); controller.guideFavouritesFirst = first;
-        }}
-        guides={guideChoices} tab={shownTab} onTab={setTab} close={tvGroups.closeSettings} />
-      : tvGroups.open ? <TvGuideGroups look={look} inset={side} filter={tvGroups.filter ?? shownFilter} groups={tvGroupNames} still={still} favourites={tvGroupIndex?.has('favourites') === true}
-        close={tvGroups.finish} preview={tvGroups.preview} commit={commitTvGroup} settings={tvGroups.showSettings} /> : null}
       </View>
     </View>
     {sideways && visible && details ? <GuideProgrammeDetails look={look} side={side} channel={details.channel}
       programme={guideClockProgramme(details.programme, epoch)} recordings={controller.recordings}
       onClose={() => setDetails(undefined)} onWatch={watch} onReplay={archive ? replay : undefined} /> : null}
+    {programmeOptions && optionPick ? <TvLivePanel look={look} rows={programmeOptions} still={still}
+      title={optionPick.programme.name} initialFocus="watch" inset={side} top={pageTop} onClose={tvGroups.finish}
+      onSide={side => { if (side === 'right') tvGroups.finish(); }} onPick={id => {
+        tvGroups.finish(); programmeOptions.find(option => option.id === id)?.run();
+      }} /> : null}
+    {tvGroups.settings ? <TvGuideSettings look={look} still={still} inset={side} top={pageTop} scale={guideScale}
+      onScale={scale => controller.setGuideView({ scale, zoom: undefined })}
+      preview={previewMode} previews={controller.guidePreviewModes} onPreview={mode => {
+        setPreviewMode(mode); controller.setGuidePreview(mode);
+      }} favouritesFirst={favouritesFirst} onFavouritesFirst={first => {
+        setFavouritesFirst(first); controller.guideFavouritesFirst = first;
+      }}
+      guides={guideChoices} tab={shownTab} onTab={setTab} close={tvGroups.closeSettings} />
+    : tvGroups.open ? <TvGuideGroups look={look} inset={side} top={pageTop} filter={tvGroups.filter ?? shownFilter} groups={tvGroupNames} still={still} favourites={tvGroupIndex?.has('favourites') === true}
+      close={tvGroups.finish} preview={tvGroups.preview} commit={commitTvGroup} settings={tvGroups.showSettings} /> : null}
     {phone && visible && !nativeGroups ? <GuideGroupPanel look={look} filter={shownFilter} groups={model.groups} onPick={setFilter}
       panel={groupPanel} width={groupWidth} top={Math.max(top, viewport.insets.top)} bottom={viewport.insets.bottom}
       left={viewport.insets.left} /> : null}

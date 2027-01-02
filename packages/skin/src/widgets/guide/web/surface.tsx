@@ -14,7 +14,7 @@ type Target = { id: string; label: string; channel: string; index: number; minut
   recording?: RecordingMark; left: number; top: number; width: number; height: number; rail?: boolean };
 type Nodes = { root: HTMLDivElement; canvas: HTMLCanvasElement; scroll: HTMLDivElement; spacer: HTMLDivElement;
   buttons: HTMLDivElement; textSize: HTMLSpanElement; top: HTMLButtonElement };
-import { GUIDE_HOLD_MS, guideBackAction, guideSelectAction, opensTvGuideGroups } from '../tv-guide-keys';
+import { GUIDE_HOLD_MS, guideBackAction, guideSelectAction, isOptionsKey, opensTvGuideGroups, spendPress } from '../tv-guide-keys';
 import { isTvFormFactor } from '../../../tv-focus';
 
 const directions = new Set<string>(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown']);
@@ -177,6 +177,12 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     const gap = engine.gap(index, minute);
     if (gap) return { id: gapId(channel.id, gap.from), label: `${engine.data?.emptyLabel}. ${watch}`, channel: channel.id, index, minute,
       ...bounds(gap.from, gap.to), top, height };
+  }
+
+  /** What is on now, also while the clock the page was given is a little behind the focus. */
+  function airsNow(target: Target) {
+    const cell = target.programme ? engine.cell(target.index, target.minute) : undefined, now = read().data.now + engine.origin;
+    return !!cell && cell.from <= now && now < cell.to;
   }
 
   /** The whole visible row, for a channel with no programme to name. */
@@ -470,8 +476,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     held = undefined;
     clearTimeout(pendingLeft);
     pendingLeft = undefined;
-    backStart = undefined;
-    selectStart = undefined;
+    dropHolds();
     invalidate();
   }
 
@@ -484,13 +489,25 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       event.stopPropagation();
       engine.stop();
       held = undefined;
-      if (read().holdBack) { backStart ??= event.timeStamp; return; }
+      if (read().holdBack) {
+        if (!event.repeat) {
+          dropHolds();
+          backStart = event.timeStamp;
+          holding = setTimeout(() => {
+            dropHolds();
+            if (!read().active) return;
+            spendPress(view, 'Escape');
+            read().onExit({ nativeEvent: { toolbar: false, escape: false, heldBack: true } });
+          }, GUIDE_HOLD_MS);
+        }
+        return;
+      }
       read().onExit({ nativeEvent: { toolbar: false, escape: true } });
       return;
     }
     if (!target) return;
     if (key === 'ArrowLeft' && isTvFormFactor() && (pendingLeft !== undefined ||
-        !event.repeat && opensTvGuideGroups(target.minute, read().data.now))) {
+        !event.repeat && opensTvGuideGroups(target.minute, read().data.now, airsNow(target)))) {
       event.preventDefault();
       event.stopPropagation();
       if (pendingLeft === undefined) pendingLeft = setTimeout(() => {
@@ -505,7 +522,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       }, GUIDE_HOLD_MS);
       return;
     }
-    if (isTvFormFactor() && (key === 'ContextMenu' || key === 'Menu' || key === 'F10' && event.shiftKey)) {
+    if (isTvFormFactor() && isOptionsKey(event)) {
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat && target.programme) sendSelection(false, target, true);
@@ -514,7 +531,16 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     if (isTvFormFactor() && key === 'Enter' && target.programme) {
       event.preventDefault();
       event.stopPropagation();
-      if (!event.repeat) selectStart = { at: event.timeStamp, target };
+      if (!event.repeat) {
+        dropHolds();
+        selectStart = { at: event.timeStamp, target };
+        holding = setTimeout(() => {
+          dropHolds();
+          if (!read().active) return;
+          spendPress(view, 'Enter');
+          sendSelection(false, target, true);
+        }, GUIDE_HOLD_MS);
+      }
       return;
     }
     if (key === 'Enter') {
@@ -570,18 +596,23 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
 
   let selectStart: { at: number; target: Target } | undefined;
   let backStart: number | undefined;
+  let holding: ReturnType<typeof setTimeout> | undefined;
+  function dropHolds() {
+    clearTimeout(holding);
+    holding = selectStart = backStart = undefined;
+  }
   let pendingLeft: ReturnType<typeof setTimeout> | undefined;
   function keyUp(event: KeyboardEvent) {
     if (event.key === 'Enter' && selectStart) {
       const { at, target } = selectStart;
-      selectStart = undefined;
+      dropHolds();
       const options = guideSelectAction(event.timeStamp - at) === 'options';
       if (read().active) sendSelection(!options, target, options);
       return;
     }
     if (event.key === 'Escape' && backStart !== undefined) {
       const heldBack = guideBackAction(event.timeStamp - backStart, true, true) === 'watchPreview';
-      backStart = undefined;
+      dropHolds();
       if (read().active) read().onExit({ nativeEvent: { toolbar: false, escape: !heldBack, heldBack } });
       return;
     }
@@ -752,6 +783,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     },
     dispose() {
       clearTimeout(pendingLeft);
+      dropHolds();
       keepScroll();
       disposed = true;
       names.dispose();

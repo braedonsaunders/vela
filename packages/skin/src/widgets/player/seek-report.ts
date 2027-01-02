@@ -16,20 +16,24 @@ export function seekReports() {
   let asked: { reason: SeekReason; until: number } | undefined;
   let last: { session: string | null; position: number; at: number } | undefined;
   let pending: SeekReport | undefined;
+  /** When the clock last stopped for a seek or for data: no time is played from there. */
+  let stoppedAt: number | undefined;
   return {
     ask(reason: SeekReason, now: number) { asked = { reason, until: now + ASKED_MS }; },
     /** A position the player reports as the place of the picture. */
     see(next: Seen, now: number) {
       if (!Number.isFinite(next.position) || next.seekTarget != null ||
-          next.state !== 'playing' && next.state !== 'paused') return;
+          next.state !== 'playing' && next.state !== 'paused') { stoppedAt ??= now; return; }
       const from = last;
+      const until = stoppedAt ?? now;
+      stoppedAt = undefined;
       last = { session: next.sessionId, position: next.position, at: now };
       // A seek can be asked for before the first picture is told of.
       if (!from) return;
       // Another session is another title, unless this one was opened again.
       if (from.session !== next.sessionId && asked?.reason !== 'reopen') { asked = undefined; return; }
       const moved = next.position - from.position;
-      const played = (now - from.at) / 1000 * Math.max(1, next.speed ?? 1);
+      const played = Math.max(0, until - from.at) / 1000 * Math.max(1, next.speed ?? 1);
       if (moved > -JUMP_SECONDS && moved < played + JUMP_SECONDS) return;
       const reason = asked && now < asked.until ? asked.reason : pending?.reason ?? 'player';
       if (asked) asked.until = Math.min(asked.until, now + LANDING_MS);

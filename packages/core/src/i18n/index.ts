@@ -66,6 +66,10 @@ export function number(value: number, options?: Intl.NumberFormatOptions): strin
   if (plain !== undefined) return plain;
   return formatter(numbers, `${current.formatLocale}|${JSON.stringify(options)}`, () => new Intl.NumberFormat(current.formatLocale, options)).format(value);
 }
+/** A number that names something, like a year, a season or an episode: "2027", never "2,027". */
+export function numeral(value: number): string {
+  return number(value, { useGrouping: false });
+}
 /** Whether the locale writes integers in ASCII digits (Hermes formats through ICU over JNI on Android:
  * a card's runtime and year, a player's clock, cost a 32-bit TV box hundreds of milliseconds). */
 const asciiDigits = new Map<string, boolean>();

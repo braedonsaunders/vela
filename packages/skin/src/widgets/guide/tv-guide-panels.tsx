@@ -61,14 +61,14 @@ export function useTvGuidePanels(visible: boolean, grid: React.RefObject<GridHan
   return { open: enabled && !!choice, filter: enabled ? choice?.filter : undefined, finish, show, preview, options: enabled && options, showOptions, settings: enabled && settings, showSettings, closeSettings };
 }
 
-export function TvGuideGroups({ look, filter, groups, still, inset, close, preview, commit, settings, favourites }: {
-  look: GuideLook; filter: ChannelFilter; groups: string[]; still: boolean; inset: number; favourites: boolean; close(): void;
+export function TvGuideGroups({ look, filter, groups, still, inset, top, close, preview, commit, settings, favourites }: {
+  look: GuideLook; filter: ChannelFilter; groups: string[]; still: boolean; inset: number; top: number; favourites: boolean; close(): void;
   preview(filter: ChannelFilter): void; commit(filter: ChannelFilter): void; settings(): void;
 }) {
   const rows = useMemo(() => channelFilterOptions(groups).filter(({ value }) => value !== 'listed' && (favourites || value !== 'favourites')).map(({ value, label }) => ({
     id: value, title: label, testID: 'guide-tv-group',
   })), [groups, favourites]);
-  return <TvLivePanel {...{ look, rows, still, inset }} title={msg('live.filter')} initialFocus={filter} selected={filter}
+  return <TvLivePanel {...{ look, rows, still, inset, top }} title={msg('live.filter')} initialFocus={filter} selected={filter}
     onPick={id => commit(id as ChannelFilter)} onFocus={id => preview(id as ChannelFilter)}
     onSide={side => { if (guidePanelAction('groups', side) === 'commit') commit(filter); else settings(); }} onClose={close} />;
 }

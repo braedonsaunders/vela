@@ -460,7 +460,8 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
         }
         true
       }
-      KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+      // The remote's options button closes what it opened.
+      KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_MENU -> {
         if (dismissible && !down && !event.isCanceled) onClose(emptyMap())
         dismissible
       }

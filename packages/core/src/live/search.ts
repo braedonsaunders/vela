@@ -1,6 +1,6 @@
 import type { ArtworkRef, LiveSearchResults, Programme } from '../wire';
 import { artworkURL, type Images } from '../discovery/artwork';
-import { localeContext, msg, number, time } from '../i18n';
+import { localeContext, msg, number, numeral, time } from '../i18n';
 
 function image(refs: ArtworkRef[], kinds: ArtworkRef['kind'][], images: Images, width: number, height: number): string {
   const ref = kinds.map(kind => refs.find(item => item.kind === kind)).find(Boolean);
@@ -24,7 +24,7 @@ export function liveSearch(data: LiveSearchResults | undefined, images: Images, 
     }),
     liveProgrammes: programmes.filter(p => { const { start, end } = dates(p); return Number.isFinite(start) && Number.isFinite(end) && end > now && end > start; }).map(p => {
       const channel = byId.get(p.channelId), { start, end } = dates(p), airing = active(p, now);
-      const episode = [p.seasonNumber !== undefined && p.episodeNumber !== undefined ? msg('live.seasonEpisode', { season: number(p.seasonNumber), episode: number(p.episodeNumber) }) : '', p.episodeTitle ?? ''].filter(Boolean).join(' · ');
+      const episode = [p.seasonNumber !== undefined && p.episodeNumber !== undefined ? msg('live.seasonEpisode', { season: numeral(p.seasonNumber), episode: numeral(p.episodeNumber) }) : '', p.episodeTitle ?? ''].filter(Boolean).join(' · ');
       return { id: p.id, channelId: p.channelId, channelName: channel?.name ?? '', channelLogo: channel ? image(channel.artwork, ['channel', 'logo'], images, 160, 90) : '', name: p.name,
         startLabel: (startTime ??= makeStartTime()).format(start), endLabel: time(end), airing, progress: progress(p, now), startsInLabel: airing || start - now > 3600000 ? '' : msg('live.startsIn', { minutes: number(Math.max(0, Math.ceil((start - now) / 60000))) }),
         episode, artwork: image(p.artwork, ['still', 'backdrop', 'poster'], images, 600, 338), startISO: p.start, endISO: p.end, startMs: start, endMs: end, navigable: airing || start - now <= 6 * 86400000 };

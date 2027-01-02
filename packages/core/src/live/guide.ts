@@ -10,7 +10,7 @@ import { GuideUpdates, type GuideUpdate, type ListingChange } from './guide-upda
 import { guidePagesExpired, readGuidePages, readLineupPages, type ChannelPage, type LineupRevision } from './pages';
 import { artworkURL, type Images } from '../discovery/artwork';
 import { VelaError } from '../adapter/errors';
-import { localeContext, minute, msg, number, time, withLocale, type LocaleContext } from '../i18n';
+import { localeContext, minute, msg, number, numeral, time, withLocale, type LocaleContext } from '../i18n';
 import type { ArtworkRef, Channel, GuideQuery, LineupEvent, GuideResponse, GuideWindowRequest, GuideWindowResponse, Programme, ServerCapabilities } from '../wire';
 
 /** A single bounded guide window. Times remain the server's original timestamps. */
@@ -1017,7 +1017,7 @@ function describeGuideProgramme(programme: Programme, locale: LocaleContext, ima
       get durationLabel() { return durationLabel ??= withLocale(locale, () => minute(Math.round((until - from) / MINUTE))); },
       get episode() {
         return episode ??= withLocale(locale, () => [
-          programme.seasonNumber && programme.episodeNumber ? msg('live.seasonEpisode', { season: number(programme.seasonNumber), episode: number(programme.episodeNumber) }) : '',
+          programme.seasonNumber && programme.episodeNumber ? msg('live.seasonEpisode', { season: numeral(programme.seasonNumber), episode: numeral(programme.episodeNumber) }) : '',
           programme.episodeTitle ?? '',
         ].filter(Boolean).join(' · '));
       },

@@ -6,7 +6,7 @@ import { View } from 'react-native';
 import { msg, recordingActions, recordingMark, recordingMarkLabel, type GuideProgramme, type LiveRecordings, type RecordingAction, type RecordingMark, type RecordingsView } from '@vela/core';
 import { controlHeight } from '../../control-height';
 import { GuideChoiceButton, IconButton, PHONE_CONTROL } from './controls-bar';
-import type { GuideLook } from './look';
+import { focusRing, type GuideLook } from './look';
 import { Line, Press } from './parts';
 import { fitGuideRecordings } from './phone-layout';
 import { recordingMarkSelection } from './recording-marks';
@@ -140,7 +140,7 @@ function RecordPill({ look, action, busy, phone, touch, onPress, measure }: { lo
         backgroundColor: hovered || focused ? look.cellHover : 'transparent',
         opacity: busy ? 0.6 : 1,
         transform: [{ scale: pressed ? 0.97 : 1 }],
-        boxShadow: focused ? `0px 0px 0px 2px ${look.page}, 0px 0px 0px 4px ${look.accent}` : undefined,
+        boxShadow: focusRing(look, focused),
       })}
     >
       {face}

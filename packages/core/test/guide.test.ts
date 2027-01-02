@@ -496,6 +496,12 @@ describe('loadGuide projection', () => {
   });
 });
 
+test('a season counted by its year is written without a thousands separator', async () => {
+  const { api } = fakeApi([channel(1)], [programme('c1', 'p1', NOW - 10 * MINUTE, NOW + 50 * MINUTE, { seasonNumber: 2027, episodeNumber: 1 })]);
+  const guide = await loadGuide(api, 0, NOW, scope());
+  expect(guide.channels[0]!.programmes[0]!.episode).toBe('S2027 E1');
+});
+
 describe('guideFocus', () => {
   test('places a timestamp by local day offset and minute', () => {
     expect(guideFocus('2026-03-10T18:30:00Z', NOW)).toEqual({ day: 0, minute: 1110, available: true });

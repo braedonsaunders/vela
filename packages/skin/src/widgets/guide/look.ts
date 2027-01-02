@@ -8,6 +8,7 @@ import { resolveUi } from '../../resolve/ui';
 import type { UiTokens } from '../../resolve/ui-defaults';
 import { faceRevision, fontFace } from '../../fonts';
 import { useOptionalHost } from '../../host';
+import { isTvFormFactor } from '../../tv-focus';
 import { guideProgrammeColours } from './contrast';
 import { guideChannelFailures, type GuideChannelFailures } from './channel-failure';
 
@@ -182,4 +183,13 @@ export function useGuideLook(): GuideLook {
   const block = host?.doc.document.ui, faces = faceRevision();
   const { resolvedLocale } = localeContext();
   return useMemo(() => guideLook(resolveUi(block)), [block, resolvedLocale, faces]);
+}
+
+/** The frame of a focused control. A TV is read from the couch, where a fine line in the accent colour is
+ * lost in some skins: there it is twice as wide and in the ink, which stands out on every skin's page. */
+export function focusRing(look: GuideLook, focused: boolean, gap = 2, inset: '' | 'inset ' = ''): string | undefined {
+  if (!focused) return undefined;
+  const tv = isTvFormFactor();
+  const line = `${inset}0px 0px 0px ${gap + (tv ? 4 : 2)}px ${tv ? look.ink : look.accent}`;
+  return gap ? `${inset}0px 0px 0px ${gap}px ${look.page}, ${line}` : line;
 }

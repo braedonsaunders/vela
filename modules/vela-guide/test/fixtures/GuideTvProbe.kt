@@ -3,6 +3,18 @@ package app.ether.vela.guide
 private data class Sample(override val start: Double, override val end: Double, val title: String) : GuideInterval
 
 fun main() {
+  // A hold that acted at its time takes its repeats and its release along, and nothing of the next press.
+  val held = HeldPress()
+  check(!held.takes(4, down = false, repeat = 0))
+  held.spend(4)
+  check(!held.takes(23, down = true, repeat = 1))
+  check(held.takes(4, down = true, repeat = 1))
+  check(held.takes(4, down = false, repeat = 0))
+  check(!held.takes(4, down = false, repeat = 0))
+  held.spend(4)
+  check(!held.takes(4, down = true, repeat = 0))
+  check(!held.takes(4, down = false, repeat = 0))
+
   // Crossing a channel boundary moves the surviving prepared rows with their channels.
   val visible = mutableListOf("channel 8", "channel 9", "channel 10", "channel 11")
   guideRecycleVisibleRows(visible, previousFirst = 8, first = 9)

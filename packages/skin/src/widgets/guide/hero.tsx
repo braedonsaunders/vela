@@ -11,7 +11,7 @@ import { controlHeight } from '../../control-height';
 import { PagePaint } from '../../page-paint';
 import { guideHeroPaint } from './hero-paint';
 import { GUIDE_COPY_GAP, guideCopyTop, guideDescriptionLines } from './geometry';
-import { alpha, type GuideLook } from './look';
+import { alpha, focusRing, type GuideLook } from './look';
 import { ChannelFailureBadge } from './channel-failure-badge';
 import { GUIDE_COMPACT_PILL_SIZE, guidePillMetrics } from './channel-failure';
 import { Glyph, Line, LiveBadge, Press, Progress } from './parts';
@@ -44,6 +44,8 @@ interface HeroProps {
   touchHeader?: boolean;
   touchActions?: boolean;
   tvHeader?: boolean;
+  /** A TV's panel lies over the copy, and would leave cut-off ends of it beside itself. */
+  behindPanel?: boolean;
   onContentHeight?(height: number): void;
   tileMarksLive?: boolean;
   localClock?: boolean;
@@ -54,7 +56,7 @@ interface HeroProps {
   recordings?: LiveRecordings;
 }
 
-export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, recordings, spacious = false, copyTop = 0, alignPreview = false, height, pageHeight, headerTop, onRequiredHeight, compact = false, sidebar = false, phone = false, tileMarksLive = false, localClock = false, touchHeader = false, touchActions = false, tvHeader = false, onContentHeight }: HeroProps) {
+export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, recordings, spacious = false, copyTop = 0, alignPreview = false, height, pageHeight, headerTop, onRequiredHeight, compact = false, sidebar = false, phone = false, tileMarksLive = false, localClock = false, touchHeader = false, touchActions = false, tvHeader = false, behindPanel = false, onContentHeight }: HeroProps) {
   const lightweight = useGuideLightweight();
   const covered = useGuideCovered();
   const deferArtwork = useDeferredValue(lightweight);
@@ -92,7 +94,7 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
         />
       </PagePaint>
       <View
-        style={fitted ? { marginLeft: side, marginRight: inset, paddingBottom: tvHeader ? 4 : 2 } : phone ? { marginLeft: side, marginRight: inset, paddingTop: alignPreview ? 0 : 2, paddingBottom: 2 } : {
+        style={fitted ? { marginLeft: side, marginRight: inset, paddingBottom: tvHeader ? 4 : 2, opacity: behindPanel ? 0 : 1 } : phone ? { marginLeft: side, marginRight: inset, paddingTop: alignPreview ? 0 : 2, paddingBottom: 2 } : {
           position: 'absolute',
           left: side,
           right: inset,
@@ -387,7 +389,7 @@ function WatchPill({
         borderRadius: look.radiusControl,
         backgroundColor: hovered || focused ? look.ink : look.accent,
         transform: [{ scale: pressed ? 0.97 : 1 }],
-        boxShadow: focused ? `0px 0px 0px 2px ${look.page}, 0px 0px 0px 4px ${look.accent}` : undefined,
+        boxShadow: focusRing(look, focused),
       })}
     >
       {({ hovered, focused }) => {
@@ -422,7 +424,7 @@ function ReplayPill({ look, channel, programme, onReplay }: {
         borderRadius: look.radiusControl, borderWidth: 1.5, borderColor: hovered || focused ? look.ink : look.accent,
         backgroundColor: hovered || focused ? look.cellHover : 'transparent',
         transform: [{ scale: pressed ? 0.97 : 1 }],
-        boxShadow: focused ? `0px 0px 0px 2px ${look.page}, 0px 0px 0px 4px ${look.accent}` : undefined,
+        boxShadow: focusRing(look, focused),
       })}
     >
       <Glyph name="replay" size={13} color={look.ink} />

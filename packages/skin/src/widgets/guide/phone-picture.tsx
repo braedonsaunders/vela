@@ -2,7 +2,7 @@ import {
   createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
   type ComponentRef, type ReactNode,
 } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { PlaybackPlan, Snapshot, VelaPlayerViewProps } from '@vela/player-api';
 import { useGuideCovered, useLiveContext, useLiveTile } from './live';
@@ -29,6 +29,9 @@ export function usePhoneGuidePicture() { return useContext(PictureContext); }
 
 /** Behind the held picture until the first frame of its own. */
 const WAITING = [StyleSheet.absoluteFill, { opacity: 0 }];
+
+/** Notices hang from the top, so on a TV their layer needs no height, and covers nothing (see `layered`). */
+const NOTICE_LINE = { position: 'absolute', top: 0, left: 0, right: 0, height: 0, zIndex: 2 } as const;
 
 const HeldPictureContext = createContext(false);
 
@@ -180,22 +183,28 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
   const slots = useMemo(() => ({ ...context, supportsPreviewPiP, geometry }), [context, supportsPreviewPiP, geometry]);
   const picturing = !!watch || !!previewPositioned;
   const above = useMemo(() => ({ picturing, place }), [picturing, place]);
+  // tvOS takes a view over a control as covering it, drawn or not, and then refuses it the remote. So this
+  // layer stands only while it has something to show, and on a TV a preview's layer is as large as its picture.
+  const layered = !!heldPlayer || !!player || !!previewPositioned || !!watch;
+  const fitted = Platform.isTV && !watch && !heldWatch && !pictureInPictureWindow ? previewFrame?.frame : undefined;
+  const previewAt = (frame: Frame) => fitted ? { ...frame, left: 0, top: 0 } : frame;
   return <PictureContext.Provider value={slots}><AbovePictureContext.Provider value={above}>
     <View ref={root} collapsable={false} style={{ flex: 1 }} onLayout={({ nativeEvent: { layout: box } }) =>
       setLayout(old => old?.left === box.x && old.top === box.y && old.width === box.width && old.height === box.height
         ? old : { left: box.x, top: box.y, width: box.width, height: box.height })}>
       {children}
-      <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 1 }]}>
+      {layered && <View testID="shared-picture" collapsable={false} pointerEvents={Platform.isTV && !watch ? 'none' : 'box-none'}
+        style={fitted ? { position: 'absolute', ...fitted, zIndex: 1 } : [StyleSheet.absoluteFill, { zIndex: 1 }]}>
         <View pointerEvents="none" collapsable={false} style={[
           StyleSheet.absoluteFill,
           !pictureInPictureWindow && watch?.frame,
-          previewSurface && previewFrame && { right: undefined, bottom: undefined, ...previewFrame.frame, borderRadius: previewFrame.radius * previewFrame.scale },
+          previewSurface && previewFrame && { right: undefined, bottom: undefined, ...previewAt(previewFrame.frame), borderRadius: previewFrame.radius * previewFrame.scale },
           { overflow: 'hidden', opacity: previewPositioned || heldWatch || watch || pictureInPictureWindow ? 1 : 0,
             backgroundColor: heldWatch || watch || pictureInPictureWindow ? '#000' : undefined },
         ]}>
           {[heldPlayer, player]}
         </View>
-        {previewPositioned && !pictureInPictureWindow && preview && <View pointerEvents="box-none" style={{ position: 'absolute', ...preview.frame, ...(preview.scale !== 1 && {
+        {previewPositioned && !pictureInPictureWindow && preview && <View pointerEvents="box-none" style={{ position: 'absolute', ...previewAt(preview.frame), ...(preview.scale !== 1 && {
           width: preview.frame.width / preview.scale, height: preview.frame.height / preview.scale,
           transform: [{ scale: preview.scale }], transformOrigin: 'left top',
         }) }}>
@@ -203,9 +212,9 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
         </View>}
         {watch && <View pointerEvents={pictureInPictureWindow ? 'none' : 'auto'}
           style={[StyleSheet.absoluteFill, { zIndex: 1, opacity: pictureInPictureWindow ? 0 : 1 }]}>{watch.chrome}</View>}
-      </View>
+      </View>}
       {pictureInPictureWindow ? null : Object.entries(notices).map(([id, notice]) =>
-        <View key={id} pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 2 }]}>{notice}</View>)}
+        <View key={id} pointerEvents="box-none" style={Platform.isTV ? NOTICE_LINE : [StyleSheet.absoluteFill, { zIndex: 2 }]}>{notice}</View>)}
     </View>
   </AbovePictureContext.Provider></PictureContext.Provider>;
 }

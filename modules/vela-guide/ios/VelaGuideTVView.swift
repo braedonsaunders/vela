@@ -807,14 +807,21 @@ final class VelaGuideCollectionView: ExpoView {
                 return false
             }
             guard let direction = direction(for: press), pressDirections.remove(direction) != nil else { return true }
+            if direction == .left, groupLeft != nil {
+                // The page's own recognizer took the press: its event, which follows, opens the groups.
+                if activate { openGroups() } else { groupLeft?.cancel(); groupLeft = nil }
+                return false
+            }
             lastInput = (direction, CACurrentMediaTime())
-            if direction == .left, let pending = groupLeft {
-                pending.cancel()
-                groupLeft = nil
-                if activate { onExit(["toolbar": false, "groups": true]) }
-            } else if remoteHold != direction { endHold(direction) }
+            if remoteHold != direction { endHold(direction) }
             return false
         }
+    }
+
+    private func openGroups() {
+        groupLeft?.cancel(); groupLeft = nil
+        lastInput = (.left, CACurrentMediaTime())
+        onExit(["toolbar": false, "groups": true])
     }
 
     // An ancestor's remote recognizer can take a press away from the responder.
@@ -827,11 +834,14 @@ final class VelaGuideCollectionView: ExpoView {
         let name = long ? String(type.dropFirst(4)).lowercased() : type
         guard let direction = GuideTVDirection(rawValue: name) else { return }
         let time = CACurrentMediaTime()
-        if direction == .left, groupLeft != nil { return }
+        // tvOS 27 sends this event before it cancels the press, earlier systems after the press has ended.
+        if direction == .left, groupLeft != nil {
+            if !long, action == 1 { openGroups() }
+            return
+        }
         if direction == .left, !long, action == 1, held != .left, canOpenGroups,
            lastInput.map({ $0.direction != direction || time - $0.time > 0.12 }) ?? true {
-            lastInput = (direction, time)
-            onExit(["toolbar": false, "groups": true])
+            openGroups()
             return
         }
         if long {

@@ -8,7 +8,7 @@ import type { Card, DetailModel, HeroAction, HomeModel, Person, PreviewGrant, Ra
 import { loudnessOf } from '../audio/sound';
 import { artworkURL, type Images } from './artwork';
 import { seriesOrder } from '../adapter/series';
-import { clock, duration as timeLeft, minute, msg, number, percent, plural, localeContext, withLocale } from '../i18n';
+import { clock, duration as timeLeft, minute, msg, number, numeral, percent, plural, localeContext, withLocale } from '../i18n';
 import { dateText } from '../i18n/date';
 import { libraryCardArtwork } from '../library-presentation';
 import { pluginLevelsOf } from '../plugin-levels';
@@ -65,7 +65,6 @@ function airDateLabel(value?: string): string {
   return airDateFormat.formatter.format(date);
 }
 
-const year = (value: number) => number(value, { useGrouping: false });
 
 /** What a viewer may do with a title: the server's list, nothing for an event that is still to come (no copy to watch,
  * keep or download), undefined for the usual actions. */
@@ -80,7 +79,7 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
   const durationLabel = duration ? minute(Math.round(duration / 60)) : '';
   const seasonYear = title.kind === 'season' && /^\d{4}-/.test(title.airDate ?? '') ? Number(title.airDate!.slice(0, 4)) : 0;
   const releaseYear = title.year || seasonYear;
-  const yearLabel = releaseYear ? year(releaseYear) : '';
+  const yearLabel = releaseYear ? numeral(releaseYear) : '';
   const rating = displayRating(title.rating, title.ratingCountry);
   const media = cardMedia(title);
   const loudness = media ? undefined : loudnessOf(title.media?.loudness);
@@ -121,13 +120,13 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
     episodeContext: [
       title.showName,
       title.seasonNumber !== undefined && title.episodeNumber !== undefined
-        ? msg('detail.seasonEpisode', { season: year(title.seasonNumber), episode: year(title.episodeNumber) })
-        : title.episodeNumber !== undefined ? msg('marquee.episodeNumber', { episode: year(title.episodeNumber) }) : '',
+        ? msg('detail.seasonEpisode', { season: numeral(title.seasonNumber), episode: numeral(title.episodeNumber) })
+        : title.episodeNumber !== undefined ? msg('marquee.episodeNumber', { episode: numeral(title.episodeNumber) }) : '',
     ].filter(Boolean).join(' · '),
     contextParts: [
       ...(title.showName ? [{ label: title.showName, select: title.showId ? `${title.showId}|` : '' }] : []),
-      ...(title.seasonNumber !== undefined ? [{ label: `${msg('ui.season')} ${year(title.seasonNumber)}`, select: title.showId ? `${title.seasonId || `@number:${title.seasonNumber}`}|season||${title.showId}` : '' }] : []),
-      ...(title.episodeNumber !== undefined ? [{ label: msg('marquee.episodeNumber', { episode: year(title.episodeNumber) }), select: title.id ? `${title.id}|` : '' }] : []),
+      ...(title.seasonNumber !== undefined ? [{ label: `${msg('ui.season')} ${numeral(title.seasonNumber)}`, select: title.showId ? `${title.seasonId || `@number:${title.seasonNumber}`}|season||${title.showId}` : '' }] : []),
+      ...(title.episodeNumber !== undefined ? [{ label: msg('marquee.episodeNumber', { episode: numeral(title.episodeNumber) }), select: title.id ? `${title.id}|` : '' }] : []),
     ],
     seasonId: title.seasonId ?? '',
     seasonNumber: title.seasonNumber ?? 0,
@@ -136,8 +135,8 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
     durationLabel,
     yearLabel,
     progressLabel: duration ? percent(Math.min(1, Math.max(0, position / duration))) : '',
-    seasonNumberLabel: title.seasonNumber ? number(title.seasonNumber) : '',
-    episodeNumberLabel: title.episodeNumber ? number(title.episodeNumber) : '',
+    seasonNumberLabel: title.seasonNumber ? numeral(title.seasonNumber) : '',
+    episodeNumberLabel: title.episodeNumber ? numeral(title.episodeNumber) : '',
     facts: factsLine([title.kind === 'episode' ? airDateLabel(title.airDate) || yearLabel : yearLabel, rating, durationLabel]),
     ...artwork,
     ...(shape === 'landscape' && !artwork.poster ? {
@@ -217,7 +216,7 @@ export function withPlaybackDuration(value: Card, seconds: number | undefined): 
 /** One shared library date rule for every card surface. Invalid/missing full dates fall back to year. */
 export function withDateDisplay(value: Card, display: 'year' | 'date' | undefined): Card {
   if (display !== 'date') return value;
-  const label = /^\d{4}-\d{2}-\d{2}$/.test(value.airDate) ? value.airDate : value.year > 0 ? year(value.year) : '';
+  const label = /^\d{4}-\d{2}-\d{2}$/.test(value.airDate) ? value.airDate : value.year > 0 ? numeral(value.year) : '';
   return { ...value, yearLabel: label, facts: factsLine([label, value.rating, value.durationLabel]) };
 }
 
@@ -402,8 +401,8 @@ function heroAction(hero: WireHero, rows: WireRow[]): HeroAction {
     && target.seasonNumber !== undefined && target.episodeNumber !== undefined;
   const actionLabel = episodeNumbered && action.kind !== 'details'
     ? msg(`hero.action.${action.kind === 'resume' ? 'resumeEpisode' : 'playEpisode'}`, {
-      season: year(target.seasonNumber!),
-      episode: year(target.episodeNumber!),
+      season: numeral(target.seasonNumber!),
+      episode: numeral(target.episodeNumber!),
     })
     : msg(`hero.action.${action.kind}`);
   return {
@@ -555,7 +554,7 @@ function mediaFacts(data: TitleDetail): string[] {
     : width >= 3840 || height >= 2160 ? '4K'
     : width >= 2560 || height >= 1440 ? '1440p'
     : width >= 1920 || height >= 1080 ? '1080p'
-    : width >= 1280 || height >= 720 ? '720p' : height > 0 ? `${year(height)}p` : '';
+    : width >= 1280 || height >= 720 ? '720p' : height > 0 ? `${numeral(height)}p` : '';
   const transfer = video?.colorTransfer?.toLowerCase().replace(/[^a-z0-9+]/g, '');
   const range = video?.dolbyVisionProfile !== undefined || transfer === 'dolbyvision' ? 'Dolby Vision'
     : transfer === 'hdr10+' || transfer === 'hdr10plus' ? 'HDR10+'

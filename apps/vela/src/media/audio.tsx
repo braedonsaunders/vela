@@ -273,8 +273,8 @@ export function AudioDock({ children }: { children: ReactNode }) {
             {/* On tvOS a view drawn over the page hides the focus guides beneath it from the focus engine
                 (the nav, the music rail, a page's bands): a full-screen layer under the mini player kept
                 the remote from leaving it, or a page, for any of them. On a TV the mini player's layer
-                is only as tall as the bar, and Now Playing has a layer of its own while it is open. */}
-            <View pointerEvents="box-none" style={Platform.isTV ? [dockStrip, { height: bottom + miniHeight }] : fill}>
+                is only as tall as the bar while the bar is there, and Now Playing has a layer of its own while it is open. */}
+            <View pointerEvents="box-none" style={Platform.isTV ? [dockStrip, { height: miniPlayerShown ? bottom + miniHeight : 0 }] : fill}>
               <Presence shown={miniPlayerShown} still={still} offstage={{ y: 18, scale: 0.98 }} exitMs={MOTION.quick} style={fill}>
                 <MiniPlayer onOpen={() => setOpen(true)} bottom={bottom} />
               </Presence>
