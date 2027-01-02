@@ -189,15 +189,15 @@ export function keeps(channel: GuideChannel, filter: ChannelFilter, tab: string)
   return true;
 }
 
-/** Matches a channel across name, number, group, named guides, now/next, and loaded EPG programmes. */
+/** Matches a channel across name, number, group, named guides, now/next metadata, and loaded EPG programmes. */
 export function matchesChannelSearch(
-  channel: Pick<GuideChannel, 'name' | 'number' | 'group' | 'guideIds' | 'now' | 'next' | 'nextLabel' | 'programmes'>,
+  channel: Pick<GuideChannel, 'name' | 'number' | 'group' | 'guideIds' | 'now' | 'next' | 'nextLabel' | 'nowEpisode' | 'nowGenre' | 'programmes'>,
   query: string,
   guideNames?: ReadonlyMap<string, string>,
 ): boolean {
   const trimmed = query.trim().toLowerCase();
   if (!trimmed) return true;
-  const parts: string[] = [channel.name, channel.number, channel.group, channel.now, channel.next, channel.nextLabel];
+  const parts: string[] = [channel.name, channel.number, channel.group, channel.now, channel.next, channel.nextLabel, channel.nowEpisode, channel.nowGenre];
   if (guideNames) {
     for (const id of channel.guideIds) {
       const label = guideNames.get(id);

@@ -769,7 +769,7 @@ export function ChannelSearchField({
   testID?: string;
 }) {
   const [focused, setFocused] = useState(false);
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const height = phone ? PHONE_CONTROL.size : compact ? COMPACT.size : 44;
   const font = look.font(500);
   const webClearOutline = Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as TextStyle) : undefined;

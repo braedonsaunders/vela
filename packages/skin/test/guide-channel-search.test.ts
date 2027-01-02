@@ -45,6 +45,9 @@ function channel(id: string, name: string, number: string, overrides: Partial<Gu
     nowProgress: 0,
     nowRemaining: '',
     nextLabel: '',
+    nowArt: '',
+    nowEpisode: '',
+    nowGenre: '',
     nowEnds: '',
     programmes: [],
     archiveDays: 0,
@@ -105,6 +108,15 @@ test('matches now, next, and nextLabel programme info', () => {
   expect(filterGuideChannels(sample, 'sportscenter', guides).map(c => c.id)).toEqual(['1']);
   expect(filterGuideChannels(sample, 'nba countdown', guides).map(c => c.id)).toEqual(['1']);
   expect(filterGuideChannels(sample, 'news at ten', guides).map(c => c.id)).toEqual(['3']);
+});
+
+test('matches the current programme episode and genre shown for a live channel', () => {
+  const airing = channel('5', 'Local One', '501', {
+    nowEpisode: 'The Mountain Rescue',
+    nowGenre: 'Documentary',
+  });
+  expect(filterGuideChannels([airing], 'mountain rescue').map(c => c.id)).toEqual(['5']);
+  expect(filterGuideChannels([airing], 'documentary').map(c => c.id)).toEqual(['5']);
 });
 
 test('matches loaded EPG programme name, episode, summary, genre, and rating', () => {
