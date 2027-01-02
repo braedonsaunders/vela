@@ -142,6 +142,8 @@ export interface RouteLayoutValue {
   contentTop?: number;
   toolbar?: HostInstance;
   enterLetters?(): boolean;
+  /** Forget the current fast-scroll gesture (a jumped window reset or programmatic scroll). */
+  resetFastScroll?(): void;
   /** The route's own focus handoff to a jumped window's first poster: it outlives the letter strip. */
   jumpFocus?: { focusAfterJump(targetStart: number): void };
   /** Request focus for the grid's first card, drawing it first if it is not (a grid that draws only
