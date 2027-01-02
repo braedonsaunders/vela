@@ -469,6 +469,44 @@ export class Search {
     }, PAUSE_MS);
   }
 
+  /** The kind filter options advertised by the selected server, even before a query is open. */
+  availableKinds(): readonly V.SearchKindCapability[] | undefined {
+    return this.session.searchCapabilities?.searchKinds ?? this.box.get()[this.slice].searchKinds;
+  }
+
+  /** Run a saved search with its query and filters in a single generation.
+   * When scoped filters are requested before capabilities have loaded, fetch capabilities
+   * first so valid saved filters are not dropped before validation. */
+  apply(query: string, options?: Pick<V.SearchOptions, 'kind' | 'library'>): void {
+    const text = requestText(query);
+    if (!text) return;
+    const previous = this.box.get()[this.slice];
+    const hasFilter = !!(options?.kind || options?.library);
+    const hasCaps = !!(this.session.searchCapabilities ?? previous.searchKinds ?? previous.searchLibraries);
+    if (hasFilter && !hasCaps) {
+      const api = this.session.selected().adapter;
+      const pendingGeneration = nextGeneration();
+      this.stopTimers();
+      this.controller.abort();
+      this.controller = new AbortController();
+      const signal = this.controller.signal;
+      this.write(state => ({ ...state, query, generation: pendingGeneration, refreshing: true }));
+      void capabilitiesOf(api).catch(() => undefined).then(fetched => {
+        if (signal.aborted || !this.current(pendingGeneration)) return;
+        if (fetched && !this.session.searchCapabilities) {
+          const { searchSorts, searchKinds, searchLibraries } = fetched;
+          this.write(search => ({ ...search, searchSorts, searchKinds, searchLibraries }));
+        }
+        const current = this.box.get()[this.slice];
+        this.setQuery(query, true, { ...current, kind: options?.kind, library: options?.library });
+        this.submit(query);
+      });
+      return;
+    }
+    this.setQuery(query, true, { ...previous, kind: options?.kind, library: options?.library });
+    this.submit(query);
+  }
+
   /** Keyboard Search or Enter promotes the active generation and asks for supplemental results. */
   submit(query = this.box.get()[this.slice].query): void {
     const text = requestText(query);

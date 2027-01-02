@@ -6,7 +6,6 @@ import { nativeCollections } from '@vela/collection-native';
 import { tileArtwork } from './tile-artwork';
 import { useKeyboardInset } from '@vela/skin/src/keyboard-viewport';
 import { SearchHistoryProvider } from './search-history';
-import { searchHistoryKey } from './search-history-data';
 import { useSearchHistory } from '@vela/skin/src/widgets/search/search-choices';
 import { allowsOfflineRoute, isPlayableDownload, opensMediaPage, searchServers } from '@vela/core';
 import { appearanceAsset, installedDigest, installedDocumentInSteps, chosenSkin, packDocument } from '@vela/skin/src/installed';
@@ -489,24 +488,12 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const heroPreviewing = state.previews.heroId !== '' && state.previews.url !== '';
   const view = useViewState(held => shownHeroes(state, held).map(card => card.id), state.search.query, heroPreviewing, pathname === '/');
   const searchHistory = useSearchHistory();
-  const previousSearch = useRef({ query: state.search.query, kind: state.search.kind, library: state.search.library, pathname, scope: searchHistoryKey(state.servers.selectedId, state.auth.viewerId || state.auth.viewer), blockedQuery: undefined as string | undefined });
-  useEffect(() => {
-    const previous = previousSearch.current;
-    const scope = searchHistoryKey(state.servers.selectedId, state.auth.viewerId || state.auth.viewer);
-    if (previous.scope !== scope) {
-      previousSearch.current = { query: state.search.query, kind: state.search.kind, library: state.search.library, pathname, scope, blockedQuery: state.search.query || undefined };
-      return;
-    }
-    if (previous.blockedQuery !== undefined) {
-      if (state.search.query === previous.blockedQuery) return;
-      previousSearch.current = { query: state.search.query, kind: state.search.kind, library: state.search.library, pathname, scope, blockedQuery: undefined };
-      return;
-    }
-    if (previous.query.trim() && (!state.search.query.trim() || (previous.pathname === '/search' && pathname !== '/search'))) {
-      searchHistory?.remember({ query: previous.query, kind: previous.kind, library: previous.library });
-    }
-    previousSearch.current = { query: state.search.query, kind: state.search.kind, library: state.search.library, pathname, scope, blockedQuery: undefined };
-  }, [pathname, state.servers.selectedId, state.auth.viewerId, state.auth.viewer, state.search.query, state.search.kind, state.search.library, searchHistory]);
+  const rememberCurrentSearch = useCallback((query = store.getState().search.query) => {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    const { kind, library } = store.getState().search;
+    searchHistory?.remember({ query: trimmed, kind, library });
+  }, [store, searchHistory]);
   const [docIndex, setDocIndex] = useState(initialDocument);
   /** Whether the viewer chose the document (`?skin=`, the picker); else the server's default applies. */
   const [picked, setPicked] = useState(() => DOCUMENTS[initialDocument()]?.id !== DOCUMENTS[0]?.id);
@@ -803,7 +790,10 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   }, []);
   // Update the Search address in place so typing keeps the field and its caret.
   const setQuery = useCallback((query: string) => store.search.setQuery(query), [store]);
-  const submitSearch = useCallback((query: string) => store.search.submit(query), [store]);
+  const submitSearch = useCallback((query: string) => {
+    store.search.submit(query);
+    rememberCurrentSearch(query);
+  }, [store, rememberCurrentSearch]);
   useSearchAddress(store, state.search.query, pathname, state.auth.phase === 'signed-in');
   const searchLineup = pathname === '/search' && surfaceVisible && state.auth.phase === 'signed-in' && state.auth.serverKind === 'ether';
   useEffect(() => {
@@ -848,7 +838,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // A prompted "Who's watching?" (and any profile PIN) is a gate: remote Search waits for a viewer.
   useTvRemoteSearch(pathname, state.auth.phase === 'signed-in' && !viewerPrompted, closeForSearch);
   const { request: confirmation, confirmAction } = useConfirmationRequests(tvInterfaceSize !== undefined && !!resolved.doc && fontsReady);
-  const { dispatch, loadMore } = useDispatcher({ confirmAction, store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null, chooseLiveTv });
+  const { dispatch, loadMore } = useDispatcher({ confirmAction, store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, onSearchResultOpen: rememberCurrentSearch, multiview: multiviewContext?.open ?? null, chooseLiveTv });
   // A foldable partly open (an iPhone Duo held like a book or stood on a table): where the window
   // divides. Flat, the viewport is as on any phone or tablet.
   const viewport: Viewport = useMemo(

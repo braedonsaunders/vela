@@ -51,6 +51,8 @@ interface Context {
   toggleExitConfirmation(): void;
   openAddToPlaylist(titleId: string, titleKind?: string): void;
   setQuery(query: string): void;
+  /** Remember the active search when a viewer opens a result from Search. */
+  onSearchResultOpen?(): void;
   /** Add a channel to multiview and show it; null where the server has no live TV. */
   multiview: ((channelId?: string) => void) | null;
   /** Open Live TV as this device's saved choice says: the guide, or the last channel over it. */
@@ -63,7 +65,7 @@ function notYet(action: string, arg: string): void {
   console.info(`Vela: ${action} ${arg} is not carried out yet`);
 }
 
-export function useDispatcher({ confirmAction, store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview, chooseLiveTv }: Context): Dispatcher {
+export function useDispatcher({ confirmAction, store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, onSearchResultOpen, multiview, chooseLiveTv }: Context): Dispatcher {
   const { setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags } = view;
   const actions = useMemo(() => ({ setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags }), [setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags]);
   const loadMore = useCallback<SkinHost['loadMore']>((on, id) => {
@@ -132,12 +134,17 @@ export function useDispatcher({ confirmAction, store, view, live, openPicker, op
       case 'multiview':
         return multiview?.(arg || undefined);
       case 'select':
+        if (place.route === 'search') onSearchResultOpen?.();
         return select(place, arg);
       case 'person':
-        if (place.entry && arg) return router.push({ pathname: '/person', params: personParams(place, arg) });
+        if (place.entry && arg) {
+          if (place.route === 'search') onSearchResultOpen?.();
+          return router.push({ pathname: '/person', params: personParams(place, arg) });
+        }
         return;
       case 'play':
         if (arg) {
+          if (place.route === 'search') onSearchResultOpen?.();
           const playActionId = beginPlayAction();
           const params = playParams(arg);
           const title = store.getState().titles[params.id]?.value;
@@ -194,6 +201,7 @@ export function useDispatcher({ confirmAction, store, view, live, openPicker, op
       case 'searchScope': return store.search.setAll(arg === 'all');
       case 'searchServerPage': return store.search.serverPage(arg);
       case 'openSearchResult':
+        if (place.route === 'search') onSearchResultOpen?.();
         return void store.search.openResult(arg, card => select(place, [card.id, card.kind, '', card.showId ?? ''].join('|')));
       case 'searchLibrary': return store.search.setOptions({ library: arg || undefined });
       case 'searchSort': return store.search.setOptions({ sort: (arg || undefined) as import('@vela/protocol/types').SearchSort | undefined });
@@ -230,6 +238,7 @@ export function useDispatcher({ confirmAction, store, view, live, openPicker, op
       case 'playExtra':
         return playExtra(arg);
       case 'openHit':
+        if (place.route === 'search') onSearchResultOpen?.();
         return openHit(store, arg, live);
       case 'toggleExitConfirmation':
         return toggleExitConfirmation();
@@ -277,7 +286,7 @@ export function useDispatcher({ confirmAction, store, view, live, openPicker, op
       default:
         notYet(action, arg);
     }
-  }, [confirmAction, store, actions, live, select, retry, loadMore, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview, chooseLiveTv]);
+  }, [confirmAction, store, actions, live, select, retry, loadMore, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, onSearchResultOpen, multiview, chooseLiveTv]);
 
   return { dispatch, loadMore };
 }
