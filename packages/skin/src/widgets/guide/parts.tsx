@@ -17,7 +17,7 @@ import { useLiveContext } from './live';
 import { logoIdentity } from './logo';
 import { programmeFocusFrame, monogram } from './geometry';
 import { guideEscapeKey } from './navigation';
-import { remoteEventSource } from '../../tv-focus';
+import { isTvFormFactor, remoteEventSource } from '../../tv-focus';
 import { guideFailureSignSize, guidePillMetrics, type GuideChannelFailure } from './channel-failure';
 import { guideChannelStar, guideChannelStarEdge, guideChannelStarPath } from './channel-star';
 import type { GuideLook } from './look';
@@ -184,7 +184,7 @@ export function Press(props: PressProps) {
   const still = useReducedMotion();
   const lift = useSharedValue(1);
   useEffect(() => {
-    if (props.lift) lift.value = withSpring(still ? 1 : pressed ? 0.98 : focused ? 1.045 : 1, { damping: 22, stiffness: 280, mass: 0.8, reduceMotion: ReduceMotion.System });
+    if (props.lift) lift.value = withSpring(still ? 1 : pressed ? 0.98 : focused ? (isTvFormFactor() ? 1.08 : 1.045) : 1, { damping: 22, stiffness: 280, mass: 0.8, reduceMotion: ReduceMotion.System });
   }, [focused, pressed, props.lift, lift, still]);
   const { left, width, scrollX, viewportWidth, top, height, scrollY, rowTop, viewportHeight } = props.programmeFrame ?? {};
   // The web scroll container already clips idle cells vertically. Only a

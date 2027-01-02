@@ -11,7 +11,7 @@ import { controlHeight } from '../../control-height';
 import { PagePaint } from '../../page-paint';
 import { guideHeroPaint } from './hero-paint';
 import { GUIDE_COPY_GAP, guideCopyTop, guideDescriptionLines } from './geometry';
-import { alpha, type GuideLook } from './look';
+import { alpha, focusRing, type GuideLook } from './look';
 import { ChannelFailureBadge } from './channel-failure-badge';
 import { GUIDE_COMPACT_PILL_SIZE, guidePillMetrics } from './channel-failure';
 import { Glyph, Line, LiveBadge, Press, Progress } from './parts';
@@ -387,7 +387,7 @@ function WatchPill({
         borderRadius: look.radiusControl,
         backgroundColor: hovered || focused ? look.ink : look.accent,
         transform: [{ scale: pressed ? 0.97 : 1 }],
-        boxShadow: focused ? `0px 0px 0px 2px ${look.page}, 0px 0px 0px 4px ${look.accent}` : undefined,
+        boxShadow: focusRing(look, focused),
       })}
     >
       {({ hovered, focused }) => {
@@ -422,7 +422,7 @@ function ReplayPill({ look, channel, programme, onReplay }: {
         borderRadius: look.radiusControl, borderWidth: 1.5, borderColor: hovered || focused ? look.ink : look.accent,
         backgroundColor: hovered || focused ? look.cellHover : 'transparent',
         transform: [{ scale: pressed ? 0.97 : 1 }],
-        boxShadow: focused ? `0px 0px 0px 2px ${look.page}, 0px 0px 0px 4px ${look.accent}` : undefined,
+        boxShadow: focusRing(look, focused),
       })}
     >
       <Glyph name="replay" size={13} color={look.ink} />

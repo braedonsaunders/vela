@@ -16,7 +16,7 @@ import { guidedTvFocus } from '../../tv-focus';
 import { viewTag } from '../../view-tag';
 import type { LiveController } from './controller';
 import { useGuideCovered, useLiveContext } from './live';
-import type { GuideLook } from './look';
+import { focusRing, type GuideLook } from './look';
 import { Glyph, Line, LiveBadge, LogoTile, Press } from './parts';
 import { useHeldGuidePicture } from './phone-picture';
 import { TilePicture } from './picture';
@@ -168,7 +168,7 @@ function TileAction({
   targets,
 }: Pick<TileProps, 'look' | 'tile' | 'channelName' | 'logo' | 'height' | 'controller' | 'onWatch' | 'targets'> & { reserveRight: number; phone: boolean }) {
   const action = { ...tileAction(tile, channelName, controller, onWatch), part: 'action' as const, targets };
-  const inset = (focused: boolean) => (focused ? `inset 0px 0px 0px 2px ${look.accent}` : undefined);
+  const inset = (focused: boolean) => focusRing(look, focused, 0, 'inset ');
   const failureMessage = previewFailureMessage(tile.state);
   if (failureMessage) {
     return (
@@ -292,7 +292,7 @@ function Speaker({
         borderWidth: 1,
         borderColor: look.edge,
         backgroundColor: hovered ? look.controlHover : look.glass,
-        boxShadow: focused ? `0px 0px 0px 2px ${look.accent}` : undefined,
+        boxShadow: focusRing(look, focused, 0),
       })}
     >
       <Glyph name={muted ? 'speaker-mute' : 'speaker'} size={inset === 4 ? 14 : 16} color={look.ink} />

@@ -16,7 +16,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { msg, type GuideModel } from '@vela/core';
 import { dayChipOffset, type ChannelFilter } from './geometry';
-import type { GuideLook } from './look';
+import { focusRing, type GuideLook } from './look';
 import { Glyph, Line, Press, type Interaction } from './parts';
 import { holdBack } from '../../menu-key';
 import { GuideRegion, useGuideNavigation } from './focus';
@@ -29,9 +29,6 @@ import { menuRoom } from './geometry';
 export const COMPACT = { size: 36, slop: { top: 4, bottom: 4, left: 4, right: 4 } } as const;
 
 export const PHONE_CONTROL = { size: 28, target: 44, slop: { top: 8, bottom: 8 } } as const;
-
-const ring = (look: GuideLook, focused: boolean) =>
-  focused ? `0px 0px 0px 2px ${look.page}, 0px 0px 0px 4px ${look.accent}` : undefined;
 
 /** A pill chip: a day, "Now", a filter. */
 export function Chip({
@@ -84,7 +81,7 @@ export function Chip({
         borderColor: on ? look.ink : hovered ? look.edgeStrong : look.edge,
         backgroundColor: on ? look.ink : look.control,
         transform: [{ scale: pressed ? 0.97 : 1 }],
-        boxShadow: ring(look, focused),
+        boxShadow: focusRing(look, focused),
       })}
     >
       {children}
@@ -142,7 +139,7 @@ export function IconButton({
         borderColor: look.edge,
         backgroundColor: hovered ? look.controlHover : look.control,
         transform: [{ scale: pressed ? 0.94 : 1 }],
-        boxShadow: focused ? `0px 0px 0px 2px ${look.accent}` : undefined,
+        boxShadow: focusRing(look, focused, 0),
       })}
     >
       <Glyph name={glyph} size={compact || phone ? 15 : 16} color={color ?? look.ink} />
@@ -347,7 +344,7 @@ export function Segments<T extends string | number>({
               justifyContent: 'center',
               borderRadius: look.radiusControl,
               backgroundColor: on ? look.ink : 'transparent',
-              boxShadow: focused ? `0px 0px 0px 2px ${look.accent}` : undefined,
+              boxShadow: focusRing(look, focused, 0),
             })}
           >
             <Line look={look} size={12} weight={650} color={on ? look.inkInverse : look.inkSecondary} tabular>
@@ -597,7 +594,7 @@ export function DayMenu({ look, model, viewportDay, onPick, covered }: {
           style={({ hovered, focused }) => ({
             flexDirection: 'row', alignItems: 'center', minHeight: PHONE_CONTROL.size, gap: 4,
             paddingHorizontal: 7, borderWidth: 1, borderRadius: look.radiusControl, borderColor: look.edge,
-            backgroundColor: hovered ? look.controlHover : look.control, boxShadow: ring(look, focused),
+            backgroundColor: hovered ? look.controlHover : look.control, boxShadow: focusRing(look, focused),
           })}>
           <Line look={look} size={12} weight={650} style={{ flexShrink: 1, minWidth: 0 }}>{day?.label ?? msg('live.day')}</Line>
         </Press>
