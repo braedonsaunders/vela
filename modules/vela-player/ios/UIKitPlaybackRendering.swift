@@ -233,8 +233,8 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         let key = "\(cues.map(\.id))|\(look)|\(rect)|\(picture)|\(textHeight)|\(captionInsets.textMinimum)"
         guard key != textKey else { return }
         textKey = key
-        let minimum = captionInsets.textMinimum * look.sizeFactor
-        let height = min(max(12, textHeight * look.heightFraction, minimum), rect.height * 0.42)
+        let height = CaptionGeometry.textHeight(picture: textHeight, available: rect.height, fraction: look.heightFraction,
+                                               minimum: captionInsets.textMinimum * look.sizeFactor)
         let ink: UIColor = look.color == "yellow" ? UIColor(red: 1, green: 0.92, blue: 0.23, alpha: 1) : .white
         let base = UIFont.systemFont(ofSize: height, weight: .semibold)
         let shadow = NSShadow()

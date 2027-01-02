@@ -15,12 +15,15 @@ final class AppKitPlaybackRendering: PlaybackRendering {
     private var surface: AetherPlayerView?
     private weak var engine: AetherEngine?
     private let captions = NSTextField(wrappingLabelWithString: "")
+    /// Plain layer behind the label that draws the background box with padding around the text.
+    private let captionBox = CALayer()
     private var subscriptions = Set<AnyCancellable>()
     private var images: [Int: CALayer] = [:]
     /// ASS/SSA as authored through libass (built in by mac/build.mjs), as on tvOS and iOS.
     private lazy var styled = ASSSubtitles()
     private let styledCaption = CALayer()
     private let placedCaption = CALayer()
+    private var textKey = ""
     private var styledTrack: Int?
     private var windowedSubtitleCues: [SubtitleCue]?
     private var captionInsets = CaptionInsets()
@@ -37,15 +40,14 @@ final class AppKitPlaybackRendering: PlaybackRendering {
         surface = view
         engine.bind(view: view)
         captions.textColor = .white
-        captions.font = .boldSystemFont(ofSize: 30)
         captions.alignment = .center
         captions.isSelectable = false
         captions.wantsLayer = true
         captions.layer?.zPosition = 2
-        captions.layer?.shadowColor = NSColor.black.cgColor
-        captions.layer?.shadowOpacity = 1
-        captions.layer?.shadowRadius = 3
         view.addSubview(captions)
+        captionBox.zPosition = 1.5
+        captionBox.isHidden = true
+        view.layer?.addSublayer(captionBox)
         engine.$videoFormat.sink { [weak self, weak engine] format in
             if let engine { self?.configureDynamicRange(engine: engine, format: format) }
         }.store(in: &subscriptions)
@@ -101,11 +103,13 @@ final class AppKitPlaybackRendering: PlaybackRendering {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         let empty = rect.isNull || rect.isEmpty
-        captions.isHidden = empty
         for layer in images.values { layer.isHidden = empty }
         if empty {
+            captions.isHidden = true
+            captionBox.isHidden = true
             placedCaption.isHidden = true
             styledCaption.isHidden = true
+            textKey = ""
             return
         }
         // Styled and image cues are placed from the picture's top; the surface's layers may count from their bottom
@@ -114,7 +118,10 @@ final class AppKitPlaybackRendering: PlaybackRendering {
         let top = down(picture, surface.bounds), available = down(rect, surface.bounds)
         let edge = CaptionGeometry.reservedEdge(picture: top, available: available)
         if windowedSubtitleCues == nil, drawStyled(engine: engine, cues: cues, time: time, picture: top, edge: edge, topEdge: available.minY, coded: coded, surface: surface, down: down) {
-            captions.stringValue = ""
+            captions.attributedStringValue = NSAttributedString(string: "")
+            captions.isHidden = true
+            captionBox.isHidden = true
+            textKey = ""
             return
         }
         placedCaption.isHidden = true
@@ -139,28 +146,113 @@ final class AppKitPlaybackRendering: PlaybackRendering {
             layer.contents = image
             layer.frame = placed
         }
-        captions.stringValue = cues.compactMap { cue -> String? in
-            switch cue.body {
-            case .text(let text): return text
-            case .richText(let runs): return runs.map(\.text).joined()
-            case .image: return nil
+        drawText(cues, picture: top, available: available, surface: surface, down: down)
+    }
+    /// Text cues in the viewer's appearance, scaled to the picture and keeping the runs' bold, italic,
+    /// underline, strike-through and colour; only a change of cues, look or picture rebuilds the text.
+    private func drawText(_ cues: [SubtitleCue], picture: CGRect, available: CGRect, surface: NSView,
+                          down: (CGRect, CGRect) -> CGRect) {
+        let textCues = cues.filter { if case .image = $0.body { return false }; return true }
+        let look = SubtitleAppearance.current
+        // Called on every clock tick: only a change of cues, look or picture rebuilds the text.
+        let key = "\(textCues.map(\.id))|\(look.size)|\(look.background)|\(look.color)|\(look.position)|\(picture)|\(available)"
+        guard key != textKey else {
+            // Visibility belongs to this method; never reveal the previous box once its text is gone.
+            if captions.attributedStringValue.length == 0 {
+                captions.isHidden = true
+                captionBox.isHidden = true
             }
-        }.joined(separator: "\n")
-        let width = rect.width * 0.9
-        let height = min(available.height, captions.cell?.cellSize(forBounds: CGRect(x: 0, y: 0, width: width, height: available.height)).height ?? 0)
-        let placement = cues.lazy.compactMap(\.placement).first
-        let y = CaptionGeometry.textY(height: height, alignment: placement?.alignment,
-                                      position: placement?.position?.y, raised: SubtitleAppearance.current.position == "raised",
-                                      picture: top, available: available)
-        var x = available.midX - width / 2
-        if let point = placement?.position, (0...1).contains(point.x), (0...1).contains(point.y) {
-            x = min(max(available.minX, top.minX + point.x * top.width - width / 2), available.maxX - width)
+            return
         }
-        let frame = down(CGRect(x: x, y: y, width: width, height: height), surface.bounds)
+        let height = CaptionGeometry.textHeight(picture: picture.height, available: available.height, fraction: look.heightFraction)
+        // AppKit can trap on a non-finite or zero font size, as it does on a non-finite view frame.
+        guard height.isFinite, height > 0 else { captions.isHidden = true; captionBox.isHidden = true; textKey = ""; return }
+        let ink: NSColor = look.color == "yellow" ? NSColor(srgbRed: 1, green: 0.92, blue: 0.23, alpha: 1) : .white
+        let base = NSFont.systemFont(ofSize: height, weight: .semibold)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        paragraph.lineBreakMode = .byWordWrapping
+        let text = NSMutableAttributedString()
+        for cue in textCues {
+            if text.length > 0 { text.append(NSAttributedString(string: "\n")) }
+            let runs: [SubtitleTextRun]
+            switch cue.body {
+            case .text(let plain): runs = [SubtitleTextRun(text: plain, color: nil)]
+            case .richText(let styled): runs = styled
+            case .image: runs = []
+            }
+            for run in runs {
+                var traits: NSFontDescriptor.SymbolicTraits = []
+                if run.isBold { traits.insert(.bold) }
+                if run.isItalic { traits.insert(.italic) }
+                // On macOS NSFontDescriptor.withSymbolicTraits returns a non-optional descriptor; NSFont(descriptor:size:) is optional. Keep the semibold base font when a run has no traits.
+                let font = traits.isEmpty ? base : (NSFont(descriptor: base.fontDescriptor.withSymbolicTraits(traits), size: height) ?? base)
+                var attributes: [NSAttributedString.Key: Any] = [
+                    .font: font,
+                    .foregroundColor: run.color.map { NSColor(srgbRed: CGFloat($0.r) / 255, green: CGFloat($0.g) / 255, blue: CGFloat($0.b) / 255, alpha: 1) } ?? ink,
+                    .paragraphStyle: paragraph,
+                ]
+                if look.background == "shadow" {
+                    attributes[.strokeColor] = NSColor.black
+                    attributes[.strokeWidth] = -2.5
+                }
+                if run.isUnderlined { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+                if run.isStruckThrough { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+                text.append(NSAttributedString(string: run.text, attributes: attributes))
+            }
+        }
+        captions.attributedStringValue = text
+        captions.isHidden = text.length == 0
+        guard text.length > 0 else { captionBox.isHidden = true; textKey = key; return }
+        if let layer = surface.layer, captionBox.superlayer !== layer {
+            captionBox.zPosition = 1.5
+            layer.addSublayer(captionBox)
+        }
+        let boxed = look.background == "box"
+        let shadowed = look.background == "shadow"
+        captions.drawsBackground = false
+        // Shadow on the label's layer (as the Mac already used), outside its bounds so the blur is not cut off.
+        captions.layer?.masksToBounds = false
+        captions.layer?.shadowColor = NSColor.black.cgColor
+        captions.layer?.shadowOpacity = shadowed ? 1 : 0
+        captions.layer?.shadowRadius = shadowed ? height * 0.12 : 0
+        // Box on a plain layer behind the label: padded frame, text centred inside it.
+        captionBox.backgroundColor = boxed ? NSColor.black.withAlphaComponent(0.65).cgColor : nil
+        captionBox.cornerRadius = boxed ? height * 0.2 : 0
+        captionBox.masksToBounds = boxed
+        let inset = boxed ? height * 0.35 : 0
+        // Room around the glyphs for the -2.5% outline stroke so it is not clipped at the label's edge.
+        let outline = shadowed ? ceil(height * 0.03) : 0
+        let width = available.width * 0.9
+        let fitted = captions.cell?.cellSize(forBounds: CGRect(x: 0, y: 0, width: max(1, width - inset * 2 - outline * 2), height: available.height)) ?? .zero
+        guard fitted.width.isFinite, fitted.height.isFinite else { captions.isHidden = true; captionBox.isHidden = true; textKey = ""; return }
+        let labelSize = CGSize(width: ceil(fitted.width) + outline * 2, height: ceil(fitted.height) + outline * 2)
+        // Same box size as iOS, and the label is never narrower than the width it was measured at, so the last word cannot wrap.
+        let box = CGSize(width: max(labelSize.width, min(width, labelSize.width + inset * 2)),
+                         height: min(available.height, labelSize.height + inset))
+        let placement = textCues.lazy.compactMap(\.placement).first
+        let y = CaptionGeometry.textY(height: box.height, alignment: placement?.alignment,
+                                      position: placement?.position?.y, raised: look.position == "raised",
+                                      picture: picture, available: available)
+        var x = available.midX - box.width / 2
+        if let point = placement?.position, (0...1).contains(point.x), (0...1).contains(point.y) {
+            x = min(max(available.minX, picture.minX + point.x * picture.width - box.width / 2), available.maxX - box.width)
+        }
+        let labelWidth = min(labelSize.width, box.width)
+        let labelHeight = min(labelSize.height, box.height)
+        let labelRect = CGRect(x: x + (box.width - labelWidth) / 2, y: y + (box.height - labelHeight) / 2,
+                               width: labelWidth, height: labelHeight)
+        let boxRect = CGRect(x: x, y: y, width: box.width, height: box.height)
+        let frame = down(labelRect, surface.bounds)
+        let boxFrame = down(boxRect, surface.bounds)
         // Before the first decoded frame the picture can measure as empty, and its geometry as NaN.
         // AppKit traps on a non-finite view frame, so keep the caption hidden until the picture is known.
-        guard Self.isFinite(frame) else { captions.isHidden = true; return }
+        guard Self.isFinite(frame), Self.isFinite(boxFrame) else { captions.isHidden = true; captionBox.isHidden = true; textKey = ""; return }
         captions.frame = frame
+        captionBox.frame = boxFrame
+        captionBox.isHidden = !boxed
+        captions.isHidden = false
+        textKey = key
     }
     private static func isFinite(_ rect: CGRect) -> Bool {
         rect.origin.x.isFinite && rect.origin.y.isFinite && rect.width.isFinite && rect.height.isFinite
@@ -218,6 +310,10 @@ final class AppKitPlaybackRendering: PlaybackRendering {
         placedCaption.contents = nil
         placedCaption.removeFromSuperlayer()
         styledCaption.removeFromSuperlayer(); if styledTrack != nil { styled?.clear() }; styledTrack = nil
+        captionBox.removeFromSuperlayer()
+        captionBox.isHidden = true
+        captions.isHidden = true
+        textKey = ""
         surface?.removeFromSuperview(); surface = nil; engine = nil
     }
 }

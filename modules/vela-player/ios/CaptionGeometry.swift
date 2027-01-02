@@ -53,6 +53,12 @@ enum CaptionGeometry {
         return max(0, min(bottom - edge, top - ceiling))
     }
 
+    /// Text cue height: it follows the picture height and the viewer's size, with a floor and a ceiling
+    /// over the room left outside the controls.
+    static func textHeight(picture: CGFloat, available: CGFloat, fraction: CGFloat, minimum: CGFloat = 0) -> CGFloat {
+        min(max(12, max(picture * fraction, minimum)), available * 0.42)
+    }
+
     /// Place the line box in the authored picture and translate its affected edge into the safe area.
     static func textY(height: CGFloat, alignment: Int?, position: CGFloat?, raised: Bool,
                       picture: CGRect, available: CGRect) -> CGFloat {

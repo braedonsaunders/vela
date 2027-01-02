@@ -15,9 +15,9 @@ struct SubtitleAppearance: Equatable {
         "subtitleColor": ["white", "yellow"],
         "subtitlePosition": ["bottom", "raised"],
     ]
-    /// Whether this platform's caption drawing honours the appearance (the UIKit overlay does).
+    /// Whether this platform's caption drawing honours the appearance (the UIKit and AppKit overlays do).
     static var honoured: Bool {
-        #if canImport(UIKit)
+        #if canImport(UIKit) || canImport(AppKit)
         return true
         #else
         return false
