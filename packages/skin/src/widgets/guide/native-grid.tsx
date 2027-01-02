@@ -403,7 +403,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         retainPosition: true, restoreSelection: true, startsAt: model.startsAt }));
     },
     tvPlace: () => {
-      const window = screenWindow();
+      // `viewport` may still be the window a drawing bucket began with.
+      const window = androidTV ? liveViewport.current : screenWindow();
       return { channel: nativeChannel.current, minute: time.current, left: window.from, startsAt: model.startsAt, topRow: window.visibleFirst ?? window.first };
     },
     returnTvPlace(place) {
@@ -721,7 +722,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
           requestedMinute: v.requestedMinute == null ? v.requestedMinute : v.requestedMinute + shift };
       }
     }
-    if (androidTouch || rowBudget !== undefined) liveViewport.current = v;
+    if (androidTouch || androidTV || rowBudget !== undefined) liveViewport.current = v;
     const first = nativeGuideWindowStart(v, rowIndex.current);
     if (appleTV) {
       const previous = lastPaintRow.current;
