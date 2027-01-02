@@ -148,7 +148,11 @@ export const sectionBackNeedsHomeFallback = false;
 
 function device(): VelaPlatform['device'] {
   if (Platform.OS === 'ios') {
-    if (Platform.isTV) return { name: 'Apple TV', platform: 'tvos' };
+    if (Platform.isTV) {
+      // The name is the same on every Apple TV; the model tells an HD from a 4K.
+      const model = requireOptionalNativeModule<{ deviceModel?: string }>('VelaPlayer')?.deviceModel;
+      return { name: 'Apple TV', platform: 'tvos', ...(model && { model }) };
+    }
     return Platform.isPad ? { name: 'iPad', platform: 'ipados' } : { name: 'iPhone', platform: 'ios' };
   }
   if (Platform.isTV) return { name: 'Android TV', platform: 'androidtv' };
@@ -186,7 +190,7 @@ export async function diagnosticHostFacts(): Promise<DiagnosticHostFacts> {
     app,
     device: {
       manufacturer: android ? undefined : 'Apple',
-      model: device().name,
+      model: device().model ?? device().name,
       os: PLATFORM_NAMES[device().platform],
       osVersion: String(Platform.Version),
       display: { width: Math.round(width * scale), height: Math.round(height * scale), density: scale },

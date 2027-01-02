@@ -399,6 +399,8 @@ export interface TrailerPreviews {
 }
 
 export interface Versions {
+  /** The server looks for a title's versions once its page is open, so the first answer can come up short. */
+  readonly findsVersionsLater?: boolean;
   titleVersions(id: string): Promise<V.TitleVersions>;
   clearVersionChoice(id: string, request: V.ClearVersionChoiceRequest): Promise<V.ClearVersionChoiceResponse>;
   switchVersion(sessionId: string, command: Extract<V.SessionCommand, { kind: 'version' }>, signal?: AbortSignal): Promise<V.PlaybackPlan>;

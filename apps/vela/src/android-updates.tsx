@@ -1,8 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import type { AndroidUpdater, AndroidUpdateState, VelaState } from '@vela/core';
-import { useVelaState } from '@vela/core/react';
-import { useLiveContext, useLiveTile } from '@vela/skin/src/widgets/guide/live';
+import { useLiveContext, type useLiveTile } from '@vela/skin/src/widgets/guide/live';
 import { useVela } from './vela';
 import { androidUpdater } from './data/android-updates';
 
@@ -30,12 +29,6 @@ function mediaIdle(state: VelaState) {
 
 function liveIdle(tile?: ReturnType<typeof useLiveTile>) {
   return !tile || (tile.state !== 'connecting' && tile.state !== 'playing' && !tile.plan);
-}
-
-export function useAndroidUpdateIdle() {
-  const idle = useVelaState(mediaIdle);
-  const tile = useLiveTile();
-  return idle && liveIdle(tile);
 }
 
 export function AndroidUpdatesProvider({ children }: { children: ReactNode }) {

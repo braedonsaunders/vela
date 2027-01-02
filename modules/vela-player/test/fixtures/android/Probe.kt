@@ -199,6 +199,13 @@ fun main(args: Array<String>) {
   check(playbackBufferBytes(false, true, 512, 512L * mib) == 16 * mib)
   val vod = playbackBuffering(preview = false, live = false)
   val budget = 64 * mib
+  // Played media keeps only what fifteen seconds of upcoming media leave of the byte limit.
+  check(vod.historyMs(budget, 0, 0) == 15_000)
+  check(vod.historyMs(budget, 20 * mib, 20_000) == 15_000)
+  check(vod.historyMs(budget, 64 * mib, 20_000) == 5_000)
+  check(vod.historyMs(budget, 64 * mib, 15_000) == 0)
+  check(vod.historyMs(16 * mib, 16 * mib, 4_000) == 0)
+  for (other in listOf(playbackBuffering(true, false), playbackBuffering(false, true))) check(other.historyMs(budget, mib, 60_000) == 0)
   check(vod.maximumMs(budget, 4_000_000) == 134_217)
   check(vod.maximumMs(budget, 50_000_000) == 50_000)
   check(vod.maximumMs(budget, 500_000) == 240_000)

@@ -970,7 +970,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private func activate(_ hit: GuideHit) {
         if !hit.watch || style.nowList { selected = hit; render() }
         focusWork?.cancel(); focusWork = nil
-        send(hit, press: true, action: hit.watch ? (style.fixedPreview ? "channelTap" : "watch") : nil)
+        send(hit, press: true, action: hit.watch ? "channelTap" : nil)
     }
 
     private func send(_ hit: GuideHit, press: Bool, action: String? = nil) {

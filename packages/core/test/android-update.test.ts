@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import {
   androidAssetName, androidPackageKind, androidUpdateOrigin, parseAndroidManifest, selectAndroidUpdate,
-  showUpdateNotice, UpdateError, updateCheckDue, updateCheckInterval, verifyUpdateBytes, verifyUpdatePackage,
+  UpdateError, updateCheckDue, updateCheckInterval, verifyUpdateBytes, verifyUpdatePackage,
   type AndroidInstall, type AndroidManifest,
 } from '../src/android-update';
 import { AndroidUpdater, aboutCheckInterval, androidInstallReturnTimeout, type AndroidUpdateHost } from '../src/android-update-controller';
@@ -82,7 +82,7 @@ test('Android updater refuses wrong size, hash, package, certificate, or APK ver
   expect(() => verifyUpdatePackage(update, installed, apk)).not.toThrow();
 });
 
-test('Android updater checks once per day in the foreground and notices each version once', async () => {
+test('Android updater checks once per day in the foreground and offers each version until it is dismissed', async () => {
   let time = now;
   let checks = 0;
   const prefs = new Map<string, string>();
@@ -104,16 +104,17 @@ test('Android updater checks once per day in the foreground and notices each ver
   expect(checks).toBe(2);
   await updater.check();
   expect(checks).toBe(3);
-  expect(showUpdateNotice(version, '', false)).toBe(false);
-  expect(updater.markNotice(version, false)).toBe(false);
-  expect(updater.markNotice(version, true)).toBe(true);
-  expect(updater.markNotice(version, true)).toBe(false);
+  expect(updater.noticeDue(version)).toBe(true);
+  expect(updater.noticeDue(version)).toBe(true);
+  updater.dismissNotice(version);
+  expect(updater.noticeDue(version)).toBe(false);
   const restarted = new AndroidUpdater(installed, host, preferences, () => time);
   restarted.foreground(true);
   expect(checks).toBe(3);
-  expect(restarted.markNotice(version, true)).toBe(false);
-  expect(restarted.markNotice('0.3.32', true)).toBe(true);
-  expect(restarted.markNotice(version, true)).toBe(false);
+  expect(restarted.noticeDue(version)).toBe(false);
+  expect(restarted.noticeDue('0.3.32')).toBe(true);
+  restarted.dismissNotice('0.3.32');
+  expect(restarted.noticeDue(version)).toBe(false);
 });
 
 const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0));

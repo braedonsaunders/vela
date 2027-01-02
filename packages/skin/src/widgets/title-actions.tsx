@@ -48,7 +48,12 @@ export function TitleVersionsScope({ id, host, prepare, openingReadPending, chil
         if (controller.signal.aborted) return;
         setData(data);
         if (prepare) setPrepared({ id, actions });
-      });
+        if (!data || data.versions.length > 1) return;
+        // A title nobody has played is searched for only while its page is open.
+        return vela.catalogue.laterTitleVersions(id, controller.signal).then(later => {
+          if (later && !controller.signal.aborted) setData(later);
+        });
+      }).catch(() => {});
     }
     return () => controller.abort();
   }, [vela, id, prepare]);

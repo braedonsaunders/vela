@@ -31,8 +31,8 @@ export interface VelaPlatform {
   playbackPreferences?: SecretStore;
   /** Remove a signed-out viewer's persisted opening guide rows. */
   clearGuideOpening?(serverId: string, viewerId: string): void;
-  /** This device as servers list it ("Apple TV", "tvos"). */
-  device: { name: string; platform: string };
+  /** This device as servers list it ("Apple TV", "tvos"), with its hardware model where known ("AppleTV5,3"). */
+  device: { name: string; platform: string; model?: string };
   appVersion: string;
   /** Time to spend preparing Home cards before letting the host process input and paint. */
   homeProjectionBudgetMs?: number;

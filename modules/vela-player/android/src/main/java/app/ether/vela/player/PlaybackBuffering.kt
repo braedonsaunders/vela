@@ -4,6 +4,18 @@ internal data class PlaybackBuffering(
   val minimumMs: Int, val maximumMs: Int, val startMs: Int, val resumeMs: Int, val prioritizeTime: Boolean,
   val automaticVod: Boolean = false,
 ) {
+  /** The longest played media kept for a step back. */
+  val historyMs: Int = if (automaticVod) 15_000 else 0
+
+  /**
+   * How much played media fits beside `minimumMs` of upcoming media. Both share one byte limit, so the
+   * rate the held media really has (`allocatedBytes` over `heldMs`) says how many seconds fit in all.
+   */
+  fun historyMs(budgetBytes: Int, allocatedBytes: Int, heldMs: Long): Int {
+    if (allocatedBytes <= 0 || heldMs <= 0) return historyMs
+    return (budgetBytes.toLong() * heldMs / allocatedBytes - minimumMs).coerceIn(0, historyMs.toLong()).toInt()
+  }
+
   fun maximumMs(budgetBytes: Int, bitrateBps: Int?): Int =
     if (automaticVod && bitrateBps != null && bitrateBps > 0)
       (8_000L * budgetBytes / bitrateBps).coerceIn(maximumMs.toLong(), 240_000L).toInt()

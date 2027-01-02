@@ -37,6 +37,7 @@ class VelaGuideModule : Module() {
       Prop("command") { view: VelaGuideView, command: Map<String, Any?> -> view.navigate(command) }
       Prop("panelOpen") { view: VelaGuideView, value: Boolean -> view.setPanelOpen(value) }
       Prop("holdBack") { view: VelaGuideView, value: Boolean -> view.holdBack = value }
+      Prop("holdBackOutside") { view: VelaGuideView, value: Boolean -> view.holdBackOutside = value }
       Prop("active") { view: VelaGuideView, active: Boolean -> view.setActive(active) }
       Prop("diagnostics") { view: VelaGuideView, enabled: Boolean -> view.diagnostics = enabled }
     }

@@ -18,6 +18,7 @@ import com.facebook.react.uimanager.util.ReactFindViewUtil
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
+import java.lang.ref.WeakReference
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -39,10 +40,15 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private var previewHeld = false
   private var previewReleaseQueued = false
   private var previewReleaseAt = 0L
-  // Pausing the player takes a frame or two on these boxes. A tap moves first and leaves the preview running;
-  // only a key that stays down pauses it, before the travel that needs the bandwidth.
+  // Pausing the player takes a frame or two on these boxes. A single tap moves first and leaves the preview
+  // running. A key that stays down, or one press after another, pauses it: decoding and moving together
+  // need more than the four cores have.
+  private var browsing = false
   private val holdPreviewForTravel = Runnable {
-    if (heldKey != KeyEvent.KEYCODE_UNKNOWN) setPreviewHeld(true)
+    if (heldKey != KeyEvent.KEYCODE_UNKNOWN || browsing) {
+      setPreviewHeld(true)
+      requestFrame()
+    }
   }
   private val releasePreview = Runnable {
     previewReleaseQueued = false
@@ -110,6 +116,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private var lastWindow: GuideWindow? = null
   private var heldKey = KeyEvent.KEYCODE_UNKNOWN
   private var heldAt = 0L
+  private var movedAt = 0L
   private var heldMeasured = false
   private var refocusPending = false
 
@@ -138,6 +145,30 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       onExit(mapOf("toolbar" to false, "escape" to !held, "heldBack" to held))
     }
     return true
+  }
+
+  /** While the preview plays, a long Back from the page's other controls is the guide's too. */
+  internal var holdBackOutside = false
+    set(value) {
+      field = value
+      if (value) outside = WeakReference(this) else if (outside?.get() === this) outside = null
+    }
+
+  private fun takesBackOutside(event: KeyEvent): Boolean {
+    if (!holdBackOutside || !active || coveredByPanel || !isAttachedToWindow || !isShown || !hasWindowFocus()) return false
+    if (event.action != KeyEvent.ACTION_UP || event.isCanceled || event.eventTime - event.downTime < 350L) return false
+    onExit(mapOf("toolbar" to false, "escape" to false, "heldBack" to true))
+    return true
+  }
+
+  companion object {
+    /** Presses closer together than this are one walk through the guide. */
+    private const val BROWSING_MS = 1_200L
+
+    private var outside: WeakReference<VelaGuideView>? = null
+
+    /** A short Back, and the press until its release, keep their own way through the page. */
+    @JvmStatic fun handleHeldBack(event: KeyEvent): Boolean = outside?.get()?.takesBackOutside(event) == true
   }
 
   private var coveredByPanel = false
@@ -498,7 +529,11 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     if (!ready || event.isCanceled) return true
     if (diagnostics) metrics.key(event.eventTime)
     when (keyCode) {
-      KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_MENU -> Unit
+      KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_MENU -> {
+        browsing = false
+        removeCallbacks(holdPreviewForTravel)
+        setPreviewHeld(false)
+      }
       else -> {
         if (heldKey == KeyEvent.KEYCODE_UNKNOWN) windowGate.reset()
         val began = heldKey != keyCode
@@ -513,7 +548,10 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
             if (!previewHeld) postDelayed(holdPreviewForTravel, 150L)
           }
           travelSpeed = 0.0
-          heldAt = SystemClock.uptimeMillis()
+          val pressedAt = SystemClock.uptimeMillis()
+          browsing = pressedAt - movedAt < BROWSING_MS
+          heldAt = pressedAt
+          movedAt = pressedAt
           heldMeasured = false
           runwayGate.reset(heldAt)
           if (diagnostics) logTravel(current = data, elapsed = 0L)
@@ -663,11 +701,14 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private fun endDirection(wasFocused: Boolean = isFocused) {
     removeCallbacks(startHeldTime)
     pendingGroupLeft = false
-    removeCallbacks(holdPreviewForTravel)
+    if (!browsing) removeCallbacks(holdPreviewForTravel)
     val hadInput = heldKey != KeyEvent.KEYCODE_UNKNOWN
     heldKey = KeyEvent.KEYCODE_UNKNOWN
     travelSpeed = 0.0
-    if (hadInput && previewHeld) previewReleaseAt = SystemClock.uptimeMillis() + 300L
+    if (hadInput) {
+      movedAt = SystemClock.uptimeMillis()
+      previewReleaseAt = movedAt + BROWSING_MS
+    }
     if (hadInput) selectionChanged(focused = wasFocused)
     windowAtRest = windowAtRest || hadInput
     requestFrame()
@@ -918,6 +959,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     removeCallbacks(releasePreview)
     removeCallbacks(holdPreviewForTravel)
     previewReleaseQueued = false
+    browsing = false
     setPreviewHeld(false)
     scheduled = false
     lastFrame = 0L

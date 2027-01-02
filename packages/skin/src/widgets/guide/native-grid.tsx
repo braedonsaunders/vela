@@ -19,6 +19,7 @@ import { useRecordingMarks } from './recording';
 import { useGuideReminderMarks } from './reminder-button';
 import { useOptionalHost } from '../../host';
 import { useGuideCovered, useLiveContext } from './live';
+import { useBackHolding } from '../../menu-key';
 import type { GuideLook } from './look';
 import type { GuideChannelFailures } from './channel-failure';
 import { guideChannelStar, type GuideChannelStar } from './channel-star';
@@ -79,6 +80,8 @@ export interface NativeGuideProps {
   channels: ReturnType<typeof nativeGuideLineup>;
   topInToolbar?: boolean;
   holdBack?: boolean;
+  /** A long Back belongs to the guide from every control of its page, not only from its own cells. */
+  holdBackOutside?: boolean;
   panelOpen?: boolean;
   /** Stream metadata from a shared lineup instead of keeping a second array of channel objects. */
   railRows?: Readonly<GridProps['rows']>;
@@ -133,6 +136,12 @@ function listingsVersion(rows: object) {
   return version;
 }
 
+
+/** A long Back from elsewhere on the page yields to a menu or panel that holds Back itself. */
+function HeldBackSurface({ Surface, holdBackOutside, ...props }: NativeGuideProps & { Surface: NativeGuideSurface }) {
+  const held = useBackHolding();
+  return <Surface {...props} holdBackOutside={holdBackOutside && !held} />;
+}
 
 /** Native scrolling reports a bounded viewport; shared TS still owns data, tuning and selection. */
 export function NativeGuideGrid(props: NativeGridProps) {
@@ -892,7 +901,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     if (!touch) navigation?.blurred('guide-native-grid'); if (e.toolbar) navigation?.toolbar();
   }, [navigation, flushSelection, touch]);
   return <View style={surfaceStyle} onLayout={event => setMeasuredWidth(event.nativeEvent.layout.width)}>
-    <Surface panelOpen={!touch && !!props.tvPanelOpen} holdBack={!!props.onTvHoldBack && !props.tvPanelOpen} {...(web && { topInToolbar })} channels={channels} railRows={railRows} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={android ? surfaceStyle : [surfaceStyle, { backgroundColor: look.page }]} data={data} subscribeData={deliverDirect && active ? subscribeData : undefined}
+    <HeldBackSurface Surface={Surface} panelOpen={!touch && !!props.tvPanelOpen} holdBack={!!props.onTvHoldBack && !props.tvPanelOpen} holdBackOutside={!!props.onTvHoldBack && !props.tvPanelOpen && !!props.tvPreviewing} {...(web && { topInToolbar })} channels={channels} railRows={railRows} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={android ? surfaceStyle : [surfaceStyle, { backgroundColor: look.page }]} data={data} subscribeData={deliverDirect && active ? subscribeData : undefined}
       subscribeVisibility={Surface.retainWhileCovered ? subscribeVisibility : undefined}
       onRevealed={Surface.acknowledgesReveal ? controller?.guideRevealed : undefined}
       restoreFocusRef={Surface.acknowledgesReveal ? restoreNativeFocus : undefined}

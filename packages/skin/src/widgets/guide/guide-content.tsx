@@ -502,9 +502,14 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const followWatched = () => {
     const place = returnFromPlayback.current;
     const watched = controller.watchedChannel;
-    if (!place || place.replay || !watched || watched === place.channel) return;
+    if (!place || place.replay || !watched) return;
     const channel = guideRowById(rows, watched);
     if (!channel) return;
+    if (watched === place.channel) {
+      // A touch that opens full screen at once leaves the header on the channel chosen before it.
+      if (selected.channel !== watched) setSelected({ channel: watched, programme: place.programme || guideClockChannel(channel, epoch).nowId });
+      return;
+    }
     returnFromPlayback.current = { channel: watched, programme: channel.nowId, flicked: true };
     select(channel, programmeAt(channel, Math.max(0, model.nowMinute)) ?? null);
   };
@@ -516,7 +521,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   }, [controller, tvPromote, watch]);
   const tapChannel = useCallback((channelId: string, programmeId?: string) => {
     const playing = controller.view().tile;
-    if (!selectTunesPreview(controller.guidePreviewEnabled && !sideways ? controller.guidePreviewMode : 'off', channelId, playing)
+    // A tap never tunes a picture the viewer cannot see: an expanded or folded guide watches at once.
+    const previewShown = controller.guidePreviewEnabled && !sideways && !expanded && !phoneFolded;
+    if (!selectTunesPreview(previewShown ? controller.guidePreviewMode : 'off', channelId, playing)
         && phoneGuideTap(channelId, phoneLayout && controller.guidePreviewEnabled, playing, sideways) === 'watch') {
       watch(channelId, programmeId);
       return;
@@ -527,7 +534,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     const row = guide && guideRowById(guideClockRows(guide), channelId);
     const channel = row && guideClockChannel(row, guideClockEpoch(guide));
     setSelected({ channel: channelId, programme: programmeId ?? channel?.nowId ?? '' });
-  }, [controller, hiddenTouchPreview, phoneLayout, setSelected, sideways, watch]);
+  }, [controller, expanded, hiddenTouchPreview, phoneFolded, phoneLayout, setSelected, sideways, watch]);
   const playingInPreview = tile.state === 'playing' && !tile.fullscreen ? tile.channelId : '';
   const activation = useMemo<PhoneGuideActivation | undefined>(() => previewEnabled
     ? { playing: playingInPreview, preview: msg('live.playInPreview'), watch: msg('live.watchFullScreen') } : undefined,
@@ -706,8 +713,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     if (!previewPick) return null;
     const tileVisible = tileHeight > 0 && (!tvHeader || tvPreview) && (touchHeader || !landscape || fixedPreview) && tile.state !== 'off' &&
       (panelOpen || keepPreviewChannel.current || guideRowIndex(rows, tile.channelId) >= 0);
-    const tunedName = guideRowById(listingRows, tile.channelId)?.name ?? '';
-    const tileChrome = <GuideTile look={look} tile={tile} channelName={tunedName} height={tileHeight}
+    const tuned = guideRowById(listingRows, tile.channelId), tunedName = tuned?.name ?? '';
+    const tileChrome = <GuideTile look={look} tile={tile} channelName={tunedName} logo={tuned?.logo} height={tileHeight}
       channelChrome={touchGuide || tvHeader ? (tile.channelId === previewPick.channel.id ? 'none' : 'name') : undefined}
       small={small || sidebar} phone={phone || sidebar} folded={phoneFolded} still={still} controller={controller} onWatch={watch}
       externalPicture={sharedPicture} fittedTv={tvHeader} targets={remoteTile} />;
@@ -958,6 +965,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           nativeGroups={nativeGroups}
           onTvGroups={showTvGroups}
           onTvHoldBack={tvPromote ? watchPreview : undefined}
+          tvPreviewing={tvPromote && playingInPreview !== ''}
           tvPanelOpen={panelOpen}
           onTvOptions={sideways ? showDetails : tvHeader ? showProgrammeOptions : undefined}
           onRange={onRange}
@@ -1040,6 +1048,7 @@ interface BodyProps {
   onGroups?(): void;
   onTvGroups: GridProps['onTvGroups'];
   onTvHoldBack?: GridProps['onTvHoldBack'];
+  tvPreviewing?: boolean;
   tvPanelOpen: boolean;
   onTvOptions?: GridProps['onTvOptions'];
   nativeGroups?: GridProps['nativeGroups'];
@@ -1116,6 +1125,7 @@ function GuideBody(props: BodyProps) {
         nativeGroups={props.nativeGroups}
         onTvGroups={props.onTvGroups}
         onTvHoldBack={props.onTvHoldBack}
+        tvPreviewing={props.tvPreviewing}
         tvPanelOpen={props.tvPanelOpen}
         onTvOptions={props.onTvOptions}
         onRange={props.onRange}

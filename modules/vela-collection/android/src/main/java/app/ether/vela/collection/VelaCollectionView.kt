@@ -1114,7 +1114,9 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     if (focus) {
       pendingFocus = position
       pendingGridReveal = position.takeIf { reveal }
-      if (!reveal && gridHold == null) outer.isFocusable = false
+      // A row that ends a hold still has the focus. Losing it here would send the focus, and the
+      // row's scroll, to its first card before the right one takes it.
+      if (!reveal && gridHold == null && !(layout.horizontal && outer.isFocused)) outer.isFocusable = false
     }
     if (layout.rows && !layout.horizontal) {
       val lane = state.ordinal + 1

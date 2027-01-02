@@ -8,7 +8,7 @@ import { fetchBounded, readJsonBody } from '../../protocol/timeout';
 
 /** This device as Plex names it: the client identifier, the name shown in Plex's devices and
  * dashboard, and the platform and device Plex picks a client profile (and so transcodes) from. */
-export type PlexDevice = Pick<Device, 'id' | 'name' | 'platform' | 'appVersion'>;
+export type PlexDevice = Pick<Device, 'id' | 'name' | 'platform' | 'appVersion' | 'model'>;
 
 /** Vela's platform names (`Device.platform`) as Plex's own clients report them. */
 const PLEX_PLATFORMS: Record<string, { platform: string; device: string }> = {
@@ -28,16 +28,16 @@ export function plexHeaders(device: PlexDevice): Record<string, string> {
   const known = PLEX_PLATFORMS[device.platform] ?? PLEX_PLATFORMS.web!;
   return { Accept: 'application/json', 'X-Plex-Product': 'Vela', 'X-Plex-Version': device.appVersion || '0',
     'X-Plex-Client-Identifier': device.id, 'X-Plex-Platform': known.platform, 'X-Plex-Device': known.device,
-    'X-Plex-Device-Name': device.name || 'Vela' };
+    'X-Plex-Device-Name': device.name || 'Vela', ...(device.model && { 'X-Plex-Model': device.model }) };
 }
 /**
  * The headers a player sends with this device's media reads. Every player host (web, iOS, Android)
  * refuses a media authorization naming any header outside one fixed set
- * (modules/vela-player/web/engine/media-auth.ts), and X-Plex-Device is not in it: the server
- * already knows the device from the client identifier, so media reads leave it out.
+ * (modules/vela-player/web/engine/media-auth.ts), and X-Plex-Device and X-Plex-Model are not in
+ * it: the server already knows the device from the client identifier, so media reads leave them out.
  */
 export function plexMediaHeaders(device: PlexDevice): Record<string, string> {
-  const { 'X-Plex-Device': _device, ...headers } = plexHeaders(device);
+  const { 'X-Plex-Device': _device, 'X-Plex-Model': _model, ...headers } = plexHeaders(device);
   return headers;
 }
 /** plex.tv no longer accepts the account token it was sent: only linking Plex again mends it. */

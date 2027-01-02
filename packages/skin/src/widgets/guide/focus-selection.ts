@@ -87,10 +87,12 @@ export interface GuideDetailsSelection {
 /** Search supplies the selection until this visit to the grid reports a viewer's choice. */
 export function guidePageSelection(
   ordinary: GuideDetailsSelection, chosen: GuideDetailsSelection | undefined,
-  handOff?: { channelId: string; programmeId: string },
+  handOff?: { channelId: string; programmeId: string; minute?: number },
 ): GuideDetailsSelection {
   if (!handOff) return ordinary;
-  return chosen ?? { channel: handOff.channelId, programme: handOff.programmeId, snapshot: null };
+  // A link to a channel alone asks for what is on now. One with a time can land where nothing is listed.
+  const placed = !!handOff.programmeId || (handOff.minute ?? -1) >= 0;
+  return chosen ?? { channel: handOff.channelId, programme: handOff.programmeId, ...(placed && { snapshot: null }) };
 }
 
 /** A landing report can describe an empty slice, or one clipped at midnight. */

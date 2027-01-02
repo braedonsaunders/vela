@@ -118,8 +118,8 @@ export class Session {
         id = randomId();
         this.platform.secrets.set('vela.device', id);
       }
-      const { name, platform } = this.platform.device;
-      this.deviceValue = { id, name, platform, appVersion: this.platform.appVersion };
+      const { name, platform, model } = this.platform.device;
+      this.deviceValue = { id, name, platform, appVersion: this.platform.appVersion, ...(model && { model }) };
     }
     return this.deviceValue;
   }

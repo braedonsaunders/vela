@@ -32,9 +32,9 @@ export function selectTunesPreview(mode: LivePreviewMode, channelId: string, til
     (tile.channelId !== channelId || tile.state !== 'playing' && tile.state !== 'connecting');
 }
 
-/** The preview behaviours a viewer can pick where the server allows `offered`. */
+/** The preview behaviours a viewer can pick where the server allows `offered`, the usual one first. */
 export function guidePreviewModes(offered: LivePreviewMode): readonly LivePreviewMode[] {
-  return offered === 'off' ? [] : offered === 'on-click' ? ['on-click', 'off'] : ['auto', 'on-click', 'off'];
+  return offered === 'off' ? [] : offered === 'on-click' ? ['on-click', 'off'] : ['on-click', 'auto', 'off'];
 }
 
 export function guideTapAction(activation: PhoneGuideActivation, channelId: string): string {

@@ -561,6 +561,7 @@ ${homeScroll}
           event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
         val guide = currentFocus as? app.ether.vela.guide.VelaGuideView
         if (guide?.handleGuideBack(event) == true) return true
+        if (guide == null && app.ether.vela.guide.VelaGuideView.handleHeldBack(event)) return true
       }
       val listSelect = event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
           event.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||

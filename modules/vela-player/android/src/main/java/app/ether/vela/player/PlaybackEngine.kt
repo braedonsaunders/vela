@@ -121,9 +121,9 @@ internal class Media3Engine(
       if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) onLowMemory()
     }
   }
-  private val backBufferMs = if (preview || shared || live) 0 else 15_000
   private var bufferStart: Double? = null
   private val buffering = playbackBuffering(preview || shared, live, lowLatency, fastLivePreview = opensAsPreview)
+  private val history = PlaybackHistory(buffering, adaptiveVod.targetBytes)
   private val subtitleDelay = SubtitleDelay()
   /** Only full-screen TV video is eligible. The codec decision is held for the loaded item. */
   private val tunnels = !preview && !shared && context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
@@ -233,7 +233,7 @@ internal class Media3Engine(
           config.subtitleConfigurations.isNotEmpty() ||
           plan?.lowLatencySeconds != null) {
         liveCadence = null
-        return defaultMediaSources.createMediaSource(item)
+        return history.wrap(defaultMediaSources.createMediaSource(item))
       }
       val cadence = LivePlaylistCadence()
       liveCadence = cadence
@@ -289,7 +289,7 @@ internal class Media3Engine(
     .setTrackSelector(startupSelector ?: selector)
     .setMediaSourceFactory(mediaSources)
     .setLivePlaybackSpeedControl(liveSpeed)
-    .setLoadControl(adaptiveVod.loadControl(buffering, allocator, backBufferMs) {
+    .setLoadControl(adaptiveVod.loadControl(buffering, allocator) {
       if (liveCadence?.pace != null) LIVE_START_BUFFER_US else 0L
     })
     .build()
@@ -958,9 +958,9 @@ internal class Media3Engine(
     state.duration = player.duration.takeIf { it != C.TIME_UNSET && it >= 0 }?.div(1000.0)?.let { windowStart?.plus(it) ?: timeline.titleTime(it) }
     state.cacheAhead = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0) / 1000.0
     val ahead = state.cacheAhead ?: 0.0
-    state.localSeekRange = if (backBufferMs > 0 && player.isCurrentMediaItemSeekable &&
+    state.localSeekRange = if (buffering.historyMs > 0 && player.isCurrentMediaItemSeekable &&
         player.playbackState == Player.STATE_READY && ahead > 0) {
-      val start = maxOf(bufferStart ?: state.position, state.position - backBufferMs / 1000.0)
+      val start = maxOf(bufferStart ?: state.position, state.position - history.keptMs / 1000.0)
       bufferStart = start
       start to state.position + ahead
     } else null

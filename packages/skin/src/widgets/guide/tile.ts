@@ -131,6 +131,9 @@ export class Tile {
   private continuousPicture = false;
   private returningPicture?: ReturnType<typeof setTimeout>;
   private mode: LivePreviewMode = 'auto';
+  private resumes = false;
+  /** The last played channel would not come back: the place stays empty until the viewer picks one. */
+  private resumeFailed = false;
   private readonly stopping = new Map<string, Stopping>();
   private failure: StartRefusal | null = null;
   private retries = 0;
@@ -187,12 +190,19 @@ export class Tile {
   get previewEnabled(): boolean { return this.mode !== 'off'; }
 
   /** Only Select tunes the preview: a channel the viewer tuned stays while the highlight moves on. */
-  private get pinned(): boolean { return this.mode === 'on-click' && this.manual; }
+  private get pinned(): boolean { return this.mode === 'on-click' && (this.manual || this.resuming); }
+
+  /** A guide tuned by Select opens with the channel played last, where the server lets a preview start by itself. */
+  private get resuming(): boolean {
+    const { order, remembered, quiet } = this.inputs;
+    return this.mode === 'on-click' && this.resumes && !this.manual && !this.resumeFailed && !quiet &&
+      remembered !== '' && this.target === remembered && order.includes(remembered);
+  }
 
   private get allowed(): boolean {
     if (this.fullscreen) return true;
     if (this.mode === 'off') return false;
-    return this.mode === 'auto' ? !this.inputs.quiet || this.manual : this.manual;
+    return this.mode === 'auto' ? !this.inputs.quiet || this.manual : this.manual || this.resuming;
   }
 
   private get open(): boolean {
@@ -229,9 +239,10 @@ export class Tile {
     return this.held && this.playing ? 'playing' : 'connecting';
   }
 
-  setMode(mode: LivePreviewMode): void {
-    if (this.mode === mode) return;
+  setMode(mode: LivePreviewMode, resumes = false): void {
+    if (this.mode === mode && this.resumes === resumes) return;
     this.mode = mode;
+    this.resumes = resumes;
     // Choosing tune-on-select keeps the channel already on show; the highlight just stops moving it.
     if (mode !== 'auto') this.manual = mode === 'on-click' && this.held !== null;
     this.settle();
@@ -258,7 +269,7 @@ export class Tile {
   private settleVisibility(): void {
     if (!this.open) {
       if (this.awaitingGuideFocus || this.cancelSelection) this.drop();
-      if (this.givenUp || this.chosen || this.manual) this.forget(this.inputs.resting);
+      if (this.givenUp || this.chosen || this.manual || this.resumeFailed) this.forget(this.inputs.resting);
       this.resetMute();
     }
     this.settle();
@@ -333,6 +344,13 @@ export class Tile {
 
   /** A failed channel stays selected until the viewer retries or explicitly changes it. */
   fail(reason?: unknown): void {
+    if (!this.fullscreen && this.resuming && this.presentedSession === null) {
+      this.drop();
+      this.resumeFailed = true;
+      this.settle();
+      this.changed();
+      return;
+    }
     this.drop();
     this.givenUp = true;
     this.failure = reason === undefined ? null : startRefusal(reason);
@@ -384,6 +402,8 @@ export class Tile {
     this.audioClock = clock;
     const presented = (snapshot.videoPresented === true || advanced) && snapshot.sessionId !== this.presentedSession;
     if (presented) {
+      // From its first picture on, a channel that came back by itself is the viewer's own.
+      if (this.resuming) this.manual = true;
       this.presentedSession = snapshot.sessionId;
       if (surface === 'preview') previewTiming('presented', this.target);
     }
@@ -577,6 +597,7 @@ export class Tile {
     this.failure = null;
     if (!keepsChannel) this.chosen = '';
     this.manual = false;
+    this.resumeFailed = false;
   }
 
   private release(): void {

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
 import { focusElement, useHost, useLiveSurface } from '@vela/skin';
@@ -15,7 +15,7 @@ import { DocumentScreen } from '../../src/screen';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { useVela } from '../../src/vela';
 import { useSectionFocus } from '../../src/section-focus';
-import { useAndroidUpdateIdle, useAndroidUpdates } from '../../src/android-updates';
+import { useAndroidUpdates } from '../../src/android-updates';
 import { watchViewerVisibility } from '../../src/data/viewer-visibility';
 
 export default function Home() {
@@ -34,15 +34,17 @@ export default function Home() {
   const env = vela.host('home', 'home')?.env;
   useLiveSurface('home', focused && interactive && vela.viewerReady && env?.canLive === true && !!vela.doc?.document.live?.home && env.query === '');
   const { updater, state: update } = useAndroidUpdates();
+  // An update that is downloaded but not installed yet, as after "No" to Android's question, is still on offer.
+  const offered = update?.phase === 'available' || update?.phase === 'ready' || update?.phase === 'permission' ? update.update : undefined;
   return <DocumentScreen route="home" entry="home" sharedShell wrap={compatibilityError ? (_content, host) => {
     const ui = resolveUi(host.doc.document.ui);
     return <View accessibilityRole="alert" style={{ flex: 1, justifyContent: 'center', padding: 32, backgroundColor: ui.page }}>
       <Text style={{ color: ui.ink, fontSize: 24, textAlign: 'center' }}>{compatibilityError}</Text>
     </View>;
   } : updater ? (content, host, active) => <>
-    {update?.phase === 'available' && active && interactive && vela.viewerReady && host.env.load === 'ready' && !host.env.query &&
+    {offered && active && interactive && vela.viewerReady && host.env.load === 'ready' && !host.env.query &&
       <HostContext.Provider value={host}>
-        <HomeUpdateSlot key={update.update.version} updater={updater} version={update.update.version} />
+        <HomeUpdateSlot key={offered.version} updater={updater} version={offered.version} />
       </HostContext.Provider>}
     {content}
   </> : undefined} lead={lead} />;
@@ -78,26 +80,18 @@ function Announcement({ text }: { text: string }) {
 function HomeUpdateSlot({ updater, version }: { updater: AndroidUpdater; version: string }) {
   const [away, setAway] = useState(true);
   useEffect(() => watchViewerVisibility(setAway), []);
-  const idle = useAndroidUpdateIdle();
+  const [due, setDue] = useState(() => updater.noticeDue(version));
   const host = useHost();
   const pageTop = useMeasuredPageTop(host);
-  if (pageTop === null || away || !idle) return null;
-  return <UpdateNoticeOnce updater={updater} version={version} pageTop={pageTop} />;
-}
-
-function UpdateNoticeOnce({ updater, version, pageTop }: { updater: AndroidUpdater; version: string; pageTop: number }) {
-  const [shown, setShown] = useState(false);
-  useLayoutEffect(() => {
-    if (updater.markNotice(version, true)) setShown(true);
-  }, [updater, version]);
-  if (!shown) return null;
+  if (pageTop === null || away || !due) return null;
   return <View style={{ marginTop: pageTop }}>
     <AndroidUpdateNotice version={version} update={() => {
-      router.push('/settings');
+      router.push({ pathname: '/settings', params: { at: 'update' } });
       updater.act();
     }} dismiss={() => {
+      updater.dismissNotice(version);
       focusElement('profile-menu-trigger');
-      setShown(false);
+      setDue(false);
     }} />
   </View>;
 }

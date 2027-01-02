@@ -73,6 +73,9 @@ for (const minute of [30, 92]) {
       await page.keyboard.press('ArrowDown');
       await expect.poll(() => onScreen(2, true)).toBe(true);
 
+      // The first Select tunes the preview, the second opens it full screen.
+      await cell(2).press('Enter');
+      await page.getByRole('button', { name: 'Watch Field & Forest', exact: true }).waitFor();
       await cell(2).press('Enter');
       const closePlayer = screen.getByTestId('player-close');
       await expect(closePlayer).toBeVisible({ timeout: 45_000 });

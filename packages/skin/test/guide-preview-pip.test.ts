@@ -38,7 +38,7 @@ async function preview() {
       tune: async id => { starts.push(id); return plan; },
       stop: async held => { stops.push(held.sessionId); },
     },
-    memory: { get: () => null, set: () => {} },
+    memory: { get: key => key.startsWith('guide-preview:') ? 'auto' : null, set: () => {} },
     openWatch: () => {},
   });
   controller.setCanPreview(true);

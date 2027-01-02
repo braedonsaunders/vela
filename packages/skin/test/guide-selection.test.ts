@@ -66,6 +66,15 @@ test('a guide opened before a channel had its listings names what is on once the
   expect(guideHeroSelection([listed], undefined, { ...opened, snapshot: null })?.programme).toBeUndefined();
 });
 
+test('a link to a channel alone names what is on now; one with a time can land on empty time', () => {
+  const hockey = { id: 'hockey', at: 0, span: 60 } as unknown as GuideChannel['programmes'][number];
+  const rows = [{ id: 'sports', nowId: hockey.id, programmes: [hockey] }] as unknown as GuideChannel[];
+  const opened = (minute: number) => guideHeroSelection(rows, undefined,
+    guidePageSelection({ channel: '', programme: '' }, undefined, { channelId: 'sports', programmeId: '', minute }))?.programme;
+  expect(opened(-1)).toBe(hockey);
+  expect(opened(300)).toBeUndefined();
+});
+
 test('a retained guide uses the Search programme until the viewer chooses another and restores its selection on Back', () => {
   const morning = { id: 'morning', at: 0, span: 60 };
   const afternoon = { id: 'afternoon', at: 2340, span: 60 };

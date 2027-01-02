@@ -95,14 +95,17 @@ export class AndroidUpdater {
     try { this.preferences.set(key, value); } catch { /* Keep the in-process state usable. */ }
   }
   private lastCheck = 0;
-  private seen = '';
+  private dismissed = '';
 
-  markNotice(version: string, homeIdle: boolean) {
-    const seen = this.seen || this.read('android-update.seen');
-    if (!showUpdateNotice(version, seen, homeIdle)) return false;
-    this.seen = [seen, version].filter(Boolean).join(',');
-    this.write('android-update.seen', this.seen);
-    return true;
+  /** Home offers a version until the viewer dismisses it, however often the page is left. */
+  noticeDue(version: string) {
+    return showUpdateNotice(version, this.dismissed || this.read('android-update.dismissed'));
+  }
+
+  dismissNotice(version: string) {
+    if (!this.noticeDue(version)) return;
+    this.dismissed = [this.dismissed || this.read('android-update.dismissed'), version].filter(Boolean).join(',');
+    this.write('android-update.dismissed', this.dismissed);
   }
 
   foreground(active: boolean) {

@@ -32,7 +32,7 @@ import type { VelaState } from './index';
 import { optimisticTitleWatch, optimisticWatchState, watchRow, type Change } from './watch-state';
 import { WATCHLIST_ID } from '../watchlist';
 import { adjustWatchlist, watchlistAvailable } from './watchlist';
-import { readRetryDelay, withReadRetry, type ReadRetryOptions } from './read-retry';
+import { readRetryDelay, wait, withReadRetry, type ReadRetryOptions } from './read-retry';
 import { HOME_REFRESH_FAILURE_FLOOR_MS, HOME_REFRESH_SPACING_MS, WATCH_WRITE_MS } from './home';
 
 /** A library view: sort, direction and filters; absent fields are the server's defaults. */
@@ -120,6 +120,9 @@ interface HeldPart<T = unknown> {
 
 const collectionRowsKey = (id: string, row: string) => `rows\u0000${JSON.stringify(['collection', id, row])}`;
 
+/** Waits between the reads of an open title whose versions are still being found: about a minute in all. */
+const LATER_VERSION_READS_MS = [4_000, 5_000, 8_000, 15_000, 25_000];
+
 export class Catalogue {
   private readonly launchPreparation = new ClientLaunchPreparation();
   private progressEpoch = -1;
@@ -185,6 +188,22 @@ export class Catalogue {
       version.disc && !(canOpenDisc && supportsDiscMenu(feature, version.disc))
         ? { ...version, disc: undefined }
         : version) };
+  }
+  /** Reads an open title's versions again while the server may still be finding them. Answers once there
+   * is a choice, or null when the reads are used up or the page closed. */
+  async laterTitleVersions(id: string, signal?: AbortSignal): Promise<V.TitleVersions | null> {
+    const { adapter } = await this.session.ready();
+    if (!hasVersions(adapter) || !adapter.findsVersionsLater) return null;
+    const epoch = this.session.epoch;
+    const sleep = this.retryOptions.sleep ?? wait;
+    for (const delay of LATER_VERSION_READS_MS) {
+      try { await sleep(delay, signal); } catch { return null; }
+      if (signal?.aborted || epoch !== this.session.epoch) return null;
+      const answer = await this.titleVersions(id, signal).catch(() => null);
+      if (signal?.aborted || epoch !== this.session.epoch) return null;
+      if ((answer?.versions.length ?? 0) > 1) return answer;
+    }
+    return null;
   }
   async clearVersionChoice(id: string, scope: 'all' | 'title' | 'show' = 'all'): Promise<V.ClearVersionChoiceResponse> {
     const api = (await this.session.ready()).adapter;
