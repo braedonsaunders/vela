@@ -58,7 +58,7 @@ test('shows a group profile’s picture from the server’s own origin only', ()
     ],
   };
   const choices = viewerChoices([server], 'home', groups, undefined, origin);
-  expect(choices.find(choice => choice.name === 'Jordan')?.avatarUrl).toBe('https://home.example/vela/v0/images/avatar-jordan?w=96');
+  expect(choices.find(choice => choice.name === 'Jordan')?.avatarUrl).toBe('https://home.example/vela/v0/images/avatar-jordan?w=240');
   expect(choices.find(choice => choice.name === 'Away')?.avatarUrl).toBeUndefined();
   // Without an origin to resolve against, no group picture is guessed.
   expect(viewerChoices([server], 'home', groups).find(choice => choice.name === 'Jordan')?.avatarUrl).toBeUndefined();
@@ -73,11 +73,11 @@ test('a saved profile also in the group answer shows the server’s current name
   expect(choices.map(choice => choice.name)).toEqual(['Alexandra', 'Riley Current']);
   expect(choices[0]).toMatchObject({
     serverId: 'home', selection: { accountId: 'family', profileId: 'owner' }, profile: owner,
-    avatarUrl: 'https://home.example/vela/v0/images/avatar-alex?w=96',
+    avatarUrl: 'https://home.example/vela/v0/images/avatar-alex?w=240',
   });
   expect(choices[1]).toMatchObject({
     serverId: 'home', selection: server.active, profile: child, current: true,
-    avatarUrl: 'https://home.example/vela/v0/images/avatar-riley?w=96',
+    avatarUrl: 'https://home.example/vela/v0/images/avatar-riley?w=240',
   });
   const external = { ...groups, switchable: [{ ...groups.switchable[0]!, avatar: avatar('https://elsewhere.example/alex.jpg') }] };
   expect(viewerChoices([server], 'home', external, undefined, origin)[0]?.avatarUrl).toBe(owner.avatar);
