@@ -122,11 +122,9 @@ function FastLetterBadge({ layout, top, height }: {
 }) {
   const host = useHost();
   const look = useLook();
-  const page = host.env.library;
-  const buckets = page?.letterStrip;
-  const row = useSyncExternalStore(layout.visibleItem.listen, layout.visibleItem.get);
-  const current = buckets ? bucketAt(buckets, currentTitle(page, row)) : undefined;
+  const buckets = host.env.library?.letterStrip;
   const [shown, setShown] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const shownRef = useRef(false);
   const watcher = useMemo(() => fastScrollWatcher(), []);
 
@@ -148,18 +146,19 @@ function FastLetterBadge({ layout, top, height }: {
     const reset = () => {
       watcher.reset();
       clear();
-      if (shownRef.current) {
-        shownRef.current = false;
-        setShown(false);
-      }
+      shownRef.current = false;
+      setShown(false);
+      setMounted(false);
     };
     shownRef.current = false;
     setShown(false);
+    setMounted(false);
     layout.resetFastScroll = reset;
     const stop = layout.scrollY.listen(() => {
       if (watcher.record(layout.scrollY.get())) {
         shownRef.current = true;
         setShown(true);
+        setMounted(true);
         arm();
       } else if (shownRef.current) {
         arm();
@@ -173,15 +172,29 @@ function FastLetterBadge({ layout, top, height }: {
     };
   }, [layout, watcher, host.env.route, host.env.entry, host.env.library?.queryKey]);
 
-  const visible = shown && !!current;
+  // Keep the row-reading child alive only while the badge is visible (including its fade-out).
+  useEffect(() => {
+    if (shown) {
+      setMounted(true);
+      return;
+    }
+    if (!mounted) return;
+    if (look.still) {
+      setMounted(false);
+      return;
+    }
+    const timer = setTimeout(() => setMounted(false), FAST_LETTER_FADE_MS);
+    return () => clearTimeout(timer);
+  }, [shown, mounted, look.still]);
+
   const opacity = useSharedValue(0);
   useLayoutEffect(() => {
     if (look.still) {
-      opacity.value = visible ? 1 : 0;
+      opacity.value = shown ? 1 : 0;
       return;
     }
-    opacity.value = withTiming(visible ? 1 : 0, { duration: visible ? 120 : FAST_LETTER_FADE_MS });
-  }, [visible, look.still, opacity]);
+    opacity.value = withTiming(shown ? 1 : 0, { duration: shown ? 120 : FAST_LETTER_FADE_MS });
+  }, [shown, look.still, opacity]);
   const fade = useAnimatedStyle(() => ({ opacity: opacity.value }));
   if (!buckets?.length) return null;
 
@@ -190,14 +203,26 @@ function FastLetterBadge({ layout, top, height }: {
   return <View pointerEvents="none" testID="library-fast-letter" accessible={false} aria-hidden
     importantForAccessibility="no-hide-descendants" accessibilityElementsHidden
     style={{ position: 'absolute', zIndex: 18, top, left: 0, right: 0, height, alignItems: 'center', justifyContent: 'center' }}>
-    <Animated.View {...(web ? { dataSet: { velaFastLetter: visible ? 'shown' : 'hidden' } } : {})}
+    <Animated.View {...(web ? { dataSet: { velaFastLetter: shown ? 'shown' : 'hidden' } } : {})}
       style={[{ width: size, height: size, borderRadius: size / 2, backgroundColor: look.ui.accent,
         alignItems: 'center', justifyContent: 'center', shadowColor: '#000000', shadowOpacity: 0.35, shadowRadius: 24,
         shadowOffset: { width: 0, height: 12 }, elevation: 12 }, fade]}>
-      <Text accessible={false} allowFontScaling={false}
-        style={[look.text({ 'font-family': '$ui.fontDisplay', 'font-weight': '800', color: '$ui.onAccent' }), { fontSize }]}>
-        {current?.label ?? ''}
-      </Text>
+      {mounted && <FastLetterGlyph layout={layout} fontSize={fontSize} />}
     </Animated.View>
   </View>;
+}
+
+/** Reads the visible row only while the fast-scroll badge is mounted, so hidden scrolling rows
+ * do not redraw the route's letter overlay. */
+function FastLetterGlyph({ layout, fontSize }: { layout: RouteLayoutValue; fontSize: number }) {
+  const host = useHost();
+  const look = useLook();
+  const page = host.env.library;
+  const buckets = page?.letterStrip;
+  const row = useSyncExternalStore(layout.visibleItem.listen, layout.visibleItem.get);
+  const current = buckets ? bucketAt(buckets, currentTitle(page, row)) : undefined;
+  return <Text accessible={false} allowFontScaling={false}
+    style={[look.text({ 'font-family': '$ui.fontDisplay', 'font-weight': '800', color: '$ui.onAccent' }), { fontSize }]}>
+    {current?.label ?? ''}
+  </Text>;
 }
