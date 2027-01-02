@@ -199,13 +199,15 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
       {children}
       {layered && <View testID="shared-picture" collapsable={false} pointerEvents={Platform.isTV && !watch ? 'none' : 'box-none'}
         style={fitted ? { position: 'absolute', ...fitted, zIndex: 1 } : [StyleSheet.absoluteFill, { zIndex: 1 }]}>
-        <View pointerEvents="none" collapsable={false} style={[
+        {/* One flat style: React Native compares lists entry by entry, and the picture that grows would lose the
+            edges the preview had unset, and stand at no size at all until the watch page is built. */}
+        <View pointerEvents="none" collapsable={false} style={StyleSheet.flatten([
           StyleSheet.absoluteFill,
           !pictureInPictureWindow && watch?.frame,
           previewSurface && previewFrame && { right: undefined, bottom: undefined, ...previewAt(previewFrame.frame), borderRadius: previewFrame.radius * previewFrame.scale },
           { overflow: 'hidden', opacity: previewPositioned || heldWatch || watch || pictureInPictureWindow ? 1 : 0,
             backgroundColor: heldWatch || watch || pictureInPictureWindow ? '#000' : undefined },
-        ]}>
+        ])}>
           {[heldPlayer, player]}
         </View>
         {previewPositioned && !pictureInPictureWindow && preview && <View pointerEvents="box-none" style={{ position: 'absolute', ...previewAt(preview.frame), ...(preview.scale !== 1 && {
