@@ -286,3 +286,71 @@ test('ten-second segments and a slow playlist do not look like falling behind', 
       bufferAhead: 9, published: true, edge: 130 + Math.floor(at / 10) * 10 + (at % 60 > 40 ? 10 : 0) }, at * 1000)).toBeUndefined();
   }
 });
+
+/** Live as the players report it: behind counts as chosen from twenty seconds, the edge grows with the clock. */
+function broadcast() {
+  const { picture, sample } = clock({ timeline: 'channel', state: 'playing', presented: true, published: true, targetLatency: 6 });
+  let edge = 30;
+  return {
+    picture,
+    sample: (position: number, input: Partial<LivePictureSample> = {}, grow = 1) => {
+      const action = sample({ position, edge, rewound: edge - position > 20,
+        ranges: [{ start: 0, end: edge }], ...input });
+      edge += grow;
+      return action;
+    },
+    edge: () => edge,
+  };
+}
+
+test('a picture that stuck after a short pause at live is opened again at live, not where it stood', () => {
+  // The owner's evening: paused for 2.5 s, played on, stood still, and stayed 31 s behind from then on.
+  const live = broadcast();
+  for (let sec = 0; sec < 10; sec++) expect(live.sample(24 + sec)).toBeUndefined();
+  for (let sec = 0; sec < 3; sec++) live.sample(33, { state: 'paused' });
+  let reopened;
+  for (let sec = 0; sec < 30 && !reopened; sec++) {
+    const action = live.sample(33, { state: sec % 2 ? 'buffering' : 'playing' });
+    if (action?.step === 'seek') expect(action).toMatchObject({ rewound: false });
+    if (action?.step === 'reopen') reopened = action;
+  }
+  expect(reopened).toMatchObject({ rewound: false });
+  expect(live.edge() - reopened!.position).toBeLessThan(8);
+});
+
+test('a live edge that stopped with the picture is still counted on', () => {
+  const live = broadcast();
+  for (let sec = 0; sec < 10; sec++) live.sample(24 + sec);
+  let reopened;
+  for (let sec = 0; sec < 30 && !reopened; sec++) {
+    const action = live.sample(33, {}, 0);
+    if (action?.step === 'reopen') reopened = action;
+  }
+  expect(reopened!.position).toBeGreaterThan(40);
+});
+
+test('a viewer who rewound or paused for long is opened again at their own place', () => {
+  for (const state of ['playing', 'paused']) {
+    const live = broadcast();
+    for (let sec = 0; sec < 90; sec++) live.sample(24 + sec);
+    const place = state === 'paused' ? 113 : 50;
+    if (state === 'paused') for (let sec = 0; sec < 60; sec++) live.sample(place, { state });
+    let reopened;
+    for (let sec = 0; sec < 30 && !reopened; sec++) {
+      const action = live.sample(place);
+      if (action?.step === 'reopen') reopened = action;
+    }
+    expect(reopened).toMatchObject({ rewound: true, position: place });
+  }
+});
+
+test('a window without a broadcast clock is never aimed past its edge', () => {
+  const live = broadcast();
+  for (let sec = 0; sec < 60; sec++) live.sample(24 + sec * 0.3, { edge: 60, rewound: false });
+  let reopened;
+  for (let sec = 0; sec < 30 && !reopened; sec++) {
+    const action = live.sample(42, { edge: 60, rewound: false });
+    if (action?.step === 'reopen') reopened = action;
+  }
+  expect(reopened!.position).toBe(54);
+});

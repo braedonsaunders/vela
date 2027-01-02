@@ -223,6 +223,8 @@ export interface Snapshot {
   };
   live: LiveSnapshot | null;
   seekTarget: number | null;
+  /** A seek the player began itself: for the system's media controls, or because the window slid past a pause. */
+  seekReason?: 'system' | 'window' | null;
   waiting: boolean;
   /** Whether the host has presented video for this source, when it can report a first frame. */
   videoPresented?: boolean;

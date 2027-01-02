@@ -2553,6 +2553,43 @@ for (const mode of modes) {
   }
 }
 
+// On a channel a hold that ran to the oldest moment is not a choice: a lost release would drop the viewer
+// half an hour behind live. It stands there for Select and goes back by itself.
+test('a live hold that ran to the oldest moment waits for Select and then goes back', () => {
+  for (const select of [false, true]) {
+    const p = player('tvOS', 9000, false, { start: 100, position: 200, edge: 900 });
+    p.send('longLeft', 0);
+    advance(3000);
+    expect(p.position()).toBe(0);
+    p.send('longLeft', 1);
+    advance(2000);
+    expect(p.seeks).toEqual([]);
+    if (select) p.render().onPress();
+    advance(12_000);
+    expect(p.seeks).toEqual(select ? [100] : []);
+    if (!select) expect(p.position()).toBe(100);
+    p.unmount();
+  }
+});
+
+test('a live hold whose release never came does not move the picture when focus leaves', () => {
+  const p = player('tvOS', 9000, false, { start: 100, position: 200, edge: 900 });
+  p.send('longLeft', 0);
+  advance(5000);
+  p.render().onBlur();
+  advance(12_000);
+  expect(p.seeks).toEqual([]);
+});
+
+test('Select twice without a move lets go of the timeline', () => {
+  const p = player('tvOS', 9000, false, { start: 100, position: 200, edge: 900 });
+  p.render().onPress();
+  advance(4000);
+  p.render().onPress();
+  advance(2000);
+  expect(p.seeks).toEqual([]);
+});
+
 // A live preview commits in the window that painted it, grabbed or not.
 for (const mode of modes) {
   test('tvOS ' + mode + ' live hold commits in the window of its last step', () => {
@@ -2665,6 +2702,8 @@ for (const host of tvHosts) {
   test(host + ' a target sent where playback was is released by its own report', () => {
     const { p, w } = watchPlayer(host, 100, false);
     p.render().onPress();
+    p.send('right', 1);
+    for (let back = 0; back < 6; back++) p.send('left', 1);
     p.render().onPress();
     advance(800);
     w.renderSession();

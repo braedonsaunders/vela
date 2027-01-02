@@ -1,4 +1,5 @@
 import type { View, ViewProps } from 'react-native';
+import type { SeekReason } from '@vela/protocol/types';
 
 export interface ControlsTimeline {
   session: string;
@@ -41,7 +42,7 @@ export interface NativePlayerControlsProps extends ViewProps {
   diagnostics: boolean;
   nextUp?: number;
   preview?: string;
-  onCommit(event: { nativeEvent: { seconds: number; session: string; source: number; handled: boolean } }): void;
+  onCommit(event: { nativeEvent: { seconds: number; session: string; source: number; handled: boolean; reason?: SeekReason } }): void;
   onPreview(event: { nativeEvent: { request: number; session?: string; source?: number; seconds?: number } }): void;
   onTimelineFocus(event: { nativeEvent: { focused: boolean } }): void;
 }

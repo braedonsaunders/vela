@@ -16,6 +16,7 @@ const PACE_MS = 30_000;
 const MIN_PACE = 0.3;
 const HEALTHY_PACE = 0.5;
 const MAX_SLIDE = 15;
+const LIVE_LATENCY = 6;
 const LOCAL_RESTS = [0, 2, 4, 8, 15, 30] as const;
 
 type Step = 'seek' | 'reopen' | 'replace' | 'lost';
@@ -135,6 +136,11 @@ export class FrozenLivePicture {
   private movedAt?: number;
   private step?: Step;
   private resume?: { position: number; rewound?: boolean };
+  /** Whether the viewer was behind live when the picture last moved. A standing picture falls behind by
+   * itself, which is no choice of the viewer's. */
+  private rewound?: boolean;
+  /** Where live was last read, and when that moved: a reader that stopped with the picture reports an old edge. */
+  private live?: { edge: number; at: number; latency: number; grows: boolean };
   private actedAt?: number;
   private advanced = 0;
   private ready = false;
@@ -221,7 +227,8 @@ export class FrozenLivePicture {
     }, now);
   }
 
-  sample(input: LivePictureSample, now: number): LivePictureAction | undefined {
+  sample(sampled: LivePictureSample, now: number): LivePictureAction | undefined {
+    let input = sampled;
     if (this.step === 'lost' && !this.localRecovery) return;
     const { state } = input;
     const frames = typeof input.frames === 'number' && Number.isFinite(input.frames) && input.frames >= 0
@@ -236,6 +243,8 @@ export class FrozenLivePicture {
       this.frameSample = undefined;
       this.steadyVideoMs = 0;
       if (newSession) {
+        this.live = undefined;
+        if (!this.step) this.rewound = undefined;
         this.lastPositionAdvance = -Infinity;
         if (!this.frameRepair) {
           this.videoProven = false;
@@ -254,11 +263,20 @@ export class FrozenLivePicture {
         this.movedAt = undefined;
       }
     }
+    if (input.edge != null && Number.isFinite(input.edge) && !(this.live && input.edge <= this.live.edge + MIN_ADVANCE &&
+        input.edge >= this.live.edge - MAX_SLIDE)) {
+      // Without a broadcast clock the edge stays where it is while the window slides: nothing to count on then.
+      this.live = { edge: input.edge, at: now, latency: input.targetLatency ?? LIVE_LATENCY,
+        grows: !!this.live && input.edge > this.live.edge };
+    }
     if (input.blocked || state === 'paused' || state === 'ended' || input.sourceQuiet) {
+      // A pause is the viewer's own way to fall behind.
+      if (state === 'paused') this.rewound = input.rewound;
       this.suspend();
       return;
     }
     if (position === undefined || (!this.step && input.seeking)) {
+      if (input.seeking) this.rewound = undefined;
       this.suspend();
       return;
     }
@@ -295,6 +313,9 @@ export class FrozenLivePicture {
     const videoFrozen = positionAdvancing && this.videoProven &&
       frameStill >= VIDEO_STILL_MS;
     const advancing = framesAdvancing || (positionAdvancing && !videoFrozen);
+    const moved = !this.step && (delta < -MAX_SLIDE || delta > 1 + 4 * elapsed);
+    if (this.rewound === undefined || advancing || moved) this.rewound = input.rewound;
+    input = { ...input, rewound: this.rewound };
     const { share, crawling } = this.observePace(running && !input.seeking && supplied, now, {
       behind: input.published && input.edge != null ? input.edge - position : undefined,
       jumped: delta < -MAX_SLIDE || delta > 1 + 4 * elapsed,
@@ -384,8 +405,16 @@ export class FrozenLivePicture {
     this.previous = undefined;
     this.pace = undefined;
     this.advanced = 0;
-    return { step, position: this.resume?.position ?? position, stillSeconds: still / 1000,
-      bufferedAhead: this.bufferedAhead, rewound: this.resume?.rewound };
+    const from = this.resume?.position ?? position;
+    return { step, position: step === 'reopen' && !this.resume?.rewound ? this.livePlace(from, now) : from,
+      stillSeconds: still / 1000, bufferedAhead: this.bufferedAhead, rewound: this.resume?.rewound };
+  }
+
+  /** Where a viewer at live belongs now. The picture's old place is as far behind as the repair took. */
+  private livePlace(position: number, now: number): number {
+    if (!this.live) return position;
+    const since = this.live.grows ? (now - this.live.at) / 1000 : 0;
+    return Math.max(position, this.live.edge + since - this.live.latency);
   }
 
   /** How much of the time playback really covered, however often it seemed to start again. */

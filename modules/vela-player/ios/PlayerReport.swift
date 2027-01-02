@@ -309,6 +309,7 @@ final class PlayerReport {
             "subtitleStyle": nativeCaption ? nil : SubtitleAppearance.current.snapshot.merging(["offsetSeconds": state.subtitleOffset]) { $1 },
             "live": plan.isLive ? live(state, seekTarget: seekTarget) : nil,
             "seekTarget": seekTarget,
+            "seekReason": seekTarget == nil ? nil : seekReason,
             "preparation": phase == "loading" ? (state.tracks.isEmpty ? "media-metadata" : "initial-buffer") : nil,
             "duration": plan.isLive ? nil : state.duration,
             "throughputBps": state.cacheSpeed.map { Double($0 * 8) },
@@ -391,6 +392,8 @@ final class PlayerReport {
 
     /// True while a seek the server applies is awaited: the old position is not reported meanwhile.
     var holdsObservations = false
+    /// Why the seek under way was made, when the command prop did not ask for it: "system" or "window".
+    var seekReason: String?
     var publishedSeekTarget: Double? {
         didSet {
             if publishedSeekTarget != oldValue { lastObservation = .distantPast }

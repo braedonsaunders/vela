@@ -48,7 +48,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
   private var preferredPending = false
   private var available = false
   private var target = Double.NaN
-  private var grabbed = false
+  private val choice = ScrubChoice()
   private var dragging = false
   private var steeringKey = false
   private var steerDirection = 0
@@ -99,7 +99,8 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
       main.postDelayed(this, 100)
     }
   }
-  private val rest = Runnable { if (!grabbed && !dragging) commit() }
+  private val rest = Runnable { if (choice.release() == ScrubChoice.End.COMMIT && !dragging) commit() }
+  private val letGo = Runnable { cancel(); refresh() }
 
   init {
     setWillNotDraw(false)
@@ -353,7 +354,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
   override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
     super.onFocusChanged(focused, direction, previouslyFocusedRect)
     if (!focused) {
-      if (grabbed) cancel() else if (target.isFinite()) commit()
+      if (choice.leave(steerDirection != 0) == ScrubChoice.End.CANCEL) cancel() else if (target.isFinite()) commit()
     }
     val layer = NativeControlsLayer.containing(this)
     if (layer != null) layer.moved("player-scrub", focused)
@@ -399,8 +400,10 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
       KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
         if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
           if (diagnostics) firstKey = event.eventTime
-          if (target.isFinite()) commit() else {
-            grabbed = true
+          if (target.isFinite()) {
+            if (choice.select() == ScrubChoice.End.CANCEL) { cancel(); refresh() } else commit()
+          } else {
+            choice.grab()
             showTarget(clock.position)
             refresh()
           }
@@ -408,7 +411,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
         return true
       }
       KeyEvent.KEYCODE_BACK -> if (target.isFinite()) {
-        if (event.action == KeyEvent.ACTION_UP) { if (grabbed) cancel() else commit(); refresh() }
+        if (event.action == KeyEvent.ACTION_UP) { if (choice.needsSelect) cancel() else commit(); refresh() }
         return true
       }
     }
@@ -428,6 +431,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     val next = scrubTravel(previous, start, end, delta, now - steerDown, now - steerFrame)
     if (next != previous) {
       target = next
+      choice.run(next, start, data.live)
       if (next.toLong() != previous.toLong()) updateTargetLabel()
       invalidate()
     }
@@ -440,19 +444,24 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     steerDirection = 0
     removeCallbacks(steer)
     schedulePreview()
-    if (!grabbed && target.isFinite()) {
-      main.removeCallbacks(rest)
-      main.postDelayed(rest, 650)
-    }
+    if (target.isFinite()) settle()
+  }
+
+  private fun settle() {
+    main.removeCallbacks(rest)
+    main.removeCallbacks(letGo)
+    if (choice.release() == ScrubChoice.End.COMMIT) main.postDelayed(rest, 650)
+    else if (choice.fleeting) main.postDelayed(letGo, ScrubChoice.WAIT_MS)
   }
 
   private fun step(direction: Int) {
     val data = model ?: return
     val delta = if (direction < 0) -data.back else data.forward
     if (length <= 0) return
+    choice.step()
     showTarget((shown() + delta).coerceIn(start, end))
     main.removeCallbacks(rest)
-    if (!grabbed) main.postDelayed(rest, 650)
+    settle()
     refresh()
   }
 
@@ -461,6 +470,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
         dragging = true
+        choice.step()
         parent?.requestDisallowInterceptTouchEvent(true)
       }
       MotionEvent.ACTION_CANCEL -> { cancel(); refresh(); return true }
@@ -494,10 +504,11 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
   private fun commit() {
     val data = model ?: return
     val seconds = target
+    val reason = choice.reason
     cancel()
     if (seconds.isFinite() && abs(seconds - clock.position) > 0.01) {
       val handled = !data.live && PlaybackControls.perform(data.session, data.source, "seek", seconds)
-      onCommit(mapOf("session" to data.session, "source" to data.source, "seconds" to seconds, "handled" to handled))
+      onCommit(mapOf("session" to data.session, "source" to data.source, "seconds" to seconds, "handled" to handled, "reason" to reason))
     }
     refresh()
   }
@@ -511,7 +522,8 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
       val data = model
       if (data != null) onPreview(mapOf("request" to ++previewRequest, "session" to data.session, "source" to data.source))
     }
-    grabbed = false
+    choice.clear()
+    main.removeCallbacks(letGo)
     dragging = false
     steeringKey = false
     steerDirection = 0

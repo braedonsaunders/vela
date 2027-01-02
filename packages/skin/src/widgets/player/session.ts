@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { AppState, Platform } from 'react-native';
 import { hasLivePictureRecovery, AUDIO_SHAPING_OFF, audioShapingDSP, shapingActive, shapingFor, adaptiveVodPolicy, AWAKE, hasResumePosition, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackState, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
-import type { AudioShaping, ImageSubtitleFormat, PlaybackPlan } from '@vela/protocol/types';
+import type { AudioShaping, ImageSubtitleFormat, PlaybackPlan, SeekReason } from '@vela/protocol/types';
 import type { BufferedSeek, Command, Failure, PlaybackSound, RecoveryRefusal, Snapshot, VelaPlayerProps, WarmAdmission } from '@vela/player-api';
 import { playbackTimeline } from './timeline';
 import type { ChromeTarget, CommandInput, PlayerChromeState, StartRetrying } from './context';
@@ -24,6 +24,7 @@ import { preparingRetry, versionRetryNotice, versionSwitchRequestBudget, VERSION
 import { matchesWatch, watchNeedsRestart } from './watch-focus';
 import { failedVersionSwitch, selectedRecoveryVersion, versionCanRecoverInSDR, versionPictureReady, versionRecoveryStage, versionStillLoading, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
 import { canSeekLocally } from './local-seek';
+import { seekReports } from './seek-report';
 import { seekBurst } from './seek-burst';
 import { watchUpNextSeek } from './up-next-model';
 import { watchPlaybackSnapshot } from './watch-playback-state';
@@ -202,11 +203,13 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     intend(pause);
     setRefused('');
   }, [intend]);
-  const nativeSeekIntent = useCallback(() => {
+  const [seekReport] = useState(seekReports);
+  const nativeSeekIntent = useCallback((_seconds: number, reason: SeekReason = 'timeline') => {
+    seekReport.ask(reason, Date.now());
     presented.current = false;
     committedSeek.current = null;
     setRefused('');
-  }, []);
+  }, [seekReport]);
   const reported = useRef<Snapshot | null>(null);
   /** The source whose picture React has seen move: until then the native clock is not enough (the start card waits for it). */
   const pictureSeen = useRef('');
@@ -471,6 +474,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     }
     if (input.type === 'seek' || input.type === 'seekBy') viewerMovedUntil.current = performance.now() + VIEWER_MOVE_MS;
     if (input.type === 'seek' || input.type === 'seekBy') presented.current = false;
+    if (input.type === 'seek' || input.type === 'seekBy') seekReport.ask(input.reason ?? 'step', Date.now());
+    else if (input.type === 'catchUp') seekReport.ask('live', Date.now());
+    else if (input.type === 'retry') seekReport.ask('reopen', Date.now());
     if (input.type === 'quality') {
       vela.playback.markQualityChoice(sessionIdRef.current);
       viewerQuality.current = sessionIdRef.current;
@@ -512,7 +518,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       setLocalSeek(command.type === 'seek' && command.local && current ? { plan: current, seconds: command.seconds, until: performance.now() + LOCAL_SEEK_COMMAND_MS } : undefined);
     }
     setSent({ command: { ...command, id: nextId.current } as Command, on: sessionIdRef.current });
-  }, [vela, begin, external, setLocalSeek, bufferedSeek]);
+  }, [vela, begin, external, setLocalSeek, bufferedSeek, seekReport]);
 
   const send = useCallback((input: CommandInput) => {
     if (input.type !== 'seek') {
@@ -552,7 +558,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       }
       if (active?.sessionId === current.sessionId && active.sourceGeneration === current.sourceGeneration &&
           !versionRequest.current) {
-        dispatch({ type: 'seek', seconds }, bufferedStep ? 'settled' : undefined, timelineCommit);
+        dispatch({ type: 'seek', seconds, reason: command.reason }, bufferedStep ? 'settled' : undefined, timelineCommit);
       }
     }, timelineCommit);
   }, [vela, dispatch, seeks]);
@@ -592,13 +598,14 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
           : { type: 'seek', id: ++nextId.current, seconds: action.target, local: true, liveRecovery: true };
       if (!command) return;
       livePictureCommands.current.add(command.id);
+      seekReport.ask(command.type === 'retry' ? 'reopen' : 'recovery', Date.now());
       setSent({ command, on: sessionId });
     });
     return () => {
       disconnect();
       livePictureCommands.current.clear();
     };
-  }, [vela, sessionId, livePictureRecovery]);
+  }, [vela, sessionId, livePictureRecovery, seekReport]);
 
   // An engine failure it can recover from is retried in place; anything else starts over where it stopped.
   const retry = useCallback(() => {
@@ -1010,6 +1017,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         if ((sound?.muted === undefined || sound.volume === undefined) && (next.state === 'playing' || next.state === 'paused')) {
           setSound(previous => reportedPlaybackSound(previous, next));
         }
+        if (next.seekReason) seekReport.ask(next.seekReason, Date.now());
+        seekReport.see(next, Date.now());
         reported.current = next;
         if (plan?.sourceFailure !== 'version_unavailable') position.current = next.position;
         paused.current = next.state === 'paused';
@@ -1067,7 +1076,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         : routes.includes('server') && (shapingActive(serverShaping) || !routes.includes('client')) ? 'server'
         : routes.includes('client') && !clientShaping ? 'client' : undefined;
       const audioShaping = appliedBy ? { ...AUDIO_SHAPING_OFF, ...shapingFor(shaping, shapingPaths, appliedBy), appliedBy } as const : undefined;
-      vela.playback.observe(event.sessionId, audioShaping ? { ...observation, audioShaping } : observation, event.clampedSeekId).catch(error => {
+      const seek = seekReport.take();
+      vela.playback.observe(event.sessionId, audioShaping || seek ? { ...observation, ...(audioShaping && { audioShaping }), ...(seek && { seek }) } : observation, event.clampedSeekId).catch(error => {
         const gone = error instanceof VelaError && (error.status === 404 || error.status === 410);
         if (gone) startOver(event.sessionId);
         else console.warn(`Playback observation not delivered: ${String(error)}`);

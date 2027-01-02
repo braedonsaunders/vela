@@ -42,6 +42,8 @@ internal class PlayerReport(
   var display: (Double?) -> Map<String, Any> = { emptyMap() }
   /** The server is applying a seek: observations wait for the plan that answers it. */
   var awaitingSeek = false
+  /** Why the seek under way was made, when the command prop did not ask for it: "system" or "window". */
+  var seekReason: String? = null
   /** The viewer's delivery choices (OutputPreferences), and whether the route takes any encoded format. */
   var output = OutputPreferences()
   var routePassthrough = false
@@ -270,6 +272,7 @@ internal class PlayerReport(
       "subtitleStyle" to if (previewing) null else subtitleLook.snapshot,
       "live" to if (plan?.live == true) live(state, seekTarget) else null,
       "seekTarget" to seekTarget,
+      "seekReason" to seekReason.takeIf { seekTarget != null },
       "preparation" to preparation(state, phase),
       "duration" to if (plan?.live == true) null else state.duration,
       "throughputBps" to throughput(state),

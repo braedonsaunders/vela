@@ -65,6 +65,7 @@ import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
 import { focusReminder, useReminderRemote } from '../../surfaces/reminder-notice';
 import { PlayerToasts, takeToastKey } from '../../surfaces/toasts';
 import { guidedTvFocus, isTvFocus, isTvFormFactor, lastInput, modalFocus, playerFocusHost, playerHoldsPressFocus, reportsFocusMoves, reportsPressFocus, subscribeFocusMoves, systemTvFocus, type FocusMove, type FocusTargetRef } from '../../tv-focus';
+import type { SeekReason } from '@vela/protocol/types';
 
 const sameRect = (a: CaptionRect | null | undefined, b: CaptionRect | null) =>
   a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom);
@@ -559,7 +560,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   // A channel's rewind window bounds every seek; one that reaches the live edge goes back to live.
   const rewind = live.live && live.window?.seekable ? live.window : null;
   const seekSource = seekPreviewSource(state.plan);
-  const seek = (seconds: number, toLive = !!rewind && seconds >= rewind.edge - 0.5, viewer = true, bufferedStep = false) => {
+  const seek = (seconds: number, toLive = !!rewind && seconds >= rewind.edge - 0.5, viewer = true, bufferedStep = false, reason: SeekReason = 'timeline') => {
     if (rewind) {
       if (!live.archive && toLive) {
         lastStep.current = null;
@@ -577,7 +578,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       seekTimer.current = setTimeout(() => setSettlingSeek(false), STEP_MEMORY_MS);
     }
     lastStep.current = { seconds, at: Date.now(), source: seekSource };
-    send({ type: 'seek', seconds, bufferedStep });
+    send({ type: 'seek', seconds, bufferedStep, reason });
   };
   const recentStep = () => {
     const step = seekPreviewOnSource(lastStep.current, seekSource);
@@ -599,7 +600,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const seekBy = (delta: number) => {
     if (blocked) return;
     const { to, toLive } = stepTarget(delta);
-    seek(to, toLive, true, true);
+    seek(to, toLive, true, true, 'step');
   };
   /** How far a double tap's step would move the picture (picture-tap.ts). */
   const stepReach = (delta: number) => tapReach(delta, {
@@ -918,7 +919,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     if (skipChoice?.mode !== 'automatic' || !view.playing || view.waiting || playbackBusy
       || server || state.routeFocused === false || skipMemory.current.ranges.has(skipChoice.key)) return;
     skipMemory.current.ranges.add(skipChoice.key);
-    seek(skipChoice.action.toSeconds, false, false);
+    seek(skipChoice.action.toSeconds, false, false, false, 'chapter');
   });
   // On TV the scrub preview, Skip and paused accessories share a single band.
   const scrubPreviewUp = idle.visible && !failed && !opened && previewClearance > 0;
@@ -1227,10 +1228,10 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     },
     toggleFullscreen, openInfo, openRowInfo, recoverRowInfo, restoreRowInfo,
     onNextIntent: idle.stir,
-    stepFrom: recentStep, seek, seekBy, toggle, closeMenu, popMenu,
+    stepFrom: recentStep, seek, seekTo: (seconds: number, reason?: SeekReason) => seek(seconds, undefined, undefined, undefined, reason), seekBy, toggle, closeMenu, popMenu,
     nativeActivity: () => idle.stir(),
-    nativeSeek: (seconds: number) => {
-      state.nativeSeekIntent?.(seconds);
+    nativeSeek: (seconds: number, reason?: SeekReason) => {
+      state.nativeSeekIntent?.(seconds, reason);
       if (state.nextEpisode) {
         clearTimeout(seekTimer.current);
         setSettlingSeek(true);
@@ -1416,7 +1417,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           bottomInset={barInset}
           send={send}
           toggleFullscreen={steady.toggleFullscreen}
-          seek={steady.seek}
+          seek={steady.seekTo}
           seekBy={steady.seekBy}
           toggle={steady.toggle}
           closeMenu={steady.closeMenu}
@@ -1458,7 +1459,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
         />
       ) : null}
       {skip && !opened ? <SkipButton onLayout={steady.measureSkip} look={look} action={skip} next={manualNext} bottom={skipLayout.offset}
-        zIndex={transportLayer?.zIndex} chromeUp={idle.visible} seek={seek} /> : null}
+        zIndex={transportLayer?.zIndex} chromeUp={idle.visible} seek={seconds => steady.seekTo(seconds, 'chapter')} /> : null}
       <View
         style={{
           position: 'absolute',

@@ -221,6 +221,11 @@ enum LiveTimeline {
         return min(max(seconds, start), max(start, edge - 1))
     }
 
+    /// A place older than anything the window still holds.
+    static func isBefore(_ window: LiveWindowReading?, _ position: Double) -> Bool {
+        window?.start.map { position < $0 } ?? false
+    }
+
     /// Where a paused live stream resumes when the window slid past its position meanwhile: a little
     /// inside the window's start, so the next slide does not take it again at once. Nil when still inside.
     static func resumeTarget(_ window: LiveWindowReading, position: Double) -> Double? {

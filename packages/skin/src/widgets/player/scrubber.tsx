@@ -22,6 +22,7 @@ import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import { measureScrubTrack, scrubFraction, scrubPosition, scrubResult, type ScrubGesture } from './scrub-gesture';
 import { playbackTimeline, scrubStep, type PlaybackTimeline } from './timeline';
 import { useTimelineFocus } from './player-focus';
+import type { SeekReason } from '@vela/protocol/types';
 
 const PAGE_SECONDS = 60;
 /** A released target is held until the engine reports a position this close, or this long passes. */
@@ -45,7 +46,7 @@ interface Props {
   /** The timeline gained or lost focus. */
   onFocusChange?(focused: boolean): void;
   liveScrubSeek?: boolean;
-  onSeek(seconds: number): void;
+  onSeek(seconds: number, reason?: SeekReason): void;
   /** Dragging or stepping: the chrome stays up meanwhile. */
   onActive(active: boolean): void;
   onPreviewClearance(clearance: number): void;
@@ -125,13 +126,13 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
     timeline.discard();
   }, [source, timeline]);
 
-  const commit = (seconds: number, alreadySent = false, settled = false) => {
+  const commit = (seconds: number, alreadySent = false, settled = false, reason: SeekReason = 'timeline') => {
     const clamped = Math.max(0, Math.min(duration, seconds));
     if (!settled) timeline.discard('replace');
     setTarget(null);
     setHeld({ seconds: clamped, at: Date.now(), source });
     onActive(false);
-    if (!alreadySent) onSeek(clamped);
+    if (!alreadySent) onSeek(clamped, reason);
   };
 
   const cancelGesture = () => {
@@ -224,15 +225,16 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
 
   const base = () => timeline.offset() ?? held?.seconds ?? stepFrom?.() ?? view.position;
 
-  const showRemotePreview = (next: number, explicit: boolean, direction?: -1 | 1) => {
+  const showRemotePreview = (next: number, explicit: boolean, direction?: -1 | 1, ran = false, fleeting = false) => {
     // Paint the step before React reconciles the preview bubble, thumbnail, and seek state.
     thumbX.value = scrubFraction(next, duration) * trackWidth;
     onActive(true);
     setTarget(next);
     // Live steps retain the last window. A title can shorten before settlement.
     timeline.preview(next, live?.start ?? 0,
-      offset => (live ? commit : latest.current.commit)(offset, false, true),
-      () => { if (!gesture.current) cancelGesture(); }, explicit, direction);
+      offset => (live ? commit : latest.current.commit)(offset, false, true,
+        explicit ? 'timeline-select' : ran ? 'timeline-hold' : 'timeline'),
+      () => { if (!gesture.current) cancelGesture(); }, explicit, direction, fleeting);
   };
 
   const step = (direction: -1 | 1, heldMs = 0, explicit = timeline.isScrubbing()) => {
@@ -240,7 +242,9 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
     const from = base();
     const next = scrubStep(from, multiplier * (direction > 0 ? seekForward : -seekBack), duration);
     moved.current = next !== from || (timeline.isScrubbing() && moved.current);
-    showRemotePreview(next, explicit, direction);
+    // On a channel a hold that ran to the oldest moment stands there until Select.
+    const ran = !!live && heldMs > 0 && next <= 0 && !explicit;
+    showRemotePreview(next, explicit || ran, direction, heldMs > 0, ran || timeline.isFleeting());
   };
 
   const latest = useRef({ step, commit });
@@ -401,7 +405,9 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
         onPress={() => {
           if (!remoteFocus || remoteDisabled) return;
           timeline.stopHold();
-          if (timeline.offset() !== undefined) timeline.consume();
+          // Select twice without a move between lets go of it: the picture has played on meanwhile.
+          if (timeline.isScrubbing() && !moved.current) timeline.discard();
+          else if (timeline.offset() !== undefined) timeline.consume();
           else {
             moved.current = false;
             showRemotePreview(scrubStep(base(), 0, duration), true);

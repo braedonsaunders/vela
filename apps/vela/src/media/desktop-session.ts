@@ -180,7 +180,7 @@ export function useDesktopVideo(video: Video): void {
         case 'next': current.next?.(); break;
         case 'previous': current.previous?.(); break;
         case 'stop': current.close(); break;
-        case 'seek': current.state.send({ type: 'seek', seconds: command.value }); break;
+        case 'seek': current.state.send({ type: 'seek', seconds: command.value, reason: 'system' }); break;
         case 'volume': current.state.send({ type: 'volume', value: command.value }); break;
       }
     });

@@ -115,6 +115,8 @@ func key(_ plan: VelaPlan) -> String { plan.sourceKey(plan.selectedPath!) }
         // Without the playlist's own time: the newest piece is as old as the plan plus the time since.
         window.zero = nil
         precondition(clock.origin(of: window, elapsed: 8) == 3604)
+        // The system's controls may not send a channel to a place before what it still holds.
+        precondition(LiveTimeline.isBefore(shown, 0) && !LiveTimeline.isBefore(shown, 3600) && !LiveTimeline.isBefore(nil, 0))
         window.edge = nil
         precondition(clock.origin(of: window, elapsed: 8) == nil)
         precondition(clock.now(elapsed: 8) == 7208)

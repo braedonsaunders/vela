@@ -16,6 +16,8 @@ type Preview = {
   position: number;
   windowStart: number;
   explicit: boolean;
+  /** Stands there because a hold ran to the end of the line: it goes back by itself. */
+  fleeting: boolean;
   direction?: Direction;
   kind: 'tap' | 'running' | 'quiet' | 'released';
   commit(offset: number): void;
@@ -23,6 +25,8 @@ type Preview = {
 };
 
 const SETTLE_MS = 650;
+/** How long a thumb that ran to a channel's oldest moment waits for Select. */
+const FLEETING_MS = 10_000;
 const STALE_REPEAT_MS = 500;
 /** A held key that Select stopped starts again once it has been quiet this long. */
 const SELECTED_QUIET_MS = 1000;
@@ -112,11 +116,13 @@ export function playbackTimeline(current = () => true, sessionBackground = false
       return pending && pending.position - pending.windowStart;
     },
     isScrubbing: () => pending?.explicit === true,
-    preview(seconds: number, windowStart: number, commit: Preview['commit'], abandon: Preview['abandon'], explicit = false, direction?: Direction) {
+    isFleeting: () => pending?.fleeting === true,
+    preview(seconds: number, windowStart: number, commit: Preview['commit'], abandon: Preview['abandon'], explicit = false, direction?: Direction, fleeting = false) {
       if (hold && direction && hold.direction !== direction) stopRepeat();
       take('replace');
-      pending = { position: windowStart + seconds, windowStart, commit, abandon, explicit, direction, kind: hold ? 'running' : 'tap' };
+      pending = { position: windowStart + seconds, windowStart, commit, abandon, explicit, fleeting, direction, kind: hold ? 'running' : 'tap' };
       if (!explicit) settle = setTimeout(consume, SETTLE_MS);
+      else if (fleeting) settle = setTimeout(() => take('abandon'), FLEETING_MS);
     },
     startRepeat(direction: Direction) {
       if (hold?.direction === direction) return;

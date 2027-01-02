@@ -109,7 +109,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
     private var preferred = false
     private var preferredPending = false
     private var target: Double?
-    private var grabbed = false
+    private var choice = ScrubChoice()
     private var timer: Timer?
     private var settle: DispatchWorkItem?
     private var pendingKey: Double?
@@ -239,7 +239,9 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
         #if os(tvOS)
         let events = Notification.Name("RCTTVNavigationEventNotification")
         NotificationCenter.default.removeObserver(self, name: events, object: nil)
+        NotificationCenter.default.removeObserver(self, name: UIApplication.willResignActiveNotification, object: nil)
         if window != nil {
+            NotificationCenter.default.addObserver(self, selector: #selector(interrupted), name: UIApplication.willResignActiveNotification, object: nil)
             NotificationCenter.default.addObserver(self, selector: #selector(remoteHoldEvent(_:)), name: events, object: nil)
         }
         #endif
@@ -370,8 +372,9 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
     private func step(_ direction: Double) {
         guard let model, let clock, end > start else { return }
         let amount = direction > 0 ? model.forward : -model.back
+        choice.step()
         showTarget(min(end, max(start, (target ?? clock.position) + amount)))
-        if !grabbed { scheduleCommit() }
+        if choice.release() == .commit { scheduleCommit() }
         refresh()
     }
 
@@ -435,10 +438,11 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
 
     private func commit() {
         let seconds = target
+        let reason = choice.reason
         cancel()
         if let model, let seconds, abs(seconds - (clock?.position ?? 0)) > 0.01 {
             let handled = !model.live && PlaybackControls.perform(session: model.session, source: model.source, action: "seek", seconds: seconds)
-            onCommit(["session": model.session, "source": model.source, "seconds": seconds, "handled": handled])
+            onCommit(["session": model.session, "source": model.source, "seconds": seconds, "handled": handled, "reason": reason])
         }
         refresh()
     }
@@ -460,7 +464,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
         #if os(tvOS)
         stopRemoteHold()
         #endif
-        grabbed = false
+        choice = ScrubChoice()
     }
 
     override func accessibilityIncrement() { step(1); commit() }
@@ -497,7 +501,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
             preferredPending = false
             reportFocus(true)
         } else if context.previouslyFocusedView === self {
-            if grabbed { cancel() } else if target != nil { commit() }
+            if choice.leave(holding: hold != nil) == .cancel { cancel() } else if target != nil { commit() }
             reportFocus(false)
         }
         refresh()
@@ -516,6 +520,8 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
 
     private var hold: CADisplayLink?
     private var holdPress: UIPress.PressType?
+    /// UIKit keeps this object up to date after the press was taken from this view, and reuses it for a later one.
+    private var heldPress: (press: UIPress, began: TimeInterval)?
     private var holdRecognized = false
     private var cancelledStep: (type: UIPress.PressType, at: CFTimeInterval)?
     private var holdDirection = 0.0
@@ -524,7 +530,15 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
 
     private func remoteStep(_ direction: Double, press: UIPress) {
         guard holdPress != press.type else { return }
+        heldPress = (press, press.timestamp)
         startRemoteHold(direction, type: press.type, timestamp: press.timestamp)
+    }
+
+    /// Siri, Control Center or the system took the remote: the release of a held key may never come.
+    @objc private func interrupted() {
+        guard hold != nil else { return }
+        cancel()
+        refresh()
     }
 
     @objc private func remoteHoldEvent(_ note: Notification) {
@@ -537,6 +551,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
                 // The long press takes the press away from this view just before it reports itself:
                 // the same press goes on, with the step it has already made.
                 let goesOn = target != nil && cancelledStep.map { $0.type == type && CACurrentMediaTime() - $0.at < 0.25 } == true
+                if !goesOn { heldPress = nil }
                 startRemoteHold(type == .leftArrow ? -1 : 1, type: type, timestamp: CACurrentMediaTime(), steps: !goesOn)
             }
             holdRecognized = true
@@ -567,6 +582,10 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
             finishRemoteHold()
             return
         }
+        if let heldPress, heldPress.press.phase == .ended || heldPress.press.timestamp > heldPress.began && heldPress.press.phase == .began {
+            finishRemoteHold()
+            return
+        }
         let now = link.timestamp
         let held = now - holdStart
         let elapsed = now - holdFrame
@@ -576,8 +595,21 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
         let next = scrubTravel(position: position, start: start, end: end, step: delta, held: held, elapsed: elapsed)
         guard position != next else { return }
         target = next
+        if choice.run(to: next, start: start, live: model.live) { waitForSelect() }
         if second(position) != second(next) { previewLabel.text = label(next) }
         placeTimeline(layoutLabels: false)
+    }
+
+    /// The thumb ran to the oldest moment: it stands there for a while and goes back unless Select takes it.
+    private func waitForSelect() {
+        stopRemoteHold()
+        settle?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.cancel()
+            self?.refresh()
+        }
+        settle = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + ScrubChoice.wait, execute: work)
     }
 
     private func stopRemoteHold() {
@@ -590,7 +622,8 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
     private func finishRemoteHold() {
         stopRemoteHold()
         schedulePreview()
-        if !grabbed, target != nil { scheduleCommit() }
+        guard target != nil else { return }
+        if choice.release() == .commit { scheduleCommit() } else if choice.fleeting { waitForSelect() }
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
@@ -609,8 +642,9 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
             if presses.first?.type == holdPress, !holdRecognized { finishRemoteHold() }
         case .select:
             pendingKey = presses.first?.timestamp
-            if target != nil { commit() }
-            else if let clock { grabbed = true; showTarget(clock.position); refresh() }
+            if target != nil {
+                if choice.select() == .cancel { cancel(); refresh() } else { commit() }
+            } else if let clock { choice.grab(); showTarget(clock.position); refresh() }
         default: super.pressesEnded(presses, with: event)
         }
     }
@@ -629,6 +663,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
     func requestPlaybackFocus() {}
 
     private func drag(_ touches: Set<UITouch>, finish: Bool) {
+        choice.step()
         guard active, let x = touches.first?.location(in: self).x, bounds.width > 0,
               end > start else { return }
         let fraction = min(1, max(0, x / bounds.width))

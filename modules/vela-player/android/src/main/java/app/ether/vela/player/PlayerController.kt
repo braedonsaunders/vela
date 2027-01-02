@@ -72,6 +72,10 @@ internal class PlayerController(
   private var startedLiveSession = ""
   private var lastCommand = -1
   private var pendingSeek: Double? = null
+    set(value) {
+      field = value
+      if (value == null) report.seekReason = null
+    }
   /** A seek the server applies (its HLS, an extra): sent as a session command, made when its plan arrives. */
   private var awaitedSeek: Double? = null
   /** A start-over plan's position, checked once its live window is known: live HLS may join at the edge. */
@@ -218,11 +222,18 @@ internal class PlayerController(
     when (command) {
       "play" -> perform(mapOf("type" to "play"))
       "pause" -> perform(mapOf("type" to "pause"))
-      "skip" -> seconds?.let { perform(mapOf("type" to "seekBy", "seconds" to it)) }
-      "seek" -> seconds?.let { perform(mapOf("type" to "seek", "seconds" to it)) }
+      "skip" -> systemSeek("seekBy", seconds)
+      // A channel has no beginning to go to: a place before its window is not one the viewer saw.
+      "seek" -> if (plan?.live != true || !LiveTimeline.isBefore(state.live, seconds)) systemSeek("seek", seconds)
       else -> return
     }
     report.publish(state, pendingSeek, force = true)
+  }
+
+  private fun systemSeek(type: String, seconds: Double?) {
+    if (seconds == null) return
+    report.seekReason = "system"
+    if (perform(mapOf("type" to type, "seconds" to seconds)) != null) report.seekReason = null
   }
 
   /** Direct play: the playing source is an original file, so seeks and its tracks are the view's own. */
@@ -365,6 +376,7 @@ internal class PlayerController(
       return null
     }
     lastCommand = id
+    report.seekReason = null
     val failure = perform(command)
     val result = mutableMapOf<String, Any?>("id" to id, "ok" to (failure == null))
     if (failure != null) {
@@ -764,7 +776,10 @@ internal class PlayerController(
         // (BehindLiveWindowException) already restarted near its start in recover(), still paused.
         val window = state.live
         if (plan?.live == true && pendingSeek == null && window != null) {
-          LiveTimeline.resumeTarget(window, state.livePosition)?.let { seek(it) }
+          LiveTimeline.resumeTarget(window, state.livePosition)?.let {
+            report.seekReason = "window"
+            seek(it)
+          }
         }
         engine?.play(playWhenAllowed)
       }
