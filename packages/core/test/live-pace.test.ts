@@ -3,10 +3,11 @@ import { LivePace } from '../src/live/pace';
 
 /** A channel published in 2 s pieces; the player holds everything up to the newest one (at most `hold` seconds). */
 function channel({ distance = 9, hold = 50, honours = true } = {}) {
+  let held = 0;
   const pace = new LivePace();
   let now = 0, position = 100 - distance, lost = 0, rate = 1, top = 1, stalled = 0;
   const rejoins: number[] = [];
-  const edge = () => 100 + Math.floor(now / 2000) * 2;
+  const edge = () => 100 + Math.floor(now / 2000) * 2 - held;
   const tick = (waiting = false) => {
     now += 250;
     if (!waiting) position += 0.25 * (honours ? rate : 1);
@@ -22,6 +23,9 @@ function channel({ distance = 9, hold = 50, honours = true } = {}) {
     play(seconds: number) { for (let i = 0; i < seconds * 4; i++) tick(); return this; },
     stall(seconds: number) { stalled += seconds; for (let i = 0; i < seconds * 4; i++) tick(true); return this; },
     jump(seconds: number) { position += seconds; return this; },
+    /** Pieces a source kept back arrive one after the other while the channel plays on. */
+    late(seconds: number) { held = seconds; position -= seconds; for (; held > 0; held = Math.max(0, held - 0.5)) tick(); return this; },
+    honour(value: boolean) { honours = value; return this; },
     get behind() { return lost; }, get rate() { return rate; }, get top() { return top; },
     resetTop() { top = 1; return this; },
   };
@@ -90,6 +94,18 @@ test('a player that cannot change speed gives up, and goes on from the usual dis
   expect(live.rejoins).toHaveLength(1);
   live.play(30);
   expect(live.behind).toBeLessThan(18);
+});
+
+test('a channel whose late pieces still arrive is brought back too', () => {
+  const live = channel().play(200).late(32);
+  expect(live.behind).toBeGreaterThan(35);
+  expect(live.play(900).behind).toBeLessThan(16);
+});
+
+test('faster playback that was not honoured is tried again later', () => {
+  const live = channel({ honours: false }).play(200).stall(12).play(200);
+  expect(live.behind).toBeGreaterThan(18);
+  expect(live.honour(true).play(1200).behind).toBeLessThan(13);
 });
 
 test('a picture standing more than half a minute back rejoins instead of creeping', () => {

@@ -37,8 +37,11 @@ const START_BUFFER = 6, STOP_BUFFER = 4;
 const FAR = 6, GENTLE = 1.03, BRISK = 1.05;
 /** Room added after stalls, so the way back does not end where the last stall was. It wears off. */
 const MARGIN_LIMIT = 8, MARGIN_HALF_LIFE_MS = 10 * 60_000;
-/** Faster playback that gains nothing for this long is not being honoured (a bitstream to a receiver). */
-const TRIAL_MS = 60_000, TRIAL_GAIN = 0.8;
+/** Faster playback that gains nothing for this long is not being honoured (a bitstream to a receiver). It is tried
+ * again later: the sound may have gone elsewhere since. */
+const TRIAL_MS = 60_000, TRIAL_GAIN = 0.8, REFUSED_MS = 10 * 60_000;
+/** The newest media still arriving after an outage: the distance only seems to grow under faster playback. */
+const TRIAL_RISE = 0.5;
 const REJOIN_REFUSED = 6, REJOIN_FAR = 30, REJOIN_EVERY_MS = 60_000;
 
 export class LivePace {
@@ -52,7 +55,7 @@ export class LivePace {
   private played = false;
   private rate = 1;
   private trial: { at: number; distance: number } | null = null;
-  private refused = false;
+  private refusedAt = -Infinity;
   private rejoinedAt = -Infinity;
 
   /** The viewer paused, moved or went live: wherever playback now settles is where it belongs. */
@@ -110,17 +113,21 @@ export class LivePace {
     const faster = this.rate > 1;
     const wanted = faster ? over > STOP_SLACK && buffered >= Math.min(STOP_BUFFER, this.usual * 0.5)
       : over > START_SLACK && buffered >= Math.min(START_BUFFER, Math.max(1, this.usual * 0.7));
-    if (!wanted || this.refused) return this.normal();
+    if (!wanted || this.refused(now)) return this.normal();
     this.rate = over > FAR ? BRISK : GENTLE;
-    this.trial ??= { at: now, distance: low };
+    if (!this.trial || low > this.trial.distance + TRIAL_RISE) this.trial = { at: now, distance: low };
     if (now - this.trial.at >= TRIAL_MS) {
       if (this.trial.distance - low < TRIAL_GAIN) {
-        this.refused = true;
+        this.refusedAt = now;
         return this.normal();
       }
       this.trial = { at: now, distance: low };
     }
     return { rate: this.rate };
+  }
+
+  private refused(now: number): boolean {
+    return now - this.refusedAt < REFUSED_MS;
   }
 
   private normal(): LivePaceDecision {
@@ -133,7 +140,7 @@ export class LivePace {
     if (!reading.waiting) return this.normal();
     if (this.played) this.waitingSince ??= reading.now;
     const over = this.usual === null ? 0 : distance - this.usual - this.margin;
-    if (this.played && over >= (this.refused ? REJOIN_REFUSED : REJOIN_FAR) && reading.now - this.rejoinedAt >= REJOIN_EVERY_MS) {
+    if (this.played && over >= (this.refused(reading.now) ? REJOIN_REFUSED : REJOIN_FAR) && reading.now - this.rejoinedAt >= REJOIN_EVERY_MS) {
       this.rejoinedAt = reading.now;
       const rejoinAt = reading.edge - this.usual! - this.margin;
       this.restart();
