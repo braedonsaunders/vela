@@ -780,8 +780,8 @@ export function ChannelSearchField({
         alignItems: 'center',
         gap: 8,
         height,
-        width: phone || compact ? '100%' : 196,
-        minWidth: phone || compact ? 0 : 140,
+        width: phone || compact ? '100%' : 224,
+        minWidth: phone || compact ? 0 : 160,
         flexShrink: phone || compact ? 0 : 1,
         paddingHorizontal: compact || phone ? 10 : 12,
         borderRadius: look.radiusControl,
@@ -800,7 +800,7 @@ export function ChannelSearchField({
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         onSubmitEditing={onSubmit}
-        placeholder={`${msg('ui.search')} ${msg('live.channels').toLowerCase()}…`}
+        placeholder={`${msg('live.channels')}, ${msg('live.guide')}…`}
         placeholderTextColor={look.inkSecondary}
         accessibilityLabel={msg('ui.search')}
         returnKeyType="search"

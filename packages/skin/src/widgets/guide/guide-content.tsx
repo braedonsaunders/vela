@@ -339,7 +339,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   }, [listingRows, filter, tabOn, handOff?.channelId, choiceTouched, tvGroupIndex]);
   const filteredBaseRows = useMemo(() => tvGroups.filter !== undefined && tvGroups.filter !== 'listed'
     ? rowsForGroup(tvGroups.filter) : committedRows, [tvGroups.filter, listingRows, tabOn, tvGroupIndex, committedRows]);
-  const rows = useMemo(() => filterGuideChannels(filteredBaseRows, channelQuery), [filteredBaseRows, channelQuery]);
+  const rows = useMemo(() => filterGuideChannels(filteredBaseRows, channelQuery, model.guides), [filteredBaseRows, channelQuery, model.guides]);
   const nativeGroupControls = Surface?.nativeGroups === true && rows.length > 0;
   const groupPanel = useGuideGroupPanel(phone && visible && !nativeGroupControls, groupWidth, still);
   const shownFilter = fallsBack ? 'all' as ChannelFilter : filter;
@@ -367,8 +367,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     const base = pinned
       ? blankLineup.filter(channel => keeps(channel, shownFilter, shownTab) || channel.id === pinned)
       : keptGuideRows(blankLineup, shownFilter, shownTab);
-    return filterGuideChannels(base, channelQuery);
-  }, [showGrid, blankLineup, shownFilter, shownTab, pinned, channelQuery]);
+    return filterGuideChannels(base, channelQuery, model.guides);
+  }, [showGrid, blankLineup, shownFilter, shownTab, pinned, channelQuery, model.guides]);
   const gridInstance = shownVisit.mountKey;
   const [shownWindow, setShownWindow] = useState<{ instance: number; day: number }>();
   const viewportDay = shownWindow?.instance === gridInstance ? shownWindow.day : undefined;

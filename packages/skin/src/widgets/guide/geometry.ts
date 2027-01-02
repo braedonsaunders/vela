@@ -189,19 +189,38 @@ export function keeps(channel: GuideChannel, filter: ChannelFilter, tab: string)
   return true;
 }
 
-/** Matches a channel by name or channel number across whitespace-separated query tokens. */
-export function matchesChannelSearch(channel: Pick<GuideChannel, 'name' | 'number'>, query: string): boolean {
+/** Matches a channel across name, number, group, named guides, now/next, and loaded EPG programmes. */
+export function matchesChannelSearch(
+  channel: Pick<GuideChannel, 'name' | 'number' | 'group' | 'guideIds' | 'now' | 'next' | 'nextLabel' | 'programmes'>,
+  query: string,
+  guideNames?: ReadonlyMap<string, string>,
+): boolean {
   const trimmed = query.trim().toLowerCase();
   if (!trimmed) return true;
-  const name = channel.name.toLowerCase();
-  const number = channel.number.toLowerCase();
-  return trimmed.split(/\s+/).every(token => name.includes(token) || number.includes(token));
+  const parts: string[] = [channel.name, channel.number, channel.group, channel.now, channel.next, channel.nextLabel];
+  if (guideNames) {
+    for (const id of channel.guideIds) {
+      const label = guideNames.get(id);
+      if (label) parts.push(label);
+    }
+  }
+  for (const programme of channel.programmes) {
+    if (programme.guideGap) continue;
+    parts.push(programme.name, programme.episode, programme.summary, programme.genre, programme.rating);
+  }
+  const haystack = parts.filter(Boolean).join(' ').toLowerCase();
+  return trimmed.split(/\s+/).every(token => haystack.includes(token));
 }
 
-/** Filters channels by name or number, returning the original array when query is empty. */
-export function filterGuideChannels(channels: GuideChannel[], query: string): GuideChannel[] {
+/** Filters channels by all searchable metadata and loaded guide programmes, keeping identity when idle. */
+export function filterGuideChannels(
+  channels: GuideChannel[],
+  query: string,
+  guides?: readonly { id: string; name: string }[],
+): GuideChannel[] {
   if (!query.trim()) return channels;
-  return channels.filter(channel => matchesChannelSearch(channel, query));
+  const guideNames = guides?.length ? new Map(guides.map(guide => [guide.id, guide.name.toLowerCase()])) : undefined;
+  return channels.filter(channel => matchesChannelSearch(channel, query, guideNames));
 }
 
 /** A channel's two-letter monogram, for a channel without a logo. */
