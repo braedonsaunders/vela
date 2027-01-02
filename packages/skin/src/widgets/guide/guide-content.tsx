@@ -521,7 +521,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   }, [controller, tvPromote, watch]);
   const tapChannel = useCallback((channelId: string, programmeId?: string) => {
     const playing = controller.view().tile;
-    if (!selectTunesPreview(controller.guidePreviewEnabled && !sideways ? controller.guidePreviewMode : 'off', channelId, playing)
+    // A tap never tunes a picture the viewer cannot see: an expanded or folded guide watches at once.
+    const previewShown = controller.guidePreviewEnabled && !sideways && !expanded && !phoneFolded;
+    if (!selectTunesPreview(previewShown ? controller.guidePreviewMode : 'off', channelId, playing)
         && phoneGuideTap(channelId, phoneLayout && controller.guidePreviewEnabled, playing, sideways) === 'watch') {
       watch(channelId, programmeId);
       return;
@@ -532,7 +534,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     const row = guide && guideRowById(guideClockRows(guide), channelId);
     const channel = row && guideClockChannel(row, guideClockEpoch(guide));
     setSelected({ channel: channelId, programme: programmeId ?? channel?.nowId ?? '' });
-  }, [controller, hiddenTouchPreview, phoneLayout, setSelected, sideways, watch]);
+  }, [controller, expanded, hiddenTouchPreview, phoneFolded, phoneLayout, setSelected, sideways, watch]);
   const playingInPreview = tile.state === 'playing' && !tile.fullscreen ? tile.channelId : '';
   const activation = useMemo<PhoneGuideActivation | undefined>(() => previewEnabled
     ? { playing: playingInPreview, preview: msg('live.playInPreview'), watch: msg('live.watchFullScreen') } : undefined,

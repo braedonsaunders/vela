@@ -838,7 +838,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     selectedProgramme = hit.cell?.id.orEmpty()
     selectedMinute = hit.minute
     gridDirty = true
-    send(hit, true, if (hit.cell != null) null else if (data?.fixedPreview == true) "channelTap" else "watch")
+    send(hit, true, if (hit.cell != null) null else "channelTap")
     announceAccessibility = true
     requestFrame()
   }
