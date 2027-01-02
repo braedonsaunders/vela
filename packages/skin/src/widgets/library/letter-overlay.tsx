@@ -105,7 +105,7 @@ export function LetterOverlay({ children }: { children: ReactNode }) {
   return <>
     <View ref={frame} collapsable={false} onLayout={() => measure.current?.()} testID="library-letter-frame"
       pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: -1 }]} />
-    {space?.height ? <FastLetterBadge layout={layout} top={bounds?.top ?? 0} height={space.height} /> : null}
+    {space?.height ? <FastLetterBadge layout={layout} top={bounds?.top ?? 0} bottom={bottom} /> : null}
     {space && <View pointerEvents="box-none" style={{ position: 'absolute', zIndex: 19, top: bounds?.top ?? 0, width: space.width,
       ...(handle ? { end: 0 } : laneOffset(space.left, !web && I18nManager.isRTL)) }}>
       <LetterSpace.Provider value={space}>{children}</LetterSpace.Provider>
@@ -115,10 +115,10 @@ export function LetterOverlay({ children }: { children: ReactNode }) {
 
 /** A transient, non-interactive current-letter badge for fast scrolling. It never takes focus,
  * changes the listing, or turns the scrolling gesture into letter selection. */
-function FastLetterBadge({ layout, top, height }: {
+function FastLetterBadge({ layout, top, bottom }: {
   layout: RouteLayoutValue;
   top: number;
-  height: number;
+  bottom: number;
 }) {
   const host = useHost();
   const look = useLook();
@@ -202,7 +202,7 @@ function FastLetterBadge({ layout, top, height }: {
   const fontSize = Math.round(size * 0.64);
   return <View pointerEvents="none" testID="library-fast-letter" accessible={false} aria-hidden
     importantForAccessibility="no-hide-descendants" accessibilityElementsHidden
-    style={{ position: 'absolute', zIndex: 18, top, left: 0, right: 0, height, alignItems: 'center', justifyContent: 'center' }}>
+    style={{ position: 'absolute', zIndex: 18, top, bottom, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }}>
     <Animated.View {...(web ? { dataSet: { velaFastLetter: shown ? 'shown' : 'hidden' } } : {})}
       style={[{ width: size, height: size, borderRadius: size / 2, backgroundColor: look.ui.accent,
         alignItems: 'center', justifyContent: 'center', shadowColor: '#000000', shadowOpacity: 0.35, shadowRadius: 24,
