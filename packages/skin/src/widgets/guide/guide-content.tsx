@@ -950,7 +950,6 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           landing={landing}
           gridKey={gridInstance}
           dayFailed={waitingForHandOffDay && view.dayFailed ? () => controller.retry() : undefined}
-          lite={env.lite}
           onViewportDay={setViewportDay}
           grid={grid}
           nowList={nowList}
@@ -1031,7 +1030,6 @@ interface BodyProps {
   landing: GridProps['landing'];
   gridKey: number;
   dayFailed?: () => void;
-  lite?: boolean;
   onViewportDay: GridProps['onViewportDay'];
   grid: React.RefObject<GridHandle | null>;
   nowList: React.RefObject<{ toTop(): void } | null>;
@@ -1108,7 +1106,6 @@ function GuideBody(props: BodyProps) {
         phone={props.phone}
         guideScale={props.guideScale}
         normalTv={props.normalTv}
-        lite={props.lite}
         onViewportDay={props.onViewportDay}
         still={props.still}
         active={props.active}

@@ -511,7 +511,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       return day.offset === model.day ? { ...day, label: model.dayLabel } : day;
     }),
   [cornerCount, slimCorner, model.day, model.dayLabel, model.startsAt, firstDay, lastDay, locale]);
-  const nameMotion = !props.still && !props.lite;
+  const nameMotion = !props.still;
   const deltaRows = Surface.rowDeltas === true && !nowList;
   const prepared = useMemo(() => deltaRows ? androidGuideRowCache(look, small, touch, scale, row, startsAt, Surface.compactListings, wideTouchRunway || androidTV) : undefined,
     [deltaRows, look, small, touch, scale, row, startsAt, locale, Surface.compactListings, wideTouchRunway, androidTV]);

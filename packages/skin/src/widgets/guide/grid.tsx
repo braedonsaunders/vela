@@ -95,7 +95,6 @@ export interface GridProps {
   guideScale: GuideScale;
   normalTv: boolean;
   still: boolean;
-  lite?: boolean;
   onViewportDay?(day: number): void;
   selected: { channel: string; programme: string };
   /** Where to open: a time of day, and a channel to bring into view (a search hand-off). `known` is a
@@ -134,7 +133,7 @@ const HELD_TIME_LOOKAHEAD = 48 * 60;
 const HELD_TIME_NEAR = 9 * 60;
 
 export const GuideGrid = memo(GuideGridContent, (a, b) =>
-  a.liveView === b.liveView && a.look === b.look && a.small === b.small && a.compact === b.compact && a.guideScale === b.guideScale && a.normalTv === b.normalTv && a.still === b.still && a.lite === b.lite && a.onViewportDay === b.onViewportDay
+  a.liveView === b.liveView && a.look === b.look && a.small === b.small && a.compact === b.compact && a.guideScale === b.guideScale && a.normalTv === b.normalTv && a.still === b.still && a.onViewportDay === b.onViewportDay
   && a.nowList === b.nowList && a.nowHandle === b.nowHandle
   && a.phone === b.phone && a.active === b.active && a.initialWidth === b.initialWidth
   && a.selected.channel === b.selected.channel && a.selected.programme === b.selected.programme
@@ -178,7 +177,7 @@ function SharedGuideGrid(props: GridProps) {
   const channelIdentity = useMemo(() => props.landscapeRows || props.touchGuide && !small
     ? guideChannelIdentity(false, props.landscapeRows === true) : undefined, [props.landscapeRows, props.touchGuide, small]);
   const rail = guideChannelRail(ordinaryRail, body.width, !!channelIdentity, !!props.touchGuide && small && !props.landscapeRows);
-  useSharedGuideNameMotion(nameRoot, props.active && !props.lite && !still, selected.channel, rail);
+  useSharedGuideNameMotion(nameRoot, props.active && !still, selected.channel, rail);
   const programmeWidth = Math.max(1, body.width - rail);
   const span = guideScaleMinutes(programmeWidth, guideScale, normalTv);
   const scale = programmeWidth / span;
