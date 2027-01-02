@@ -65,6 +65,33 @@ test('On Now channel entries preserve each artwork slot and accept older artwork
   expect(withCurrent.facts).toBe('7:00 AM – 7:30 AM');
   expect(withCurrent.summary).toBe('Leeds United vs. Everton');
 
+  const withEpisodeTitle = withLocale({ ...localeContext(), timeZone: 'America/New_York', formatLocale: 'en-US' }, () =>
+    entry({ id: 'entry', kind: 'channel', receiptToken: '', channel: {
+      id: 'station', number: '1', name: 'USA Network', kind: 'tv', favorite: false,
+      artwork: [art('logo')],
+      current: {
+        title: 'Premier League Soccer',
+        episodeTitle: 'Brighton & Hove Albion vs. Manchester United',
+        start,
+        end,
+      },
+    } }));
+  expect(withEpisodeTitle.contextParts).toEqual([{ label: 'Premier League Soccer', select: '' }]);
+  expect(withEpisodeTitle.facts).toBe('7:00 AM – 7:30 AM · Brighton & Hove Albion vs. Manchester United');
+
+  const withDuplicateEpisode = withLocale({ ...localeContext(), timeZone: 'America/New_York', formatLocale: 'en-US' }, () =>
+    entry({ id: 'entry', kind: 'channel', receiptToken: '', channel: {
+      id: 'station', number: '1', name: 'USA Network', kind: 'tv', favorite: false,
+      artwork: [art('logo')],
+      current: {
+        title: 'Premier League Soccer',
+        episodeTitle: 'premier league soccer',
+        start,
+        end,
+      },
+    } }));
+  expect(withDuplicateEpisode.facts).toBe('7:00 AM – 7:30 AM');
+
   const ended = entry({ id: 'entry', kind: 'channel', receiptToken: '', channel: {
     id: 'station', number: '1', name: 'USA Network', kind: 'tv', favorite: false,
     artwork: [art('logo')],
