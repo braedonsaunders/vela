@@ -28,7 +28,7 @@ import { scrubberReach, seekPreviewSource, type PlayerView } from './present';
 import { sameControls } from './steady-controls';
 import { Scrubber } from './scrubber';
 import { SCRUBBER_TEST_ID, type RemoteTimeline } from './remote-actions';
-import { sameNativeControlsSource } from './native-controls-contract';
+import { sameNativeControlsSource, type NativeControlsLayerProps } from './native-controls-contract';
 import { Volume, volumeSliderWidth } from './volume';
 import type { Focusable } from '../../escape';
 import {
@@ -74,19 +74,22 @@ function shownStyle(look: PlayerLook, visible: boolean): ViewStyle {
   } as ViewStyle;
 }
 
+type QuietKeys = NativeControlsLayerProps['quietKeys'];
+
 /** Hidden controls leave the focus tree. Native TV removes its focus guides as well so
  * they cannot retain a destination in the hidden row. */
-function FocusZone({ visible, style, backdrop, children, Layer, armed, still, onControlMove }: {
+function FocusZone({ visible, style, backdrop, children, Layer, armed, quietKeys, still, onControlMove }: {
   Layer?: PlayerChromeState['NativeControlsLayer'];
-  onControlMove?: import('./native-controls-contract').NativeControlsLayerProps['onControlMove'];
+  onControlMove?: NativeControlsLayerProps['onControlMove'];
   armed?: boolean;
+  quietKeys?: QuietKeys;
   still?: boolean;
   visible: boolean;
   style: ViewStyle;
   backdrop: ReactNode;
   children: ReactNode;
 }) {
-  if (Layer) return <PlayerControlsLayer Layer={Layer} shown={visible} armed={!!armed} still={!!still} onControlMove={onControlMove} backdrop={backdrop}
+  if (Layer) return <PlayerControlsLayer Layer={Layer} shown={visible} armed={!!armed} quietKeys={quietKeys} still={!!still} onControlMove={onControlMove} backdrop={backdrop}
     diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'}>
     {children}
   </PlayerControlsLayer>;
@@ -197,6 +200,7 @@ interface TopProps {
   Layer?: PlayerChromeState['NativeControlsLayer'];
   Button?: PlayerChromeState['NativeControlsButton'];
   armed?: boolean;
+  quietKeys?: QuietKeys;
   menuOpen: boolean;
   closeButton: React.RefObject<Focusable | null>;
   facts: BarFacts;
@@ -216,7 +220,7 @@ interface TopProps {
 export const topFade = (look: PlayerLook) => look.small ? (look.short ? 44 : 72) : look.size(140);
 
 /** Drawn again only when its props change (not for the clock). */
-export const TopBar = memo(function TopBar({ menuOpen, look, channel, title, logo, episode, visible, bleed, fadeTrim, onClose, openInfo, closeButton, facts, Layer, Button, armed }: TopProps) {
+export const TopBar = memo(function TopBar({ menuOpen, look, channel, title, logo, episode, visible, bleed, fadeTrim, onClose, openInfo, closeButton, facts, Layer, Button, armed, quietKeys }: TopProps) {
   const { image } = useHost();
   const [failedLogo, setFailedLogo] = useState<string>();
   const source = useMemo(() => logo && image(logo), [image, logo]);
@@ -240,7 +244,7 @@ export const TopBar = memo(function TopBar({ menuOpen, look, channel, title, log
   // The same style object while nothing changes: Reanimated compares and re-applies a new one each redraw.
   const shown = useMemo(() => shownStyle(look, visible), [look, visible]);
   return (
-    <FocusZone visible={visible} Layer={Layer} armed={armed} still={look.still || look.tv} style={shown} backdrop={
+    <FocusZone visible={visible} Layer={Layer} armed={armed} quietKeys={quietKeys} still={look.still || look.tv} style={shown} backdrop={
       <LinearGradient
         testID="player-top-scrim"
         colors={[look.scrim, look.scrim, clear(look.scrim)]}
@@ -302,6 +306,7 @@ export const TopBar = memo(function TopBar({ menuOpen, look, channel, title, log
 
 interface BottomProps {
   remoteElsewhere?: boolean;
+  quietKeys?: QuietKeys;
   onInputActivity?(): void;
   noteNativeSeek?(seconds: number, reason?: SeekReason): void;
   closeButton: React.RefObject<Focusable | null>;
@@ -462,7 +467,7 @@ export function BottomBar(props: BottomProps) {
   const { sink } = phoneRowFit(phoneRow, padding);
   const shown = useMemo(() => shownStyle(look, visible), [look, visible]);
   return (
-    <FocusZone visible={visible} Layer={state.NativeControlsLayer} armed={state.routeFocused !== false && !blocked && !opened && !props.remoteElsewhere}
+    <FocusZone visible={visible} Layer={state.NativeControlsLayer} armed={state.routeFocused !== false && !blocked && !opened && !props.remoteElsewhere} quietKeys={props.quietKeys}
       still={look.still || look.tv} style={shown}
       onControlMove={({ nativeEvent: { id, previous } }) => {
         if (previous === SCRUBBER_TEST_ID) props.onTimelineFocus?.(false);

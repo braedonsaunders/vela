@@ -2,7 +2,7 @@ import type { ComponentType, ReactNode } from 'react';
 import { View } from 'react-native';
 import type { NativeControlsLayerProps } from './native-controls-contract';
 
-type LayerProps = Pick<NativeControlsLayerProps, 'shown' | 'armed' | 'still' | 'diagnostics' | 'onControlMove'>;
+type LayerProps = Pick<NativeControlsLayerProps, 'shown' | 'armed' | 'quietKeys' | 'still' | 'diagnostics' | 'onControlMove'>;
 
 export function PlayerControlsLayer({ Layer, backdrop, children, ...props }: LayerProps & {
   Layer: ComponentType<NativeControlsLayerProps>;

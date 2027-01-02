@@ -88,6 +88,8 @@ export interface NativeControlsLayerProps extends ViewProps {
   onControlMove?(event: { nativeEvent: { id?: string; previous?: string } }): void;
   shown: boolean;
   armed: boolean;
+  /** Presses that open something else from the bare picture, so the layer stays away for them. */
+  quietKeys?: readonly ('left' | 'right')[];
   still: boolean;
   diagnostics: boolean;
 }

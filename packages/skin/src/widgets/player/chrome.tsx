@@ -1373,7 +1373,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
         <TopBar Layer={state.NativeControlsLayer} Button={state.NativeControlsButton}
-          armed={state.routeFocused !== false && !blocked && !opened && !info && !reminded && !panelHasRemote}
+          armed={state.routeFocused !== false && !blocked && !opened && !info && !reminded && !panelHasRemote} quietKeys={liveRemote.quietKeys}
           menuOpen={!!opened} facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look}
           channel={live.heading?.channel}
           title={pauseHeading?.name || live.heading?.programme || state.title} logo={pauseHeading?.logo}
@@ -1390,7 +1390,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       <View style={[styles.bottom, { bottom: surfaces.lift }, opened !== null && styles.menuAboveStatus,
         transportLayer]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} >
-        <BottomBar remoteElsewhere={info || reminded || panelHasRemote} onInputActivity={steady.nativeActivity} noteNativeSeek={steady.nativeSeek} rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
+        <BottomBar remoteElsewhere={info || reminded || panelHasRemote} quietKeys={liveRemote.quietKeys} onInputActivity={steady.nativeActivity} noteNativeSeek={steady.nativeSeek} rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
           openRowInfo={steady.openRowInfo} recoverRowInfo={steady.recoverRowInfo} openInfo={steady.openInfo}
           look={look}
           state={controlsState}

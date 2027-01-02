@@ -20,6 +20,7 @@ public final class VelaControlsModule: Module {
             Events("onControlMove")
             Prop("shown") { (view: NativeControlsLayer, value: Bool) in view.show(value) }
             Prop("armed") { (view: NativeControlsLayer, value: Bool) in view.armed = value }
+            Prop("quietKeys") { (view: NativeControlsLayer, value: [String]?) in view.quietKeys = value ?? [] }
             Prop("still") { (view: NativeControlsLayer, value: Bool) in view.still = value }
             Prop("diagnostics") { (view: NativeControlsLayer, value: Bool) in view.diagnostics = value }
         }

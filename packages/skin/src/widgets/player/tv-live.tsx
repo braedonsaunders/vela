@@ -26,6 +26,9 @@ const ROW_PREFIX = 'player-live-channel-';
 const LIVE_ROW_HEIGHT = 74;
 export const liveRowHeight = (look: Pick<PlayerLook, 'size'>) => look.size(LIVE_ROW_HEIGHT);
 
+/** Left on the bare picture opens the channels, without the controls. */
+const QUIET_KEYS = ['left'] as const;
+
 type LiveKey = 'up' | 'down' | 'left' | 'right' | 'select';
 
 export function useTvLivePlayer(channel: string, enabled: boolean) {
@@ -102,7 +105,7 @@ export function useTvLivePlayer(channel: string, enabled: boolean) {
     }
     return false;
   }
-  return { active, panel: active ? panel : null, group, setGroup, listFocus, setListFocus, side, restore, key,
+  return { active, quietKeys: active ? QUIET_KEYS : undefined, panel: active ? panel : null, group, setGroup, listFocus, setListFocus, side, restore, key,
     // The host's own move from the wide timeline lands on a middle card; the row is entered where it was left.
     noteRowFocus: (id: string) => { nativeFocus.current = rowPlace.current = id; },
     /** The card a move up from the timeline goes to: where the row was last, else its first. */
