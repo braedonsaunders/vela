@@ -573,9 +573,9 @@ final class PlaybackClient {
                             Task { @MainActor [weak self] in self?.failPath() }
                             return
                         }
-                        // Without an end in its playlist a channel is not over: AVPlayer says so when it has
-                        // played, faster than live, up to the newest place it offers.
-                        if self.isLive, !self.preview, let item = self.lastRemoteHLSItem, item.duration.isIndefinite {
+                        // Without an end in its playlist a channel is not over. AVPlayer says so about two
+                        // minutes after it opened one whose playlist stood at that moment, with 25 s still loaded.
+                        if self.isLive, let item = self.lastRemoteHLSItem, item.duration.isIndefinite {
                             Task { @MainActor [weak self] in self?.failPath(liveStopped: true) }
                             return
                         }

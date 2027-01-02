@@ -550,7 +550,8 @@ internal class GuideCanvas(private val context: Context) {
     val colours = style.colours
     val railColour = over(colours.rail, colours.background)
     val background = if (frame.selected) over(colours.railOn, railColour) else railColour
-    return GuideNameSlot(frame.displayName, TextPaint(font).apply { textSize *= density },
+    // Named in full: inside apply, `density` would be TextPaint's own field, which is always 1.
+    return GuideNameSlot(frame.displayName, TextPaint(font).apply { textSize *= this@GuideCanvas.density },
       (if (rtl) this.width - left - width else left) * density, (top + bodyTop) * density,
       width * density, name.height * density, background)
   }

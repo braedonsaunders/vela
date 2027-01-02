@@ -157,10 +157,17 @@ export function timeshiftWindow({ live, receivedAt, now, position: playhead, eng
   return { start, edge, edgeAt, position: at, behind, delayed, seekable, startOver };
 }
 
-/** Where a seek may land: inside the window, short of the edge by the stream's latency. */
-export function clampSeek(window: Pick<TimeshiftWindow, 'start' | 'edge'>, seconds: number): number {
+/** The oldest pieces of a rewind window leave it while a seek is still on its way. */
+const START_ROOM_SECONDS = 10;
+
+/**
+ * Where a seek may land: inside the window, short of the edge by the stream's latency, and past the
+ * pieces that are about to leave it. The start of a Start over programme stays where it is.
+ */
+export function clampSeek(window: Pick<TimeshiftWindow, 'start' | 'edge'> & { startOver?: boolean }, seconds: number): number {
   const latest = Math.max(window.start, window.edge - LIVE_SLACK_SECONDS);
-  return Math.min(latest, Math.max(window.start, seconds));
+  const earliest = window.start + (window.startOver ? 0 : START_ROOM_SECONDS);
+  return Math.min(latest, Math.max(earliest, seconds));
 }
 
 /** A step that would land within the stream's latency of the edge is a return to live instead. */

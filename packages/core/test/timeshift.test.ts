@@ -159,7 +159,11 @@ describe('the rewind window', () => {
   });
 
   test('seeks land inside the window, short of the edge', () => {
-    expect(clampSeek({ start: 100, edge: 1000 }, 20)).toBe(100);
+    // The oldest pieces are gone by the time the server hears of the seek.
+    expect(clampSeek({ start: 100, edge: 1000 }, 100)).toBe(110);
+    expect(clampSeek({ start: 100, edge: 1000 }, 20)).toBe(110);
+    expect(clampSeek({ start: 100, edge: 1000, startOver: true }, 20)).toBe(100);
+    expect(clampSeek({ start: 100, edge: 105 }, 20)).toBe(100);
     expect(clampSeek({ start: 100, edge: 1000 }, 999)).toBe(985);
     expect(clampSeek({ start: 100, edge: 1000 }, 500)).toBe(500);
     expect(stepLandsLive({ edge: 1000, position: 980 }, 10)).toBe(true);
