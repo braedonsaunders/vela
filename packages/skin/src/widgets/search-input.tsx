@@ -39,7 +39,7 @@ export function SearchInput({ params, ctx }: WidgetProps) {
   const history = useSearchHistory();
   const submit = (text: string) => {
     host.submitSearch?.(text);
-    history?.remember(text);
+    history?.remember({ query: text, kind: host.env.search?.controls?.kind, library: host.env.search?.controls?.library });
     doneFocus();
   };
   const closeKeyboard = () => keyboard(false);
@@ -100,14 +100,29 @@ export function SearchInput({ params, ctx }: WidgetProps) {
         style={[query.text === '' && !guidedTvFocus() ? quiet : drawn.style, { padding: 0, minWidth: 0, ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : {}) } as TextStyle, lineBox]} />
     </Entry>
   );
-  if (!ownKeyboard) return field;
+  if (!ownKeyboard) return (
+    <View style={{ flex: 1, minWidth: 0 }}>
+      {field}
+      {Platform.OS === 'web' && !query.text.trim() && <RecentSearches onPick={search => {
+        if (search.kind !== host.env.search?.controls?.kind) host.dispatch('searchKind', search.kind ?? '');
+        if (search.library !== host.env.search?.controls?.library) host.dispatch('searchLibrary', search.library ?? '');
+        host.setQuery(search.query);
+        host.submitSearch?.(search.query);
+      }} labelStyle={quiet} />}
+    </View>
+  );
   return (
     <View style={{ flex: 1, minWidth: 0 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         {field}
         <VelaKeyboardButton labelStyle={quiet} control={entry} onPress={openKeyboard} />
       </View>
-      {!query.text.trim() && <RecentSearches onPick={query.change} labelStyle={quiet} />}
+      {!query.text.trim() && <RecentSearches onPick={search => {
+        if (search.kind !== host.env.search?.controls?.kind) host.dispatch('searchKind', search.kind ?? '');
+        if (search.library !== host.env.search?.controls?.library) host.dispatch('searchLibrary', search.library ?? '');
+        host.setQuery(search.query);
+        host.submitSearch?.(search.query);
+      }} labelStyle={quiet} />}
       {typing && (
         <SearchKeyboard label={label ?? msg('ui.searchYourLibrary')} value={query.text}
           placeholder={placeholder} doneLabel="Done"

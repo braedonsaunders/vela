@@ -1,27 +1,22 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useVelaState } from '@vela/core/react';
-import { readRecent, rememberSearch } from '@vela/skin/src/blocks/listen/search-results';
 import { SearchHistory } from '@vela/skin/src/widgets/search/search-choices';
-import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { preferences } from './data/preferences';
+import { forgetSearch, readRecentSearches, rememberSearch, searchHistoryKey, type RecentSearch } from './search-history-data';
 
 export function SearchHistoryProvider({ children }: { children: ReactNode }) {
-  if (!guidedTvFocus()) return children;
-  return <TVSearchHistory>{children}</TVSearchHistory>;
-}
-
-function TVSearchHistory({ children }: { children: ReactNode }) {
-  const scope = useVelaState(state => JSON.stringify([state.servers.selectedId, state.auth.viewerId || state.auth.viewer]));
-  const key = `search.recent.${scope}`;
-  const [changed, setChanged] = useState<{ key: string; recent: string[] }>();
+  const scope = useVelaState(state => searchHistoryKey(state.servers.selectedId, state.auth.viewerId || state.auth.viewer));
+  const [changed, setChanged] = useState<{ key: string; recent: RecentSearch[] }>();
+  const recent = changed?.key === scope ? changed.recent : readRecentSearches(preferences.get(scope));
+  const save = useCallback((next: RecentSearch[]) => {
+    preferences.set(scope, JSON.stringify(next));
+    setChanged({ key: scope, recent: next });
+  }, [scope]);
   const value = useMemo(() => ({
-    recent: changed?.key === key ? changed.recent : readRecent(preferences.get(key)),
-    remember(query: string) {
-      if (!query.trim()) return;
-      const recent = rememberSearch(readRecent(preferences.get(key)), query);
-      preferences.set(key, JSON.stringify(recent));
-      setChanged({ key, recent });
-    },
-  }), [changed, key]);
+    recent,
+    remember(search: RecentSearch) { if (search.query.trim()) save(rememberSearch(recent, search)); },
+    remove(search: RecentSearch) { save(forgetSearch(recent, search)); },
+    clear() { save([]); },
+  }), [recent, save, scope]);
   return <SearchHistory.Provider value={value}>{children}</SearchHistory.Provider>;
 }

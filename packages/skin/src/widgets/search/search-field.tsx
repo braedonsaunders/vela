@@ -154,7 +154,7 @@ export function SearchField() {
   const history = useSearchHistory();
   const submit = (text = query.text) => {
     host.submitSearch?.(text);
-    if (ownSearchKeyboard) history?.remember(text);
+    history?.remember({ query: text, kind: host.env.search?.controls?.kind, library: host.env.search?.controls?.library });
     doneFocus();
   };
   const doneKeyboard = (text: string) => {
@@ -357,7 +357,12 @@ export function SearchField() {
         <SearchFilters frame={geometry} iconOnly={iconOnly} nextFocusLeft={(hasText ? clearTag : undefined) ?? fieldTag}
           onTag={framed ? bindFilters : undefined} />
       </View>
-      {!query.text.trim() && <RecentSearches onPick={query.change} labelStyle={quiet} />}
+      {!query.text.trim() && <RecentSearches onPick={search => {
+        if (search.kind !== host.env.search?.controls?.kind) host.dispatch('searchKind', search.kind ?? '');
+        if (search.library !== host.env.search?.controls?.library) host.dispatch('searchLibrary', search.library ?? '');
+        query.change(search.query);
+        host.submitSearch?.(search.query);
+      }} labelStyle={quiet} />}
     </View>
   );
 }

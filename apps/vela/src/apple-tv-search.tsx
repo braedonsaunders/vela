@@ -9,19 +9,20 @@
 import { useIsFocused, useNavigation } from 'expo-router';
 import { router } from './router';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { processColor, View } from 'react-native';
+import { processColor, ScrollView, View } from 'react-native';
 import { markSearchInput, msg } from '@vela/core';
 import { ScreenActive, SkinRoute, useReturnFocus } from '@vela/skin';
 import { documentScale } from '@vela/skin/src/css';
-import { InheritedContext } from '@vela/skin/src/host';
+import { HostContext, InheritedContext } from '@vela/skin/src/host';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { searchDoneFocus } from '@vela/skin/src/widgets/search/focus-policy';
+import { RecentSearches } from '@vela/skin/src/widgets/search/search-choices';
 import { NativeSearchView, resultsFocus } from '@vela/search-native';
 import { useSearchReturn } from './search-return';
 import { useNativeDismissal } from './native-dismissal';
 import { useVela } from './vela';
 import { pageAppearance } from './system-bar-style';
-import { currentSearchSeed, fieldSeed, subscribeSearchSeed } from './system-search';
+import { currentSearchSeed, fieldSeed, seedSearchField, subscribeSearchSeed } from './system-search';
 
 export const appleTvSearch = NativeSearchView !== undefined;
 
@@ -102,7 +103,21 @@ export function AppleTvSearch({ opening }: { opening: string }) {
             {/* Keep the scroller observed by the system keyboard mounted across edits. The
                 shared Search route reveals its results when the query is non-blank. */}
             {host && area && tree &&
-              <InheritedContext.Provider value={text}><SkinRoute host={host} node={tree} openingFocus={false} /></InheritedContext.Provider>}
+              <HostContext.Provider value={host}>
+                <InheritedContext.Provider value={text}>
+                  <SkinRoute host={host} node={tree} openingFocus={false} />
+                  {!host.env.query.trim() && <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="always">
+                    <RecentSearches labelStyle={{ color: ui.ink, fontSize: 16 * scale }} onPick={search => {
+                      if (search.kind !== host.env.search?.controls?.kind) host.dispatch('searchKind', search.kind ?? '');
+                      if (search.library !== host.env.search?.controls?.library) host.dispatch('searchLibrary', search.library ?? '');
+                      seedSearchField(search.query);
+                      store.search.setQuery(search.query, true);
+                      store.search.submit(search.query);
+                      setSubmitted(search.query);
+                    }} />
+                  </ScrollView>}
+                </InheritedContext.Provider>
+              </HostContext.Provider>}
           </View>
         </NativeSearchView>
       </View>

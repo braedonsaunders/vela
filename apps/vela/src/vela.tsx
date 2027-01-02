@@ -6,6 +6,8 @@ import { nativeCollections } from '@vela/collection-native';
 import { tileArtwork } from './tile-artwork';
 import { useKeyboardInset } from '@vela/skin/src/keyboard-viewport';
 import { SearchHistoryProvider } from './search-history';
+import { searchHistoryKey } from './search-history-data';
+import { useSearchHistory } from '@vela/skin/src/widgets/search/search-choices';
 import { allowsOfflineRoute, isPlayableDownload, opensMediaPage, searchServers } from '@vela/core';
 import { appearanceAsset, installedDigest, installedDocumentInSteps, chosenSkin, packDocument } from '@vela/skin/src/installed';
 import type { SkinDocument } from '@vela/protocol/skin';
@@ -378,9 +380,9 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
           nativeFirstPicture={Platform.OS === 'android' && Platform.isTV} GuideRow={GuideRowDrawing} GuideSurface={GuideSurface}>
           <MultiviewProvider value={multiview}>
             <ServersProvider value={signedIn ? serverSwitch : null}>
-              <AppHost store={store} state={state} live={live}>
-                {children}
-              </AppHost>
+              <SearchHistoryProvider>
+                <AppHost store={store} state={state} live={live}>{children}</AppHost>
+              </SearchHistoryProvider>
             </ServersProvider>
           </MultiviewProvider>
         </LiveProvider>
@@ -486,6 +488,25 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   useLayoutEffect(() => live?.setAmbientAllowed(previewActive, previewForeground), [live, previewActive, previewForeground]);
   const heroPreviewing = state.previews.heroId !== '' && state.previews.url !== '';
   const view = useViewState(held => shownHeroes(state, held).map(card => card.id), state.search.query, heroPreviewing, pathname === '/');
+  const searchHistory = useSearchHistory();
+  const previousSearch = useRef({ query: state.search.query, kind: state.search.kind, library: state.search.library, pathname, scope: searchHistoryKey(state.servers.selectedId, state.auth.viewerId || state.auth.viewer), blockedQuery: undefined as string | undefined });
+  useEffect(() => {
+    const previous = previousSearch.current;
+    const scope = searchHistoryKey(state.servers.selectedId, state.auth.viewerId || state.auth.viewer);
+    if (previous.scope !== scope) {
+      previousSearch.current = { query: state.search.query, kind: state.search.kind, library: state.search.library, pathname, scope, blockedQuery: state.search.query || undefined };
+      return;
+    }
+    if (previous.blockedQuery !== undefined) {
+      if (state.search.query === previous.blockedQuery) return;
+      previousSearch.current = { query: state.search.query, kind: state.search.kind, library: state.search.library, pathname, scope, blockedQuery: undefined };
+      return;
+    }
+    if (previous.query.trim() && (!state.search.query.trim() || (previous.pathname === '/search' && pathname !== '/search'))) {
+      searchHistory?.remember({ query: previous.query, kind: previous.kind, library: previous.library });
+    }
+    previousSearch.current = { query: state.search.query, kind: state.search.kind, library: state.search.library, pathname, scope, blockedQuery: undefined };
+  }, [pathname, state.servers.selectedId, state.auth.viewerId, state.auth.viewer, state.search.query, state.search.kind, state.search.library, searchHistory]);
   const [docIndex, setDocIndex] = useState(initialDocument);
   /** Whether the viewer chose the document (`?skin=`, the picker); else the server's default applies. */
   const [picked, setPicked] = useState(() => DOCUMENTS[initialDocument()]?.id !== DOCUMENTS[0]?.id);
@@ -1008,7 +1029,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
             plexSwitching: state.auth.plexSwitching, addingViewer: !!state.auth.addingViewer,
             groupOfferPending: !!state.auth.groupPickerPending, groupOfferDue })} />}
         <Previews store={store} state={state} previewActive={previewActive} onHome={pathname === '/' && !pickerOpen && !viewerPickerOpen} heroIndex={view.heroIndex} heldHero={view.heldHero} still={view.still} searchFocused={view.flags.includes('search-focused')} menuOpen={view.flags.includes('menu')}>
-          <SearchHistoryProvider><WatchFeedbackProvider inTitle={pathname.startsWith('/title/')}>{children}</WatchFeedbackProvider></SearchHistoryProvider>
+          <WatchFeedbackProvider inTitle={pathname.startsWith('/title/')}>{children}</WatchFeedbackProvider>
         </Previews>
         {(pathname === '/' && state.auth.phase === 'signed-in' || exitConfirmationRequired && pathname === '/sign-in') && <ExitConfirmation
           host={host('home', '')} enabled={confirmExit}
