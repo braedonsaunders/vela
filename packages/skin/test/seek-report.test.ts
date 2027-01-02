@@ -66,3 +66,16 @@ test('a seek asked for before the first picture was told of keeps its reason', (
   seeks.see(at(360), 300);
   expect(seeks.take()).toMatchObject({ reason: 'timeline', fromSeconds: 3948, toSeconds: 360 });
 });
+
+test('a short step that buffers longer than it is keeps its reason', () => {
+  const seeks = seekReports();
+  seeks.see(at(100), 0);
+  seeks.ask('step', 100);
+  seeks.see(at(100, 'buffering', 110), 200);
+  seeks.see(at(110), 12_000);
+  expect(seeks.take()).toEqual({ reason: 'step', fromSeconds: 100, toSeconds: 110 });
+  // Played up to the stall and on from it is no jump.
+  seeks.see(at(114, 'buffering'), 16_000);
+  seeks.see(at(114), 30_000);
+  expect(seeks.take()).toBeUndefined();
+});
