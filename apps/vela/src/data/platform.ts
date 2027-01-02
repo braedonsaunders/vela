@@ -106,8 +106,6 @@ if (Platform.isTV) {
   if (androidTv) {
     DeviceEventEmitter.addListener('velaAndroidTVKey', noteRemote);
     DeviceEventEmitter.addListener('velaAndroidTVActivity', notePreviewActivity);
-    // Back is no key event here: React Native sends it by itself, and a page may take it before anyone else.
-    DeviceEventEmitter.addListener('hardwareBackPress', notePreviewActivity);
   } else TVEventHandler.addListener(noteRemote);
 }
 // Lab remote trace: the native host's own lines, then every remote event as it reaches JavaScript,

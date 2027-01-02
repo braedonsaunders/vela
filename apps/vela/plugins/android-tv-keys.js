@@ -560,6 +560,8 @@ ${homeScroll}
       if (velaDispatchHomeScroll(event)) return true
       if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK ||
           event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
+        // A list can keep this press to itself; the page must still hear that somebody is there.
+        if (isVelaTelevision()) noteVelaNativeRemoteActivity(event)
         val guide = currentFocus as? app.ether.vela.guide.VelaGuideView
         if (guide?.handleGuideBack(event) == true) return true
         if (guide == null && app.ether.vela.guide.VelaGuideView.handleHeldBack(event)) return true
