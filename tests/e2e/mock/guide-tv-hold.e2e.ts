@@ -91,4 +91,19 @@ test('a held key in the TV guide acts while it is still down, and its panels use
   // Only the row with the remote is filled.
   await expect.poll(() => panel.getByTestId('live-tv-panel-row').evaluateAll(rows =>
     rows.filter(each => getComputedStyle(each).backgroundColor !== 'rgba(0, 0, 0, 0)').map(each => each.id === document.activeElement?.id))).toEqual([true]);
+
+  // Live TV chosen a second time hands the remote to the guide kept from the first visit.
+  await page.keyboard.press('Escape');
+  await expect.poll(() => panel.count()).toBe(0);
+  for (let visit = 0; visit < 2; visit++) {
+    const home = page.getByRole('link', { name: 'Home', exact: true });
+    await home.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(path).toMatch(/^\/vela\/?$/);
+    const live = page.getByRole('link', { name: 'Live TV', exact: true });
+    await live.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(path).toBe('/vela/live');
+    await expect.poll(inGuide, { timeout: 10_000 }).toBe(true);
+  }
 });

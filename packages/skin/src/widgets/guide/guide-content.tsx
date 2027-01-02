@@ -40,6 +40,7 @@ import { guideDayStart, guideGridVisit, guideHandOffKey, guidePageDay, guideProg
 import { focusShellNavigation, useGuideTopRequest } from './top';
 import { notePress } from '../../escape';
 import { PhoneGuidePreviewSlot, usePhoneGuidePicture } from './phone-picture';
+import { restoreTvPanelFocus } from './tv-panel-focus';
 import { guideReturnClock } from './return-time';
 import { phoneGuideTap, selectTunesPreview, type PhoneGuideActivation } from './phone-activation';
 import { guideHeaderSpace, guidePhoneOrientation, GUIDE_PREVIEW_GAP, phoneGuideActions, phoneGuideSidebar, TOUCH_GUIDE_HEADER_ESTIMATE, TV_GUIDE_HEADER_ESTIMATE } from './phone-layout';
@@ -811,7 +812,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       followWatched={followWatched} landOpening={landOpening} landNow={() => {
         controller.chooseDay(0);
         grid.current?.jumpNow(highlighted.channel);
-      }} />
+      }} chosen={() => controller.takeGuideEntry() && tvHeader && showGrid} />
     <RecordingsContext.Provider value={controller.recordings}>
     <View ref={pageRef} testID="guide-page" collapsable={false} onLayout={measurePage}
       style={{ flex: 1, minHeight: 0 }}>
@@ -1192,21 +1193,23 @@ function PhoneGuideToolbar({ look, side, mode, onMode, touch, showGrid, expanded
 }
 
 /** Route and foreground changes share the return policy for every mounted grid. */
-function GuideReturnFocus({ shown, grid, place, followWatched, landOpening, landNow }: {
+function GuideReturnFocus({ shown, grid, place, followWatched, landOpening, landNow, chosen }: {
   shown: boolean;
   followWatched(): void;
   grid: React.RefObject<GridHandle | null>;
   place: React.RefObject<GuidePlaybackPlace | null>;
   landOpening(): boolean;
   landNow(): void;
+  /** Whether the viewer chose this page, so a kept guide takes the remote as a new one does. */
+  chosen(): boolean;
 }) {
   const covered = useGuideCovered();
   const foreground = useGuideInForeground();
   const routeVisible = shown && !covered;
   const visible = routeVisible && foreground;
   const [visit] = useState(() => guideReturnClock(visible));
-  const land = useRef({ followWatched, landOpening, landNow });
-  land.current = { followWatched, landOpening, landNow };
+  const land = useRef({ followWatched, landOpening, landNow, chosen });
+  land.current = { followWatched, landOpening, landNow, chosen };
   useEffect(() => {
     if (!routeVisible) grid.current?.leaveGrid();
   }, [grid, routeVisible]);
@@ -1215,12 +1218,20 @@ function GuideReturnFocus({ shown, grid, place, followWatched, landOpening, land
     if (!visible) return;
     let frame: number | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    let entry: (() => void) | undefined;
+    // Read only when acted on: a kept page can connect once with its old state before it really shows.
+    const enter = () => {
+      if (land.current.chosen()) entry = restoreTvPanelFocus(() => grid.current?.focusGrid(), () => grid.current?.tvHasFocus?.() ?? true);
+    };
+    // A new grid takes the remote by itself.
+    if (!returning) land.current.chosen();
     if (returning) land.current.followWatched();
     if (returning) frame = requestAnimationFrame(() => {
       if (land.current.landOpening()) return;
       if (returning === 'stale' && grid.current) {
         place.current = null;
         land.current.landNow();
+        enter();
       } else if (place.current) {
         const watched = place.current;
         const deadline = Date.now() + 2500;
@@ -1230,13 +1241,14 @@ function GuideReturnFocus({ shown, grid, place, followWatched, landOpening, land
           } else retry = setTimeout(restore, 50);
         };
         restore();
-      }
+      } else enter();
     });
     return () => {
       // A navigator Activity can disconnect effects before sending a focus render.
       visit(false);
       if (frame !== undefined) cancelAnimationFrame(frame);
       clearTimeout(retry);
+      entry?.();
     };
   }, [grid, place, visible, visit]);
   return null;

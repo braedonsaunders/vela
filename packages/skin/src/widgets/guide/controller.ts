@@ -1141,6 +1141,7 @@ export class LiveController {
   };
 
   private opensGuide = false;
+  private entersGuide = false;
   private opensUprightGuide = false;
   private keepsGuideWatchPlace = false;
 
@@ -1172,6 +1173,21 @@ export class LiveController {
   watchOverGuide(channelId: string): void {
     this.opensGuide = true;
     this.watch(channelId);
+  }
+
+  /** The viewer chose Live TV: a guide kept from an earlier visit takes the remote again. */
+  enterGuide(): void {
+    this.entersGuide = true;
+  }
+
+  /** The viewer chose Live TV and the guide has not answered yet. */
+  get guideChosen(): boolean { return this.entersGuide; }
+
+  /** Whether the guide coming on show was chosen, rather than uncovered (answered once). */
+  takeGuideEntry(): boolean {
+    const enters = this.entersGuide;
+    this.entersGuide = false;
+    return enters;
   }
 
   /** Whether the guide coming on show is to open afresh (answered once). */

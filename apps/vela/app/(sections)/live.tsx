@@ -13,6 +13,7 @@ import { usePhoneGuidePicture } from '@vela/skin/src/widgets/guide/phone-picture
 import { guidePhoneOrientation, type GuidePhoneOrientation } from '@vela/skin/src/widgets/guide/phone-layout';
 import { guideRotationAction } from '@vela/skin/src/widgets/guide/phone-activation';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
+import { isTvFormFactor } from '@vela/skin/src/tv-focus';
 import { useVela } from '../../src/vela';
 import { router } from '../../src/router';
 import { SectionCurrentContext, useSectionFocus } from '../../src/section-focus';
@@ -35,7 +36,8 @@ export function LiveSection({ params }: { params?: LiveParams }) {
   const host = vela.host('live', 'live');
   const active = useSectionFocus() ?? false;
   const currentSection = useContext(SectionCurrentContext);
-  useReturnFocus(active);
+  // On a TV the chosen guide takes the remote, rather than the top bar's Live TV keeping it.
+  useReturnFocus(active, () => isTvFormFactor() && live?.controller.guideChosen === true);
   const held = useGuideHeld();
   const opened = useRef(false);
   if (active && !held && vela.viewerReady) opened.current = true;

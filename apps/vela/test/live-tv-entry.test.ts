@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 
 const events: string[] = [];
+let entered = 0;
 mock.module('../src/router', () => ({
   router: { push: (target: unknown) => { events.push(`push:${typeof target === 'string' ? target : (target as { pathname: string }).pathname}`); } },
 }));
@@ -14,14 +15,18 @@ let shown = '/';
 const home = () => { if (events.includes('push:/live')) shown = '/live'; return shown; };
 const fakeLive = (destination: { kind: string; id?: string }) => ({
   liveTvDestination: async () => destination,
+  enterGuide: () => { entered += 1; },
   holdGuide: () => { events.push('hold'); },
   watchOverGuide: (id: string) => { events.push(`watch:${id}`); },
 }) as unknown as Live;
 
 test('the guide choice opens the guide at once without deciding a channel', () => {
   events.length = 0; shown = '/';
+  entered = 0;
   openLiveTv(fakeLive({ kind: 'channel', id: 'second' }), 'guide', home);
   expect(events).toEqual(['push:/live']);
+  // A guide kept from an earlier visit learns that it was chosen again.
+  expect(entered).toBe(1);
 });
 
 test('the last-channel choice opens the channel full screen with the guide underneath it', async () => {

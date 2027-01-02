@@ -275,10 +275,15 @@ function retryReturnFocus(apply: (last: boolean, retry: boolean) => void, delays
 }
 
 /** On TV, a route that comes back to the top (Back from a title over home) puts focus back on the
- * button that left it, which is still drawn underneath; without this nothing on it shows focus. */
-export function useReturnFocus(focused: boolean): void {
+ * button that left it, which is still drawn underneath; without this nothing on it shows focus.
+ * A page the viewer just chose places focus itself: `chosen` is read as the page shows. */
+export function useReturnFocus(focused: boolean, chosen?: () => boolean): void {
   const opener = useRef<Pressed | null>(null);
+  const placed = useRef(false);
+  const isChosen = useRef(chosen);
+  isChosen.current = chosen;
   useLayoutEffect(() => {
+    placed.current = focused && isChosen.current?.() === true;
     if (!focused || !restoreRouteFocus(Platform.OS, isTvFocus() || Platform.isTV)) return;
     // Activity can disconnect this screen before an unfocused render commits.
     return () => { opener.current = lastPressed; };
@@ -287,7 +292,7 @@ export function useReturnFocus(focused: boolean): void {
     if (!focused) return;
     const pressed = returnFocusOpener(opener.current, lastPressed);
     opener.current = null;
-    if (!pressed) return;
+    if (!pressed || placed.current) return;
     // Asked on the next frame, and again while the route that closed is still leaving: on Android TV
     // a title page over a row page was still in the window when the first request landed, and its
     // removal took focus with it, so nothing was focused at all. A press of the viewer's ends it.
