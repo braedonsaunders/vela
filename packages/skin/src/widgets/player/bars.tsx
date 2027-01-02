@@ -512,11 +512,11 @@ export function BottomBar(props: BottomProps) {
         {props.live.live ? (
           <View
             style={{
-              alignItems: look.small || props.live.window?.seekable ? 'stretch' : 'flex-start',
+              alignItems: look.small || props.live.rewinds ? 'stretch' : 'flex-start',
               gap: look.size(10),
               // Native TV control tooltips open above the buttons. Keep the live
               // clock labels clear of that space, including wider translations.
-              marginBottom: look.tv && props.live.window?.seekable ? look.size(20) : undefined,
+              marginBottom: look.tv && props.live.rewinds ? look.size(20) : undefined,
               // The timeline wrapper starts 10 pt above the drawn row. This padding keeps it inside
               // the live group even when it comes first.
               ...(props.live.window?.seekable && reach.above ? { paddingTop: reach.above, marginTop: -reach.above } : {}),
@@ -524,9 +524,10 @@ export function BottomBar(props: BottomProps) {
           >
             <LiveDial channelId={props.live.channelId} small={look.small} still={look.still} />
             <LiveStatusLine look={look} watch={props.live} />
-            {look.small && !props.live.window?.seekable && !props.live.archive && props.live.behind <= 0
+            {look.small && !props.live.rewinds && !props.live.archive && props.live.behind <= 0
               ? <LiveMark look={look} watch={props.live} /> : null}
-            {props.live.window?.seekable ? state.NativePlayerControls && state.plan ? <NativeTimeline {...props} /> : <LiveTimeline {...props} /> : null}
+            {props.live.window?.seekable ? state.NativePlayerControls && state.plan ? <NativeTimeline {...props} /> : <LiveTimeline {...props} />
+              : props.live.rewinds ? <LiveTimelinePlace look={look} live={props.live} native={!!state.NativePlayerControls && !!state.plan} /> : null}
           </View>
         ) : (
           <Timeline {...props} />
@@ -555,6 +556,29 @@ function Timeline(props: BottomProps) {
     : <ReactTimeline {...props} />;
 }
 
+const timelineTrackHeight = (look: PlayerLook) => look.size(look.tv ? 30 : 22);
+/** The clocks under the native timeline, which hold a finger's reach below its bar too. */
+const nativeTimelineLabels = (look: PlayerLook, fontScale: number) =>
+  Math.ceil(Math.max(look.size(18) * fontScale, scrubberReach(look.tv, look.touch).below));
+
+/** Where a channel's timeline will be, before there is enough of it to seek in: nothing moves when it comes. */
+function LiveTimelinePlace({ look, live, native }: { look: PlayerLook; live: LiveWatch; native: boolean }) {
+  const { fontScale } = useWindowDimensions();
+  const bar = look.size(4);
+  return (
+    <View testID="player-live-timeline-place" pointerEvents="none">
+      <View style={{ height: timelineTrackHeight(look), justifyContent: 'center' }}>
+        <View style={{ height: bar, borderRadius: bar / 2, backgroundColor: look.track, opacity: 0.6 }} />
+      </View>
+      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', height: native ? nativeTimelineLabels(look, fontScale) : undefined }}>
+        <Text style={[look.text(12, 700, look.live), { fontVariant: ['tabular-nums'] }]}>
+          {live.window ? `${time(live.windowEdgeAt)} · ` : ''}{msg('data.live')}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 function NativeTimeline({ look, state, view, blocked, opened, visible, reveal, informational, onTimelineFocus, timelineNextFocusUp, onTimelineNode, live, onActive, seek, noteNativeSeek, onInputActivity }: BottomProps) {
   const Surface = state.NativePlayerControls!;
   const plan = state.plan!;
@@ -566,9 +590,9 @@ function NativeTimeline({ look, state, view, blocked, opened, visible, reveal, i
   const steps = state.playbackChoices ?? defaultPlaybackChoices;
   const font = look.text(12, 400, look.inkSecondary);
   const reach = scrubberReach(look.tv, look.touch);
-  const trackHeight = look.size(look.tv ? 30 : 22);
+  const trackHeight = timelineTrackHeight(look);
   const { fontScale } = useWindowDimensions();
-  const labelHeight = Math.ceil(Math.max(look.size(18) * fontScale, reach.below));
+  const labelHeight = nativeTimelineLabels(look, fontScale);
   const [preview, setPreview] = useState('');
   const pending = useRef<(() => void) | undefined>(undefined);
   const previewActive = useRef(false);
@@ -784,9 +808,11 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
     overlaySwitches,
   } = props;
   // A channel plays at the live edge: channel up and down and the LIVE mark take the place of
-  // the seek steps; no speed, no chapters. A rewind window brings the steps back.
+  // the seek steps; no speed, no chapters. A rewind window brings the steps back, and a channel that is
+  // getting one keeps their place, dimmed.
   const timeline = !live.live;
-  const rewind = live.live && !!live.window?.seekable;
+  const rewind = live.live && live.rewinds;
+  const rewindReady = rewind && !!live.window?.seekable;
   const [rowWidth, setRowWidth] = useState<number>();
   const startOverLabel = !timeline && !live.archive && !!live.startOver;
   const showLiveMark = !timeline || live.archive === 'catchUp';
@@ -943,7 +969,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
       key={!state.NativeControlsButton && Platform.isTV && visible && !blocked ? 'focus-ready' : 'inactive'}
       look={look}
       primary
-      preferred={Platform.isTV && visible && !blocked && !props.informational && (reveal === 'toggle' || (!timeline && !rewind))}
+      preferred={Platform.isTV && visible && !blocked && !props.informational && (reveal === 'toggle' || (!timeline && !rewindReady))}
       icon={view.running ? 'pause' : 'play'}
       label={view.ended ? msg('ui.finished') : view.running ? msg('ui.pause') : msg('ui.play')}
       disabled={blocked}
@@ -964,7 +990,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
         look={look}
         icon="skipBack" stepSeconds={seekBack}
         label={msg('ui.backSeconds', { seconds: seekBack })}
-        disabled={blocked}
+        disabled={blocked || (rewind && !rewindReady)}
         testID="player-back-10"
         onPress={() => seekBy(-seekBack)}
       />
@@ -972,7 +998,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
         look={look}
         icon="skipForward" stepSeconds={seekForward}
         label={msg('ui.forwardSeconds', { seconds: seekForward })}
-        disabled={blocked || (rewind ? !live.window?.delayed && !live.window?.startOver : view.duration <= 0)}
+        disabled={blocked || (rewind ? !rewindReady || !live.window?.delayed && !live.window?.startOver : view.duration <= 0)}
         testID="player-forward-10"
         onPress={() => seekBy(seekForward)}
       />
@@ -1166,14 +1192,15 @@ function PhoneActions({ menuFocus, look, state, view, blocked, live, overlay, se
   const tenFoot = isTvFormFactor();
   const yielded = (name: TransportControl, legacy = true) => transport?.inMore.has(name) ?? legacy;
   const atStart = live.archive === 'startOver' && live.window?.start;
+  const rewindReady = !!live.window?.seekable;
   return (
     <>
       {!tenFoot && yielded('audio') ? audio : null}
       {yielded('volume', volumeInMore) ? submenu(view.muted ? 'speakerMute' : 'speaker', msg('ui.volume'), 'volume', 'player-volume-button') : null}
       {!transport && !showSteps && (timeline || rewind) ? <>
-        {action('skipBack', msg('ui.backSeconds', { seconds: seekBack }), 'player-back-10', () => seekBy(-seekBack), blocked, seekBack)}
+        {action('skipBack', msg('ui.backSeconds', { seconds: seekBack }), 'player-back-10', () => seekBy(-seekBack), blocked || (rewind && !rewindReady), seekBack)}
         {action('skipForward', msg('ui.forwardSeconds', { seconds: seekForward }), 'player-forward-10', () => seekBy(seekForward),
-          blocked || (rewind ? !live.window?.delayed && !live.window?.startOver : view.duration <= 0), seekForward)}
+          blocked || (rewind ? !rewindReady || !live.window?.delayed && !live.window?.startOver : view.duration <= 0), seekForward)}
       </> : null}
       {!timeline && yielded('channels', rewind || !showSteps) ? <>
         {action('channelUp', msg('live.channelUp'), 'player-channel-up', () => live.zap(-1), !live.canZap)}

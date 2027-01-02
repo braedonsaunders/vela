@@ -33,3 +33,12 @@ test('a live picture and the chapter strip always draw', () => {
   expect(sameControls(props({ live: { live: true } }), props({ live: { live: true } }))).toBe(false);
   expect(sameControls(props({ opened: 'chapters' }), props({ opened: 'chapters' }))).toBe(false);
 });
+
+test('a native toolbar draws again when its channel gets a rewind window', () => {
+  const native = state({ NativePlayerControls: () => null } as never);
+  const live = { live: true, rewinds: true, window: { seekable: false } } as unknown as ControlProps['live'];
+  expect(sameControls(props({ state: native, live }), props({ state: native, live: { ...live } }))).toBe(true);
+  expect(sameControls(props({ state: native, live }), props({ state: native, live: { ...live, rewinds: false } }))).toBe(false);
+  expect(sameControls(props({ state: native, live }), props({ state: native,
+    live: { ...live, window: { seekable: true } } as unknown as ControlProps['live'] }))).toBe(false);
+});

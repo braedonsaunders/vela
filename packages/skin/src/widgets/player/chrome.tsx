@@ -373,8 +373,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const reminder = useReminderRemote();
   const idle = useIdle(holdsChrome({
     state: view.state, started: playedSession.current === watching,
-    panelOpen: opened !== null || info || !!liveRemote.panel, active: active || hiding, failed: !!failed,
-  }), remote.steps, reminder.yielded);
+    panelOpen: opened !== null || info, active: active || hiding, failed: !!failed,
+  }), remote.steps, reminder.yielded, !!liveRemote.panel);
   const requestStartVersions = (id: string) => {
     if (currentStartVersions?.loading) return;
     setStartVersions({ attempt: startAttempt, loading: true, message: msg('player.start.loadingVersions') });

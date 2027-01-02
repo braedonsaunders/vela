@@ -9,7 +9,7 @@ export interface ControlProps {
   view: PlayerView;
   state: PlayerChromeState;
   live: Pick<LiveWatch, 'live'> & Partial<Pick<LiveWatch,
-    'archive' | 'channelId' | 'canZap' | 'paused' | 'behind' | 'window' | 'startOver'>>;
+    'archive' | 'channelId' | 'canZap' | 'paused' | 'behind' | 'window' | 'startOver' | 'rewinds'>>;
   opened: string | null;
   [prop: string]: unknown;
 }
@@ -25,7 +25,7 @@ const CONTROL_STATE: (keyof PlayerChromeState)[] = ['plan', 'switchVersion', 'pe
 function sameLiveButtons(a: ControlProps['live'], b: ControlProps['live']): boolean {
   return a.live === b.live && a.archive === b.archive && a.channelId === b.channelId && a.canZap === b.canZap &&
     a.paused === b.paused && ((a.behind ?? 0) > 0) === ((b.behind ?? 0) > 0) &&
-    !!a.startOver === !!b.startOver && a.window?.seekable === b.window?.seekable &&
+    !!a.startOver === !!b.startOver && a.rewinds === b.rewinds && a.window?.seekable === b.window?.seekable &&
     a.window?.delayed === b.window?.delayed && a.window?.startOver === b.window?.startOver &&
     (a.archive !== 'startOver' || a.window?.start === b.window?.start);
 }

@@ -44,6 +44,9 @@ export interface LiveWatch {
   archive: 'startOver' | 'catchUp' | null;
   /** The rewind window (a channel with timeshift, or Start over); null where there is none to draw. */
   window: TimeshiftWindow | null;
+  /** The watch has a rewind window or is getting one: its timeline and seek steps stand in their place from
+   * the first picture on, dimmed until the window is long enough to seek in (`window.seekable`). */
+  rewinds: boolean;
   /** Seconds the picture trails live (0 at live): what the score bug must not run ahead of. */
   behindSeconds: number;
   /** The real time on screen (ms). */
@@ -189,6 +192,7 @@ export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot
     cancelDial: () => controller?.cancelWatchZap(),
     archive: archived?.kind ?? null,
     window,
+    rewinds: rewindable || !!plan?.live?.timeshift || plan?.live?.mode === 'startOver',
     behindSeconds,
     pictureAt,
     windowStartAt,
