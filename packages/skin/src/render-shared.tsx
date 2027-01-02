@@ -138,6 +138,8 @@ export interface RouteLayoutValue {
   lettersEnterable: ReturnType<typeof layoutValue<boolean>>;
   /** Undefined without a library grid, null while the mounted grid measures. */
   gridLane: ReturnType<typeof layoutValue<GridLane | null | undefined>>;
+  /** Measure the mounted grid's lane again: the route moved in the window without a new layout. */
+  measureLane?(): void;
   /** Window y where the route's content stops being covered by the toolbar or shell bar. */
   contentTop?: number;
   toolbar?: HostInstance;

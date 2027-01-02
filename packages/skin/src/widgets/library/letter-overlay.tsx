@@ -60,6 +60,7 @@ export function LetterOverlay({ children }: { children: ReactNode }) {
     let live = true;
     let pending = 0;
     let measuring = false;
+    let edges: string | undefined;
     const update = () => {
       if (pending || measuring) return;
       pending = requestAnimationFrame(() => {
@@ -82,6 +83,12 @@ export function LetterOverlay({ children }: { children: ReactNode }) {
               layout.contentTop = y + covered;
               layout.scrolled();
             }
+            // Both are window positions, and a page still sliding in moves between the two reads.
+            // Each new one asks for the other, until frame and lane come from the same place.
+            if (edges !== `${x} ${width}`) {
+              edges = `${x} ${width}`;
+              layout.measureLane?.();
+            }
             const top = covered + gapTop;
             const space = Math.max(0, height - top - bottom);
             setBounds(old => old?.top === top && old.height === space && old.x === x && old.width === width
@@ -92,8 +99,9 @@ export function LetterOverlay({ children }: { children: ReactNode }) {
     };
     measure.current = update;
     const unsubscribe = layout.onScroll(update);
+    const unlisten = layout.gridLane.listen(update);
     update();
-    return () => { live = false; cancelAnimationFrame(pending); unsubscribe(); layout.contentTop = undefined; };
+    return () => { live = false; cancelAnimationFrame(pending); unsubscribe(); unlisten(); layout.contentTop = undefined; };
   }, [layout, bottom, gapTop, pageTop, viewport.insets.top]);
   const fontScale = Math.min(2, useWindowDimensions().fontScale);
   const lane = tenFoot ? tenFootLane(unit, fontScale, ratio) : env.small ? 18 : 24;

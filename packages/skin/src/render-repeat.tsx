@@ -607,8 +607,13 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
       });
     };
     const unsubscribe = layout.onScroll(report);
+    layout.measureLane = report;
     report();
-    return () => { live = false; unsubscribe(); };
+    return () => {
+      live = false;
+      unsubscribe();
+      if (layout.measureLane === report) layout.measureLane = undefined;
+    };
   }, [letters, layout, pitch, count, items.length]);
   // An empty window has no row to measure: it publishes no lane, so Jump stays.
   const hasItems = items.length > 0;

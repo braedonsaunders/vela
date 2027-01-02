@@ -219,10 +219,12 @@ export function CollectionView({ plan, children, style, connectPager, onPagerScr
     });
     layout.gridLane.set(null);
     measureLetters.current = report;
+    layout.measureLane = report;
     report();
     return () => {
       active = false;
       measureLetters.current = undefined;
+      if (layout.measureLane === report) layout.measureLane = undefined;
       layout.gridLane.set(undefined);
     };
   }, [layout, letterLane, trailing]);
