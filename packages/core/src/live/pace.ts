@@ -59,12 +59,12 @@ export class LivePace {
   viewerMoved(): void {
     this.usual = null;
     this.chosen = true;
+    this.settledFrom = null;
     this.restart();
   }
 
   /** The engine loaded again or jumped by itself. The distance to hold stays as it was. */
   restart(): void {
-    this.settledFrom = null;
     this.recent = [];
     this.waitingSince = null;
     this.played = false;
@@ -88,6 +88,8 @@ export class LivePace {
       this.waitingSince = null;
       this.recent = [];
       if (this.played) {
+        // What a stall cost is not a reserve: from here on the distance only comes back.
+        if (this.usual !== null) this.settledFrom = -Infinity;
         this.margin = Math.min(MARGIN_LIMIT, this.margin + Math.min(3, lost));
         this.marginAt = now;
       }

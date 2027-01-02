@@ -57,6 +57,11 @@ test('a reserve built while the channel settles belongs to its distance', () => 
   expect(live.behind).toBeCloseTo(13, 0);
 });
 
+test('a stall while the channel settles does not count as its distance', () => {
+  const live = channel().play(70).stall(20).play(1200);
+  expect(live.behind).toBeLessThan(14);
+});
+
 test('a distance the viewer chose stays, and is what playback returns to', () => {
   const live = channel().play(200);
   live.pace.viewerMoved();
