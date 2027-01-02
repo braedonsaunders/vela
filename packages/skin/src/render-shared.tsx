@@ -133,6 +133,8 @@ export interface RouteLayoutValue {
    * route's own scroll indicator gives way to it only then. */
   handleMounted: ReturnType<typeof layoutValue<boolean>>;
   visibleItem: ReturnType<typeof layoutValue<number>>;
+  /** The large letter of a fast scroll is on show: the handle's own small one gives way. */
+  fastLetter: ReturnType<typeof layoutValue<boolean>>;
   lettersShown: ReturnType<typeof layoutValue<boolean>>;
   /** The letters are drawn and `enterLetters` can focus one: a grid may claim the end-ward exit. */
   lettersEnterable: ReturnType<typeof layoutValue<boolean>>;
