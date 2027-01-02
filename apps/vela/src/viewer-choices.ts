@@ -11,9 +11,12 @@ export type ViewerChoice = (SavedViewerChoice | { profile: SwitchableProfile }) 
   caption?: string;
 };
 
+/** The picker draws a profile about 104 wide, on a TV at twice the density. */
+const PICKER_AVATAR = 240;
+
 export function viewerChoices(servers: readonly ViewerServer[], activeServer: string, groups?: Awaited<ReturnType<Vela['auth']['groupProfiles']>>, avatar?: string, origin?: string): ViewerChoice[] {
   type Entry = { choice: ViewerChoice; server: string; account: string; providerId: string };
-  const groupAvatar = (profile: SwitchableProfile) => origin ? viewerAvatar(profile.avatar, { origin }) || undefined : undefined;
+  const groupAvatar = (profile: SwitchableProfile) => origin ? viewerAvatar(profile.avatar, { origin }, PICKER_AVATAR) || undefined : undefined;
   const entries = servers.flatMap(server => {
     const group = server.id === activeServer && groups ? groups : undefined;
     const byProvider = new Map(group ? [group.active, ...group.switchable].map(profile => [profile.id, profile]) : []);

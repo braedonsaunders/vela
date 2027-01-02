@@ -10,7 +10,8 @@ import { cellId, gapId, programmeBox, railId } from '../geometry';
 import { firstEndingAfter, GuideEngine, type Direction } from './engine';
 import { GuidePainter } from './paint';
 
-type Target = { id: string; label: string; channel: string; index: number; minute: number; programme?: string; selected?: boolean; replay?: string;
+/** `minute` counts from `startsAt`, which moves when earlier days arrive while OK is held. */
+type Target = { startsAt?: number; id: string; label: string; channel: string; index: number; minute: number; programme?: string; selected?: boolean; replay?: string;
   recording?: RecordingMark; left: number; top: number; width: number; height: number; rail?: boolean };
 type Nodes = { root: HTMLDivElement; canvas: HTMLCanvasElement; scroll: HTMLDivElement; spacer: HTMLDivElement;
   buttons: HTMLDivElement; textSize: HTMLSpanElement; top: HTMLButtonElement };
@@ -210,6 +211,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
 
   function place(node: HTMLButtonElement, target: Target) {
     const before = metadata.get(node);
+    target.startsAt = engine.data?.startsAt;
     metadata.set(node, target);
     if (before?.id !== target.id) { node.id = target.id; node.dataset.testid = target.id; }
     if (before?.label !== target.label) node.setAttribute('aria-label', target.label);
@@ -361,7 +363,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     // A newer controller read can arrive between drawing the button and Select.
     const watch = press && focus && !focus.programme;
     props.onProgramme({ nativeEvent: { channel, minute, id: focus?.programme,
-      press, focused, startsAt: engine.data?.startsAt, opening: openingSelection && !press,
+      press, focused, startsAt: focus?.startsAt ?? engine.data?.startsAt, opening: openingSelection && !press,
       action: options ? 'options' : watch ? 'watch' : !press ? 'details' : undefined } });
   }
 

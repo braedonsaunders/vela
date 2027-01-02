@@ -8,7 +8,7 @@ const { connect } = require('./mpv-ipc');
 const { createProxy } = require('./media-proxy');
 const { coversControls } = require('./ozone');
 const { downloadsRoot, localizePlayback, localFileOf } = require('../downloads-paths');
-const { acceptPlan, physicalBounds, playbackRate, parseEld, playbackSettings, passthroughCodecs, audioOptions, subtitleProperties, applySubtitle,
+const { acceptPlan, physicalBounds, playbackRate, livePace, parseEld, playbackSettings, passthroughCodecs, audioOptions, subtitleProperties, applySubtitle,
   isLive, isStartOver, isTimeshifted, requestedLiveStart, demuxerOptions, liveClockOrigin, liveWindow, liveSnapshot, catchUpTarget, clampLiveSeek, resumeTarget, serverSeekTarget, seekLanded, subtitleDelay } = require('./logic');
 // A downloaded title plays from disk: its vela-app://app/vela-downloads/ URLs become the validated local
 // paths, which mpv opens itself; the media proxy and its grant are never involved.
@@ -460,6 +460,7 @@ async function create({ window, emit }) {
         if (c.type === 'pause') await cmd('set_property','pause',true);
         if (c.type === 'mute') await cmd('set_property','mute',!!c.muted);
         if (c.type === 'volume') await cmd('set_property','volume',Math.max(0,Math.min(1,c.value))*100);
+        if (c.type === 'livePace') await cmd('set_property','speed',livePace(plan,c.value,(await get('audio-out-params'))?.format));
         if (c.type === 'speed') await cmd('set_property','speed',playbackRate(plan,c.value));
         send('command',{id:c.id,ok:true});
       }

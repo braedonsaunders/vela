@@ -24,7 +24,7 @@ import { smallerTranscodes } from './recovery-paths';
 import { finalRefusal, serverRefused, startRefusal, startRetry, type StartRefusal } from './start-retry';
 import { audioClockProgress, type AudioClock, bufferedPlaybackContinues, engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, mediaPresented, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallReason, stallVerdict, stallWatch, tailDeadline, type StallSample, type StallWatch } from './stall';
 import { liveStatus, type LiveObservation } from '../live/player';
-import { FrozenLivePicture, hasLivePictureRecovery, livePictureDiagnostic, LIVE_PICTURE_REPORT_GRACE_MS, type LivePictureAction } from '../live/frozen-picture';
+import { FrozenLivePicture, hasLivePictureRecovery, livePictureDiagnostic, LIVE_DRAINED_MS, LIVE_PICTURE_REPORT_GRACE_MS, type LivePictureAction } from '../live/frozen-picture';
 import { card, knownPlaybackDuration } from '../discovery/models';
 import type { Watched } from '../discovery/progress';
 import type { Card } from '../models';
@@ -208,6 +208,9 @@ function plannedVideoSize(plan: V.PlaybackPlan) {
   return path?.qualities?.find(quality => quality.id === path.initialRenditionId) ?? path?.quality ??
     (path?.kind !== 'transcode' ? path?.originalVideo : undefined);
 }
+
+/** A channel that played this long since it was given up starts again with a short wait. */
+const INTERRUPTED_FRESH_MS = 5 * 60_000;
 
 interface LiveReplacementOwner {
   picturePresented?: boolean;
@@ -411,6 +414,8 @@ export class Playback {
   private publication?: SeekPublication;
   private publishedSeekFence?: PublishedSeekFence;
   private tailReport?: { plan: V.PlaybackPlan; observation: V.PlayerObservation; attempts: number; retryAt?: number; accepted?: boolean };
+  /** When this player last gave up on a channel, and how long it then waited before asking again. */
+  private interrupted = { at: -Infinity, rest: 0 };
   /**
    * The viewer's watch its restarts count against: its target and the session its last restart
    * started. A live channel's owner hands each restarted session back (detach, then attach), so the
@@ -1708,7 +1713,7 @@ export class Playback {
     if (this.frozenReconnect && !picture?.replacing) return false;
     if (picture?.replacing && !endedPlan && !stalled && reason !== FROZEN_LIVE_REASON) {
       if (current.plan && this.frozenReconnect) this.continueFrozenPicture(current.plan);
-      else this.giveUp();
+      else this.interrupt();
       return false;
     }
     const frozenLive = reason === FROZEN_LIVE_REASON;
@@ -1726,7 +1731,8 @@ export class Playback {
     if (verdict === 'give-up') {
       if (dropLimit) return false;
       this.warnPlayback(`Vela playback: session ${sessionId} ${reason} after ${attempt} restart(s); giving up`);
-      this.giveUp(!!endedPlan, '', endedPlan);
+      if (endedPlan) this.giveUp(true, '', endedPlan);
+      else this.interrupt();
       return false;
     }
     if (!frozenLive) this.diagnostics?.playback({ ...this.diagnosticContext(current), phase: 'recovering', error: { message: reason } });
@@ -2922,12 +2928,22 @@ export class Playback {
   }
 
   /** Asks for a channel that played until it plays again. The error and its Try again stay up meanwhile. */
-  private channelReturn({ run, target }: Intent, old: V.PlaybackPlan | null): (() => void) | undefined {
+  private channelReturn({ run, target }: { run: Intent['run']; target: PlaybackTarget }, old: V.PlaybackPlan | null, first?: number): (() => void) | undefined {
     if (target.kind !== 'channel' || !this.watch?.presented || !this.channelOnScreen(target.id) ||
         old?.purpose === 'preview' || old?.catchUp || old?.live?.mode === 'startOver') return;
     return () => this.silentSource.start(silentSource =>
       this.request({ run, target, key: `server-away-${randomId()}`, silentSource }, 0, 0),
-    () => {}, { away: true });
+    () => {}, { away: true, first });
+  }
+
+  /** The player's restarts ran out and nobody ended the session: a channel that played is asked for again
+   * behind the error, less often while it keeps failing. */
+  private interrupt(): void {
+    const { run } = this, { target, plan } = this.box.get().playback, now = Date.now();
+    this.interrupted = { at: now, rest: now - this.interrupted.at > INTERRUPTED_FRESH_MS ? 10_000 : Math.min(this.interrupted.rest * 2, 120_000) };
+    const returnLater = run && target ? this.channelReturn({ run, target }, plan ?? this.abandoned, this.interrupted.rest) : undefined;
+    this.giveUp();
+    returnLater?.();
   }
 
   /** The viewer is still on this channel's page, as far as a page has said so. */
@@ -3714,7 +3730,7 @@ export class Playback {
     this.diagnostics?.log('warn', 'playback', livePictureDiagnostic(action));
     if ((step === 'replace' || step === 'lost') && this.startFrozenPicture(plan, action)) return true;
     if (step === 'lost') {
-      this.giveUp();
+      this.interrupt();
       return true;
     }
     if (step === 'replace') {
@@ -3938,7 +3954,8 @@ export class Playback {
     }
     const deadline = stallDeadline(watch, !!plan?.live, !!adaptiveVodPolicy(plan) &&
       plan?.paths.find(path => path.id === plan.selectedPathId)?.kind === 'transcode');
-    return deadline === null ? null : Math.max(deadline, this.handoffUntil);
+    const drainedSince = plan?.live && Date.now() - this.livePictureReportedAt < QUIET_SECONDS[0] * 1000 ? picture?.drainedSince : undefined;
+    return deadline === null ? null : Math.max(deadline, this.handoffUntil, drainedSince === undefined ? 0 : drainedSince + LIVE_DRAINED_MS);
   }
 
   /** The current session's stall deadline, armed again whenever it moves (stall.ts). */

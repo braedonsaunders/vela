@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 class VelaListView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   private companion object {
+    var returning: Return? = null
     val decoder = Executors.newSingleThreadExecutor()
   }
 
@@ -351,16 +352,31 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
     selectDown = false
     Choreographer.getInstance().removeFrameCallback(frame)
     measuring = false
-    if (restore) giveFocusBack()
+    if (restore) {
+      returning = Return(prior, rootView).also { rootView.post(it) }
+      prior = WeakReference(null)
+    }
     claimedFocus = false
     super.onDetachedFromWindow()
   }
 
+  /** Focus asked for while Android still removes a view stays on two views: it goes back once that is done.
+   * A list that opens in this one's place takes the target over instead. */
+  private class Return(val target: WeakReference<View>, private val root: View) : Runnable {
+    override fun run() {
+      if (returning !== this) return
+      returning = null
+      target.get()?.takeIf { it.isAttachedToWindow && it.rootView === root }?.requestFocus()
+    }
+  }
+
   private fun takeFocus() {
     if (!tv || !active || !autoFocus || claimedFocus || !isAttachedToWindow || recycler.hasFocus()) return
-    val source = rootView.findFocus()
+    val closing = returning
+    val source = closing?.target?.get() ?: rootView.findFocus()
     if (source != null && source !== recycler) prior = WeakReference(source)
     claimedFocus = recycler.requestFocus()
+    if (claimedFocus) returning = null
   }
 
   private fun giveFocusBack() {

@@ -17,7 +17,6 @@ export interface LiveLatencySample {
 }
 export interface LiveLatencyDecision {
   targetSeconds: number;
-  playbackRate: number;
 }
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
@@ -101,7 +100,6 @@ export class LiveLatency {
         this.target = Math.max(goal, this.target - elapsed * 0.5);
       }
     } else this.steady = null;
-    // A stall increases latency. Preserve that position until the viewer chooses Live.
-    return { targetSeconds: this.target, playbackRate: 1 };
+    return { targetSeconds: this.target };
   }
 }

@@ -25,6 +25,7 @@ import { matchesWatch, watchNeedsRestart } from './watch-focus';
 import { failedVersionSwitch, selectedRecoveryVersion, versionCanRecoverInSDR, versionPictureReady, versionRecoveryStage, versionStillLoading, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
 import { canSeekLocally } from './local-seek';
 import { seekReports } from './seek-report';
+import { livePaceWatch } from './live-pace';
 import { seekBurst } from './seek-burst';
 import { watchUpNextSeek } from './up-next-model';
 import { watchPlaybackSnapshot } from './watch-playback-state';
@@ -200,12 +201,15 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   }, []);
   const nativePlayIntent = useCallback((pause: boolean) => {
     viewerPaused.current = pause;
+    livePace.viewerMoved();
     intend(pause);
     setRefused('');
   }, [intend]);
   const [seekReport] = useState(seekReports);
+  const [livePace] = useState(livePaceWatch);
   const nativeSeekIntent = useCallback((_seconds: number, reason: SeekReason = 'timeline') => {
     seekReport.ask(reason, Date.now());
+    livePace.viewerMoved();
     presented.current = false;
     committedSeek.current = null;
     setRefused('');
@@ -438,6 +442,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       begin(position.current, current.selectedVersionId);
       return;
     }
+    if (['seek', 'seekBy', 'catchUp', 'pause', 'play'].includes(input.type)) livePace.viewerMoved();
     // Before the ways part: a rewind window seeks through the server and returns below.
     if (input.type === 'seek' || input.type === 'seekBy') seekReport.ask(input.reason ?? 'step', Date.now());
     else if (input.type === 'catchUp') seekReport.ask('live', Date.now());
@@ -1035,6 +1040,19 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
           if (chosen && settled === 'confirm') vela.playback.rememberTrack(chosen.sessionId, track, chosen.trackId);
         }
         if (STEPS_DOWN && !external) adjustDelivery(next);
+        // Like the picture's own recovery, these answer nobody's press: a refusal is not shown.
+        const ownCommand = () => {
+          const id = ++nextId.current;
+          livePictureCommands.current.add(id);
+          return id;
+        };
+        livePace.see(plan, next, performance.now(), {
+          pace: value => setSent({ command: { type: 'livePace', value, id: ownCommand() }, on: next.sessionId! }),
+          rejoin: seconds => {
+            seekReport.ask('recovery', Date.now());
+            setSent({ command: { type: 'seek', id: ownCommand(), seconds, local: true, liveRecovery: true }, on: next.sessionId! });
+          },
+        });
         const asleep = sleepRef.current;
         // The end came first: an end-of-item sleep has done its work (nothing follows), a timer has none left.
         if (asleep.mode !== 'off' && next.state === 'ended') setSleepState(AWAKE);

@@ -1,4 +1,5 @@
 import { KeplerVideoView, VideoPlayer } from '@amazon-devices/react-native-w3cmedia';
+import { livePaceRate } from '../../web/engine/live-behind';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
 import { randomId } from '@vela/core';
@@ -469,6 +470,9 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
                 }
                 break;
               }
+              case 'livePace':
+                if (plan.live && ready) video.playbackRate = livePaceRate(command.value);
+                break;
               case 'audio':
                 if (!plan.audioTracks.some(track => track.id === command.trackId)) throw new Error('Audio track is no longer offered');
                 send({ kind: 'tracks', audioTrackId: command.trackId }, command.id);

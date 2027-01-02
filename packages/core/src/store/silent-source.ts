@@ -48,8 +48,8 @@ export class LiveReconnect {
   }
 
   start(ask: (attempt: LiveReconnectAttempt) => Promise<void>, finishInterrupted: (error?: VelaError) => void,
-    options: { bounded?: boolean; away?: boolean; slow?: () => void } = {}): void {
-    const { bounded, away, slow } = options;
+    options: { bounded?: boolean; away?: boolean; first?: number; slow?: () => void } = {}): void {
+    const { bounded, away, first, slow } = options;
     const interval = away ? AWAY_INTERVAL : RETRY_INTERVAL;
     const rests = bounded ? FROZEN_PICTURE_RESTS : SILENT_RESTS;
     this.cancel();
@@ -138,6 +138,6 @@ export class LiveReconnect {
     };
     this.recovery = recovery;
     if (!bounded) expiry = setTimeout(finish, HOUR);
-    schedule(rests[0] * 1000);
+    schedule(first ?? rests[0] * 1000);
   }
 }

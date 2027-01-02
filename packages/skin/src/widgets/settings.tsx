@@ -213,7 +213,7 @@ function Choices({ row, scale, preferFocus }: { row: SettingRow; scale: number; 
     <View style={{ gap: 8 * scale }}>
       <Words rows={{ 'font-size': '15px', 'font-weight': '600' }}>{row.name}</Words>
       <View accessibilityRole="radiogroup" accessibilityLabel={row.name} accessibilityState={{ disabled: !row.enabled }}>
-        <FocusGroup style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 * scale }}>
+        <FocusGroup row empty={!row.enabled} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 * scale }}>
           {row.choices.map(choice => (
             <Chip key={choice.value} label={choice.label} on={choice.value === row.current} disabled={!row.enabled} height={44} scale={scale}
               preferFocus={preferFocus && choice.value === row.current} onPress={() => row.pick(choice.value)} />

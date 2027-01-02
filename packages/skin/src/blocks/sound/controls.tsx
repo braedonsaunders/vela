@@ -35,10 +35,12 @@ export function alpha(color: string, value: number): string {
 
 export const transition = (properties: string, ms = 200): ViewStyle => (web ? ({ transitionProperty: properties, transitionDuration: `${ms}ms`, transitionTimingFunction: 'cubic-bezier(0.16, 1, 0.3, 1)' } as ViewStyle) : {});
 
-/** On a TV a focus guide that keeps the remote inside a row of choices; a plain view elsewhere. */
-export function FocusGroup({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+/** On a TV a focus guide that remembers the choice the remote was on; a plain view elsewhere. A guide takes the
+ * remote even when nothing in it can, which stops the page there: `empty` takes such a group out of the way.
+ * `row` ends Left and Right at the group's own edges instead of at whatever lies that way on the page. */
+export function FocusGroup({ children, style, empty = false, row = false }: { children: ReactNode; style?: StyleProp<ViewStyle>; empty?: boolean; row?: boolean }) {
   if (!Platform.isTV) return <View style={style}>{children}</View>;
-  return <TVFocusGuideView autoFocus style={style}>{children}</TVFocusGuideView>;
+  return <TVFocusGuideView autoFocus focusable={!empty} trapFocusLeft={row} trapFocusRight={row} style={style}>{children}</TVFocusGuideView>;
 }
 
 const GLYPHS: Record<string, string[]> = {

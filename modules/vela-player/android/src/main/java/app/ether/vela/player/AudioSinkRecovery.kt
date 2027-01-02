@@ -42,6 +42,9 @@ internal class TunneledPlaybackRecovery {
     rejected = true
     return true
   }
+
+  /** A live channel that fell back plays without a tunnel from here on: a tunneled picture cannot change speed. */
+  fun leave(): Boolean = !rejected.also { rejected = true }
 }
 
 /** HDMI devices can briefly disappear after a window's display-mode request. */

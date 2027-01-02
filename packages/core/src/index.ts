@@ -137,6 +137,7 @@ export { diagnosticOffer, type DiagnosticHostFacts } from './diagnostics';
 export * from './android-update';
 export * from './android-update-controller';
 
+export { LivePace, type LivePaceDecision, type LivePaceReading } from './live/pace';
 export { FrozenLivePicture, hasLivePictureRecovery, livePictureDiagnostic, LIVE_PICTURE_REPORT_GRACE_MS, LIVE_PICTURE_TRIAL_MS, type LivePictureAction } from './live/frozen-picture';
 export { LiveReconnect, sourceSilent } from './store/silent-source';
 

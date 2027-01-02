@@ -498,6 +498,8 @@ internal class PlayerController(
             readRetry = Runnable {
               readRetry = null
               if (engine === client) {
+                // Time was lost: only a picture outside the tunnel can make it up.
+                if (plan.live && position != null) tunneledPlayback.leave()
                 client.load(url, this.plan ?: plan, position)
                 client.play(playWhenAllowed)
               }
@@ -837,6 +839,7 @@ internal class PlayerController(
         speed = value!!
         engine?.speed(speed)
       }
+      "livePace" -> engine?.livePace((command.number("value") ?: 1.0).coerceIn(1.0, 1.1).toFloat())
       "outputPreference" -> return outputPreference(command.text("value") ?: "")
       "pip" -> {
         if (!ownsDisplay || engine == null) return "Picture-in-picture is unavailable"

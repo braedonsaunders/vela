@@ -107,6 +107,7 @@ export function createHostContext(
     },
     live: {
       latency: liveLatency,
+      pace: 1,
       targetSeconds: 12,
       networkRetries: 0,
       behind: false,

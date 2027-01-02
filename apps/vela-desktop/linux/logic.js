@@ -10,7 +10,12 @@ function physicalBounds(content, rect, scale) {
 function playbackRate(plan, requested) {
   return plan?.channelId || plan?.live || plan?.livePolicy ? 1 : Math.max(.25,Math.min(4,Number.isFinite(requested) ? requested : 1));
 }
-module.exports = { acceptPlan, physicalBounds, playbackRate };
+/** The live clock while a channel makes up lost time. A bitstream to a receiver keeps its own clock. */
+function livePace(plan, requested, outputFormat) {
+  return (plan?.channelId || plan?.live) && !/^spdif-/.test(outputFormat || '') && Number.isFinite(requested)
+    ? Math.max(1, Math.min(1.1, requested)) : 1;
+}
+module.exports = { acceptPlan, physicalBounds, playbackRate, livePace };
 
 // HDMI ELD (/proc/asound/cardN/eld#D.P): the sink's own list of audio formats, from its EDID.
 const ELD_CODECS = { 0x2: 'ac3', 0x7: 'dts', 0xa: 'eac3', 0xb: 'dts-hd', 0xc: 'truehd' };

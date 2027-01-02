@@ -101,12 +101,18 @@ final class PlaybackClient {
     private var reportedStarved: Bool?
     private var subscriptions = Set<AnyCancellable>()
     private var liveRateObservation: NSKeyValueObservation?
+    /// What the live clock runs at while a channel makes up time it lost; AVPlayer's own catch-up is never used.
+    private var livePace: Float = 1
+    /// Close to the newest place AVPlayer offers. Reaching it faster than live ends the item.
+    private var atLiveEnd = false
     private var liveItemObservation: NSKeyValueObservation?
     private var displayCriteriaObservation: NSKeyValueObservation?
     private var displayObservers: [NSObjectProtocol] = []
     private var lastLiveDiagnostic = Date.distantPast
     /// The live window last emitted as `live-window`.
     private var liveWindow: LiveWindowReading?
+    /// Where the loaded media ended when AVPlayer noted that the live playlist no longer grows.
+    private var playlistStoppedAt: Double?
     private var lastCacheDiagnostic = Date.distantPast
     private var lastFormatDiagnostic = Date.distantPast
     #if os(iOS) || os(tvOS)
@@ -385,6 +391,10 @@ final class PlaybackClient {
             resetSubtitleWindow()
             drawCaptions()
         }
+        if name == "live-pace" {
+            livePace = Float(max(1, min(1.1, double)))
+            applyLivePace()
+        }
         if name == "speed" {
             rate = Float(max(0.5, min(2, double)))
             if !isLive { engine?.setRate(rate) }
@@ -392,6 +402,12 @@ final class PlaybackClient {
         }
         if name == "volume" { volume = Float(double / 100) }
         if name == "volume" { engine?.volume = outputVolume }
+    }
+    /// Writing a rate starts a paused player, so only a playing one is changed.
+    private func applyLivePace() {
+        guard isLive, let player = engine?.currentAVPlayer, player.rate > 0 else { return }
+        let pace = atLiveEnd ? 1 : livePace
+        if abs(player.rate - pace) > 0.001 { player.rate = pace }
     }
     var bufferedSeekRanges: [Range<Double>] {
         guard remoteHLS, let item = engine?.currentAVPlayer?.currentItem else { return [] }
@@ -487,6 +503,7 @@ final class PlaybackClient {
             self.remoteHLSItemStatus = nil
             self.loggedRemoteVariant = nil
             self.lastRemoteHLSItem = nil
+            self.playlistStoppedAt = nil
             self.observeHLSCaptions(nil)
             self.subscriptions.removeAll()
             #if os(iOS) || os(tvOS)
@@ -554,6 +571,12 @@ final class PlaybackClient {
                     case .ended:
                         if self.received.refusedStatus != nil {
                             Task { @MainActor [weak self] in self?.failPath() }
+                            return
+                        }
+                        // Without an end in its playlist a channel is not over. AVPlayer says so about two
+                        // minutes after it opened one whose playlist stood at that moment, with 25 s still loaded.
+                        if self.isLive, let item = self.lastRemoteHLSItem, item.duration.isIndefinite {
+                            Task { @MainActor [weak self] in self?.failPath(liveStopped: true) }
                             return
                         }
                         if self.retainPausedPicture { self.freezePicture() }
@@ -755,9 +778,9 @@ final class PlaybackClient {
                             if let target { player.currentItem?.preferredForwardBufferDuration = target }
                         }
                     }
-                    self.liveRateObservation = player.observe(\.rate, options: [.initial, .new]) { player, _ in
+                    self.liveRateObservation = player.observe(\.rate, options: [.initial, .new]) { [weak self] _, _ in
                         Task { @MainActor in
-                            if player.rate > 1 { player.rate = 1 }
+                            self?.applyLivePace()
                         }
                     }
                 }
@@ -797,8 +820,16 @@ final class PlaybackClient {
             let zero = item.currentDate().flatMap { date in
                 now.isFinite ? Date(timeIntervalSince1970: ((date.timeIntervalSince1970 - now) * 2).rounded() / 2) : nil
             }
+            // AVPlayer moves this end on with the clock even while nothing new is published.
+            var edge = CMTimeRangeGetEnd(last).seconds
+            atLiveEnd = edge - now < 1.5
+            if atLiveEnd, livePace > 1 { applyLivePace() }
+            if let stopped = playlistStoppedAt {
+                let loaded = loadedEnd(item) ?? stopped
+                if loaded > stopped + 0.5 { playlistStoppedAt = nil } else { edge = max(first.start.seconds, min(edge, loaded)) }
+            }
             // AVPlayer's recommendation is three target durations.
-            reading = LiveWindowReading(start: first.start.seconds, edge: CMTimeRangeGetEnd(last).seconds,
+            reading = LiveWindowReading(start: first.start.seconds, edge: edge,
                                         latency: latency, segment: max(2, latency / 3), source: "seekable", zero: zero)
         case .loopback, .software:
             guard engine.liveEdgeTime > 0 else { break }
@@ -1149,7 +1180,13 @@ final class PlaybackClient {
         #endif
     }
 
+    private func loadedEnd(_ item: AVPlayerItem) -> Double? {
+        item.loadedTimeRanges.map { CMTimeRangeGetEnd($0.timeRangeValue) }.filter(\.isNumeric).map(\.seconds).max()
+    }
+
     private func noteRemoteHLSReadError(_ item: AVPlayerItem) {
+        // "Playlist File unchanged for longer than 1.5 * target duration"
+        if isLive, !dead, item.errorLog()?.events.last?.errorStatusCode == -12888 { playlistStoppedAt = loadedEnd(item) }
         guard !dead, !failed, let event = item.errorLog()?.events.last,
               let status = mediaHTTPStatus(code: event.errorStatusCode, comment: event.errorComment) else { return }
         if status == 401 || status == 403 {
@@ -1194,7 +1231,7 @@ final class PlaybackClient {
         #endif
     }
 
-    private func failPath(readBudgetExpired: Bool = false, refusedStatus: Int? = nil) {
+    private func failPath(readBudgetExpired: Bool = false, refusedStatus: Int? = nil, liveStopped: Bool = false) {
         guard !dead, !failed, !reconnecting || readBudgetExpired || refusedStatus != nil else { return }
         defer { if failed { presentationTimer?.invalidate() } }
         if received.originalLost {
@@ -1233,7 +1270,7 @@ final class PlaybackClient {
             mediaHTTPStatus(code: underlyingError?.code, comment: underlyingError?.localizedDescription) ??
             mediaHTTPStatus(code: typedHTTPCode, comment: remoteHLS ? failure?.message : nil)
         let ioCodes = [-110, -104, -1001, -1005, -1009, -1004]
-        let retryRead = readBudgetExpired || (httpStatus.map(transientMediaHTTPStatus) ??
+        let retryRead = readBudgetExpired || liveStopped || (httpStatus.map(transientMediaHTTPStatus) ??
             (ioCodes.contains(Int(failure?.underlyingCode ?? 0)) || ioCodes.contains(Int(failure?.ffmpegErrorCode ?? 0))))
         if retryRead, !readBudgetExpired, let url {
             let now = ProcessInfo.processInfo.systemUptime

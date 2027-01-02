@@ -420,9 +420,9 @@ function heroAction(hero: WireHero, rows: WireRow[]): HeroAction {
 
 /** The viewer's avatar at a top-bar size. Only the server's own origin serves it, and an image
  * that is not there leaves the initial in its place. */
-export function viewerAvatar(avatar: ArtworkRef | undefined, images?: Images): string {
+export function viewerAvatar(avatar: ArtworkRef | undefined, images?: Images, size = 96): string {
   if (!avatar?.sizes?.length) return '';
-  const url = artworkURL(avatar, 96, 96, images);
+  const url = artworkURL(avatar, size, size, images);
   if (!url) return '';
   if (!images) return url;
   try {

@@ -72,4 +72,16 @@ test('TV remote opens one live channel row and traverses both picture panels', a
   await expect.poll(focus).toBe('player-live-channel-0');
   await page.keyboard.press('ArrowLeft');
   await expect.poll(focusedRow).toBe('guide-rail-channel-1');
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => panel.count()).toBe(0);
+
+  // Over the bare picture too the list has the remote, and keeps it after the controls have come up behind it.
+  await expect.poll(() => page.locator('[data-player-focus-zone][inert]').count(), { timeout: 20_000 }).toBe(2);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(focusedRow).toBe('guide-rail-channel-1');
+  await page.waitForTimeout(1000);
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(focusedRow).toBe('guide-rail-channel-2');
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => panel.count()).toBe(0);
 });

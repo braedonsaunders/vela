@@ -403,12 +403,15 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         retainPosition: true, restoreSelection: true, startsAt: model.startsAt }));
     },
     tvPlace: () => {
-      const window = screenWindow();
-      return { channel: nativeChannel.current, minute: time.current, left: window.from, topRow: window.visibleFirst ?? window.first };
+      // `viewport` may still be the window a drawing bucket began with.
+      const window = androidTV ? liveViewport.current : screenWindow();
+      return { channel: nativeChannel.current, minute: time.current, left: window.from, startsAt: model.startsAt, topRow: window.visibleFirst ?? window.first };
     },
     returnTvPlace(place) {
       const channel = rowIndex.current.has(place.channel) ? place.channel : rows[0]?.id;
-      if (channel) enter(channel, place.minute, true, place.left, false, false, place.topRow);
+      // Earlier days may have arrived under the panel: the same minute then counts from another start.
+      const shift = place.startsAt === undefined || model.startsAt === undefined ? 0 : (place.startsAt - model.startsAt) / 60_000;
+      if (channel) enter(channel, place.minute + shift, true, place.left + shift, false, false, place.topRow);
       else enter(undefined, undefined, true, undefined, true);
     },
     tvHasFocus: () => tvFocused.current,
@@ -509,7 +512,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       return day.offset === model.day ? { ...day, label: model.dayLabel } : day;
     }),
   [cornerCount, slimCorner, model.day, model.dayLabel, model.startsAt, firstDay, lastDay, locale]);
-  const nameMotion = !props.still && !props.lite;
+  const nameMotion = !props.still;
   const deltaRows = Surface.rowDeltas === true && !nowList;
   const prepared = useMemo(() => deltaRows ? androidGuideRowCache(look, small, touch, scale, row, startsAt, Surface.compactListings, wideTouchRunway || androidTV) : undefined,
     [deltaRows, look, small, touch, scale, row, startsAt, locale, Surface.compactListings, wideTouchRunway, androidTV]);
@@ -719,7 +722,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
           requestedMinute: v.requestedMinute == null ? v.requestedMinute : v.requestedMinute + shift };
       }
     }
-    if (androidTouch || rowBudget !== undefined) liveViewport.current = v;
+    if (androidTouch || androidTV || rowBudget !== undefined) liveViewport.current = v;
     const first = nativeGuideWindowStart(v, rowIndex.current);
     if (appleTV) {
       const previous = lastPaintRow.current;

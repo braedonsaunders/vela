@@ -70,7 +70,8 @@ export const NativeList: ComponentType<NativeListProps> | undefined = Surface ? 
     onRowMenu: onRowMenu && (event => onRowMenu(event.nativeEvent)),
     onRowAction: onRowAction && (event => onRowAction(event.nativeEvent)),
     onRowFocus: onRowFocus && (event => onRowFocus(event.nativeEvent)),
-    onClose, immediateFocus, sideKeys: !!onSide, onSide: onSide && (event => onSide(event.nativeEvent.side)),
+    // Without the event: a caller may take an optional argument of its own.
+    onClose: onClose && (() => onClose()), immediateFocus, sideKeys: !!onSide, onSide: onSide && (event => onSide(event.nativeEvent.side)),
     onWindow: onWindow && (event => onWindow(event.nativeEvent)),
   });
 }) : undefined;

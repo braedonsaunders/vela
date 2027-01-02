@@ -20,3 +20,8 @@ export function liveLag(edge: number | null, start: number | null, targetSeconds
   if (start !== null && position < start - 1) return null;
   return Math.max(0, edge - targetSeconds - position);
 }
+
+/** What an engine may run a live clock at while a channel makes up lost time: never slower, never noticeably faster. */
+export function livePaceRate(value: number): number {
+  return Number.isFinite(value) ? Math.min(1.1, Math.max(1, value)) : 1;
+}

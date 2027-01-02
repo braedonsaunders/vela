@@ -1053,6 +1053,11 @@ final class PlaybackSession {
             guard let seconds = number(command["seconds"]) else {
                 return "seek needs seconds"
             }
+            // A repair goes forward. Held inside the window, one past its edge would show the last seconds again.
+            if command["liveRecovery"] as? Bool == true, plan?.isLive == true, let window = state.live,
+               let target = LiveTimeline.clamp(seconds, in: window), target <= state.position {
+                return "No newer live media"
+            }
             if command["local"] as? Bool == true, awaitedSeek == nil, seconds.isFinite,
                player?.bufferedSeekRanges.contains(where: { $0.contains(timeline.mediaTime(seconds)) }) == true {
                 seek(to: seconds)
@@ -1086,6 +1091,9 @@ final class PlaybackSession {
             }
             // The quality menu can retry the active path if its decoded output differs from the offer.
             report.sessionCommand(["kind": "switch", "pathId": pathId, "atSeconds": state.position])
+        case "livePace":
+            guard plan?.isLive == true, let value = number(command["value"]) else { return nil }
+            player?.set("live-pace", double: value)
         case "speed":
             guard plan?.isLive != true else {
                 return "Live playback speed is managed automatically"

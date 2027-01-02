@@ -80,6 +80,8 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
   }), []);
   const pictureInPictureWindow = pip.active && pip.resizes;
   const promoted = useRef<string | null>(null);
+  /** The session whose picture already has the screen while the guide and the watch page catch up. */
+  const [grown, setGrown] = useState<string | null>(null);
   const lastCommandId = useRef(0);
   const previewSnapshot = useRef<Snapshot | null>(null);
   const slotClear = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -116,6 +118,7 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
     promote: (channel: string, includeHidden = false) => {
       if (drawn.current?.channel !== channel || !drawn.current.shown && !includeHidden) return false;
       promoted.current = drawn.current.session;
+      setGrown(drawn.current.session);
       return true;
     },
   }));
@@ -125,7 +128,7 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
   const geometry = useMemo(() => ({}), [layout, width, height, insets?.top, insets?.bottom,
     insets?.left, insets?.right, watching, pip.active, pip.resizes]);
   const previewShown = !!preview?.shown && !covered && !tile.fullscreen;
-  const previewPositioned = previewShown && preview?.geometry === geometry;
+  const previewPositioned = previewShown && grown !== tile.plan?.sessionId && preview?.geometry === geometry;
   const pipHeld = live?.controller.guidePictureInPictureHeld === true;
   const retainsPresentedSession = live?.controller.guidePreviewRetained === true &&
     retainedSession.current !== undefined && retainedSession.current === tile.plan?.sessionId;
@@ -152,9 +155,10 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
     drawn.current = Player && !tile.fullscreen && plan
       ? { channel: tile.channelId, session: plan.sessionId, shown: previewShown } : null;
   }, [Player, plan, previewShown, tile.channelId, tile.fullscreen, watch]);
+  useEffect(() => { if (tile.fullscreen) setGrown(null); }, [tile.fullscreen]);
   const watchView = watch?.view;
-  const previewSurface = !watch && !tile.fullscreen && !pictureInPictureWindow;
-  const heldWatch = tile.fullscreen && !!plan;
+  const heldWatch = !!plan && (tile.fullscreen || grown === plan.sessionId);
+  const previewSurface = !watch && !heldWatch && !tile.fullscreen && !pictureInPictureWindow;
   const retainedFrame = useRef<Preview | null>(null);
   if (preview) retainedFrame.current = preview;
   const previewFrame = preview ?? retainedFrame.current;
@@ -195,13 +199,15 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
       {children}
       {layered && <View testID="shared-picture" collapsable={false} pointerEvents={Platform.isTV && !watch ? 'none' : 'box-none'}
         style={fitted ? { position: 'absolute', ...fitted, zIndex: 1 } : [StyleSheet.absoluteFill, { zIndex: 1 }]}>
-        <View pointerEvents="none" collapsable={false} style={[
+        {/* One flat style: React Native compares lists entry by entry, and the picture that grows would lose the
+            edges the preview had unset, and stand at no size at all until the watch page is built. */}
+        <View pointerEvents="none" collapsable={false} style={StyleSheet.flatten([
           StyleSheet.absoluteFill,
           !pictureInPictureWindow && watch?.frame,
           previewSurface && previewFrame && { right: undefined, bottom: undefined, ...previewAt(previewFrame.frame), borderRadius: previewFrame.radius * previewFrame.scale },
           { overflow: 'hidden', opacity: previewPositioned || heldWatch || watch || pictureInPictureWindow ? 1 : 0,
             backgroundColor: heldWatch || watch || pictureInPictureWindow ? '#000' : undefined },
-        ]}>
+        ])}>
           {[heldPlayer, player]}
         </View>
         {previewPositioned && !pictureInPictureWindow && preview && <View pointerEvents="box-none" style={{ position: 'absolute', ...previewAt(preview.frame), ...(preview.scale !== 1 && {

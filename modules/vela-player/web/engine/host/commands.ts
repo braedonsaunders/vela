@@ -10,7 +10,8 @@ import { playMedia, pauseMedia } from './transport';
 import { loadSession } from './session';
 import { readPosition, readDuration } from './position';
 import { publishHostState, emitHostEvent } from './events';
-import { catchUpTarget } from './live';
+import { adaptLive, catchUpTarget } from './live';
+import { livePaceRate } from '../live-behind';
 import { defaultPlaybackSound, readSavedPlaybackSound, saveVolume, pipCapabilities, fullscreenAvailable } from './platform';
 
 export function setSoundPersistence(context: HostContext, persist: boolean) {
@@ -110,6 +111,11 @@ export async function executeCommand(context: HostContext, command: Command) {
         if (!Number.isFinite(command.value) || command.value < 0 || command.value > 1)
           throw new Error('Volume outside 0–1');
         applyPlaybackSound(context, { volume: command.value, ...(command.value > 0 ? { muted: false } : {}) });
+        break;
+      case 'livePace':
+        if (!context.session.current?.live) break;
+        context.live.pace = livePaceRate(command.value);
+        adaptLive(context);
         break;
       case 'speed':
         if (context.session.current?.live) throw new Error('Live playback speed is managed automatically');
