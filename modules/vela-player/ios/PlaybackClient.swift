@@ -109,6 +109,8 @@ final class PlaybackClient {
     private var lastLiveDiagnostic = Date.distantPast
     /// The live window last emitted as `live-window`.
     private var liveWindow: LiveWindowReading?
+    /// Where the loaded media ended when AVPlayer noted that the live playlist no longer grows.
+    private var playlistStoppedAt: Double?
     private var lastCacheDiagnostic = Date.distantPast
     private var lastFormatDiagnostic = Date.distantPast
     #if os(iOS) || os(tvOS)
@@ -498,6 +500,7 @@ final class PlaybackClient {
             self.remoteHLSItemStatus = nil
             self.loggedRemoteVariant = nil
             self.lastRemoteHLSItem = nil
+            self.playlistStoppedAt = nil
             self.observeHLSCaptions(nil)
             self.subscriptions.removeAll()
             #if os(iOS) || os(tvOS)
@@ -808,8 +811,14 @@ final class PlaybackClient {
             let zero = item.currentDate().flatMap { date in
                 now.isFinite ? Date(timeIntervalSince1970: ((date.timeIntervalSince1970 - now) * 2).rounded() / 2) : nil
             }
+            // AVPlayer moves this end on with the clock even while nothing new is published.
+            var edge = CMTimeRangeGetEnd(last).seconds
+            if let stopped = playlistStoppedAt {
+                let loaded = loadedEnd(item) ?? stopped
+                if loaded > stopped + 0.5 { playlistStoppedAt = nil } else { edge = max(first.start.seconds, min(edge, loaded)) }
+            }
             // AVPlayer's recommendation is three target durations.
-            reading = LiveWindowReading(start: first.start.seconds, edge: CMTimeRangeGetEnd(last).seconds,
+            reading = LiveWindowReading(start: first.start.seconds, edge: edge,
                                         latency: latency, segment: max(2, latency / 3), source: "seekable", zero: zero)
         case .loopback, .software:
             guard engine.liveEdgeTime > 0 else { break }
@@ -1160,7 +1169,13 @@ final class PlaybackClient {
         #endif
     }
 
+    private func loadedEnd(_ item: AVPlayerItem) -> Double? {
+        item.loadedTimeRanges.map { CMTimeRangeGetEnd($0.timeRangeValue) }.filter(\.isNumeric).map(\.seconds).max()
+    }
+
     private func noteRemoteHLSReadError(_ item: AVPlayerItem) {
+        // "Playlist File unchanged for longer than 1.5 * target duration"
+        if isLive, !dead, item.errorLog()?.events.last?.errorStatusCode == -12888 { playlistStoppedAt = loadedEnd(item) }
         guard !dead, !failed, let event = item.errorLog()?.events.last,
               let status = mediaHTTPStatus(code: event.errorStatusCode, comment: event.errorComment) else { return }
         if status == 401 || status == 403 {
