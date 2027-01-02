@@ -43,9 +43,10 @@ const Button = available
 
 export const NativeControlsButton: ControlsButtonView | undefined = Button
   ? forwardRef<ButtonHandle, NativeControlsButtonProps>(function NativeControlsButton({ model, ...props }, ref) {
-    const { ink, accent, hover, popover, ...data } = model;
+    const { ink, accent, hover, popover, card, ...data } = model;
     const payload = usePayload(JSON.stringify({
       ...data, ink: processColor(ink), accent: processColor(accent), hover: processColor(hover), popover: processColor(popover),
+      card: card && { fill: processColor(card.fill), focus: processColor(card.focus) },
     }));
     return createElement(Button, { ...props, ref, payload });
   }) : undefined;

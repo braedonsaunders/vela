@@ -37,6 +37,9 @@ public final class VelaControlsModule: Module {
             Prop("payload") { (view: NativeControlsButton, value: String) in view.submit(value) }
             Prop("preferred") { (view: NativeControlsButton, value: Bool) in view.prefer(value) }
             Prop("diagnostics") { (view: NativeControlsButton, value: Bool) in view.diagnostics = value }
+            #if os(tvOS)
+            Prop("nextDown") { (view: NativeControlsButton, value: Int?) in view.setNextDown(value) }
+            #endif
             AsyncFunction("focusControl") { (view: NativeControlsButton) in view.focusControl() }
         }
     }

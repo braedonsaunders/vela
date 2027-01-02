@@ -1,5 +1,5 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { findNodeHandle, Platform, Text, View } from 'react-native';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { findNodeHandle, Platform, Text, View, type ViewStyle } from 'react-native';
 import { guideClockChannel, guideClockEpoch, guideClockRows, guideFavouriteRows, guideGroupRows, guideRowById, msg, projectedGuideGroup, type GuideChannel } from '@vela/core';
 import { useHost } from '../../host';
 import { isTvFormFactor } from '../../tv-focus';
@@ -13,7 +13,8 @@ import { restoreTvPanelFocus } from '../guide/tv-panel-focus';
 import { TvLivePanel } from '../guide/tv-panel';
 import type { PlayerLook } from './look';
 import { TvChannelName } from './tv-channel-name';
-import { focusPlayerButton } from './button';
+import { focusPlayerButton, NativePlayerCard, PLAYER_CARD_OUTLINE } from './button';
+import type { ControlsButtonView } from './native-controls-contract';
 import { namedTarget } from '../../escape';
 import { PICTURE_TEST_ID, SCRUBBER_TEST_ID } from './remote-actions';
 import { recentLiveChannels, tvLivePanelKey, tvLivePlayerAction, type TvLivePanelKind } from './tv-live-keys';
@@ -118,12 +119,14 @@ function channelDescription(row: GuideChannel, epoch: number | undefined) {
     detail: now.now, progress: now.nowProgress / 100 };
 }
 
-export function TvLivePlayerRow({ channel, remote, bottom, look, timelineNode, onEntryNode }: {
+export function TvLivePlayerRow({ channel, remote, bottom, look, timelineNode, onEntryNode, Card }: {
   channel: string; remote: TvLivePlayer; bottom: number; look: PlayerLook;
   /** The timeline below the cards: a TV that goes to the nearest middle would pass over so wide a bar. */
   timelineNode?: number;
   /** The card the timeline's own move up goes to, for the same reason. */
   onEntryNode(node: number | undefined): void;
+  /** The host's own control, where it has one. */
+  Card?: ControlsButtonView;
 }) {
   const controller = useLiveContext()?.controller;
   const guide = useLiveView().guide;
@@ -146,20 +149,36 @@ export function TvLivePlayerRow({ channel, remote, bottom, look, timelineNode, o
   // These cards lie on the picture: the guide's highlights are thin inks and need the card under them.
   const focusFill = composite(guideLook.cellHover, look.popover);
   const channelFill = composite(guideLook.railOn, look.popover);
-  const focus = (id: string, name: string) => { setSelected(name); remote.noteRowFocus(id); };
+  const moved = (id: string, name: string, focused: boolean) => {
+    if (focused) { setSelected(name); remote.noteRowFocus(id); }
+    else { setSelected(current => current === name ? '' : current); remote.noteRowBlur(id); }
+  };
+  const card = (id: string, { name, label, lit, pick, style }: {
+    /** The channel whose name slides while the card has the remote. */
+    name: string; label: string; lit?: boolean; pick(): void; style: ViewStyle & { paddingHorizontal: number; paddingVertical?: number };
+  }, children: ReactNode) => {
+    const fill = lit ? channelFill : look.popover;
+    const box: ViewStyle = { flex: 1, minWidth: 0, justifyContent: 'center', ...style };
+    return Card ? <NativePlayerCard key={id} Surface={Card} look={look} id={id} label={label} fill={fill} focusFill={focusFill}
+      nextDown={timelineNode} onFocusChange={focused => moved(id, name, focused)} onPress={pick}
+      style={{ ...box, paddingHorizontal: style.paddingHorizontal + PLAYER_CARD_OUTLINE, paddingVertical: (style.paddingVertical ?? 0) + PLAYER_CARD_OUTLINE }}>
+      {children}
+    </NativePlayerCard> : <Press key={id} testID={id} focusID={id} nativeID={name ? railId(name) : undefined} nextFocusDown={timelineNode}
+      label={label} onFocus={() => moved(id, name, true)} onBlur={() => moved(id, name, false)} onPress={pick}
+      style={({ focused }) => ({
+        ...box, borderWidth: PLAYER_CARD_OUTLINE, borderRadius: look.radiusControl,
+        borderColor: focused ? look.accent : 'transparent', backgroundColor: focused ? focusFill : fill,
+      })}>{children}</Press>;
+  };
   return <View ref={root} testID="player-live-channel-row" pointerEvents="box-none" style={{
     position: 'absolute', left: look.gutter, right: look.gutter, bottom, height: liveRowHeight(look),
     flexDirection: 'row', gap: look.size(8), zIndex: 3,
   }}>
-    {tiles.map((item, i) => <Press key={item.id} testID={`${ROW_PREFIX}${i}`} focusID={`${ROW_PREFIX}${i}`} nativeID={railId(item.id)} nextFocusDown={timelineNode}
-      label={[item.title, item.detail].filter(Boolean).join(', ')}
-      onFocus={() => focus(`${ROW_PREFIX}${i}`, item.id)} onBlur={() => { setSelected(current => current === item.id ? '' : current); remote.noteRowBlur(`${ROW_PREFIX}${i}`); }}
-      onPress={() => controller.pickWatchChannel(item.id, channel)}
-      style={({ focused }) => ({
-        flex: 1, minWidth: 0, paddingHorizontal: look.size(10), paddingVertical: look.size(6), justifyContent: 'center', gap: look.size(3),
-        borderWidth: 2, borderRadius: look.radiusControl, borderColor: focused ? look.accent : 'transparent',
-        backgroundColor: focused ? focusFill : item.id === channel ? channelFill : look.popover,
-      })}>
+    {tiles.map((item, i) => card(`${ROW_PREFIX}${i}`, {
+      name: item.id, label: [item.title, item.detail].filter(Boolean).join(', '), lit: item.id === channel,
+      pick: () => controller.pickWatchChannel(item.id, channel),
+      style: { paddingHorizontal: look.size(10), paddingVertical: look.size(6), gap: look.size(3) },
+    }, <>
       <TvChannelName name={item.title} id={item.id} font={look.text(14, 650)} focused={selected === item.id} still={env.still} />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: look.size(6), minWidth: 0 }}>
         <LogoTile look={guideLook} logo={item.image} name={item.title} channelId={item.id}
@@ -169,13 +188,10 @@ export function TvLivePlayerRow({ channel, remote, bottom, look, timelineNode, o
       <View style={{ height: 2, backgroundColor: look.track }}>
         <View style={{ height: 2, width: `${Math.min(1, Math.max(0, item.progress)) * 100}%`, backgroundColor: look.accent }} />
       </View>
-    </Press>)}
-    <Press testID={TO_GUIDE} focusID={TO_GUIDE} nextFocusDown={timelineNode} label={msg('live.guide')} onFocus={() => focus(TO_GUIDE, '')} onBlur={() => remote.noteRowBlur(TO_GUIDE)}
-      onPress={() => controller.openWatchGuide()} style={({ focused }) => ({
-        flex: 1, minWidth: 0, paddingHorizontal: 12, justifyContent: 'center', alignItems: 'center',
-        borderRadius: look.radiusControl, borderWidth: 2, borderColor: focused ? look.accent : 'transparent',
-        backgroundColor: focused ? focusFill : look.popover,
-      })}><Text numberOfLines={1} style={look.text(14, 650)}>{msg('live.guide')}</Text></Press>
+    </>))}
+    {card(TO_GUIDE, { name: '', label: msg('live.guide'), pick: () => controller.openWatchGuide(),
+      style: { paddingHorizontal: 12, alignItems: 'center' } },
+    <Text numberOfLines={1} style={look.text(14, 650)}>{msg('live.guide')}</Text>)}
   </View>;
 }
 

@@ -62,6 +62,45 @@ export function ChromeButton(props: Props) {
   return Surface && props.testID ? <NativeChromeButton {...props} Surface={Surface} /> : <ReactChromeButton {...props} />;
 }
 
+/** The view of a native control, known to the player's focus by its name. */
+function useNativeControl(testID: string | undefined, disabled?: boolean,
+  rowFocus?: ((id: string, event: RowFocusEvent) => void) | null, buttonRef?: RefObject<Focusable | null>) {
+  const release = useRef<() => void>(undefined);
+  return useCallback((target: React.ComponentRef<typeof View> & { focusControl(): void } | null) => {
+    release.current?.();
+    if (testID && !disabled) rowFocus?.(testID, target ? 'attach' : 'detach');
+    const handle = target && Object.assign(target, { requestTVFocus: () => target.focusControl() });
+    if (buttonRef) buttonRef.current = disabled ? null : handle;
+    release.current = !handle || disabled ? undefined : focusTarget(testID)(handle);
+  }, [buttonRef, disabled, rowFocus, testID]);
+}
+
+/** A card over the picture that the host draws: its highlight moves with the remote, not with the app's next render. */
+export function NativePlayerCard({ Surface, look, id, label, fill, focusFill, nextDown, style, onFocusChange, onPress, children }: {
+  Surface: NonNullable<React.ContextType<typeof NativeButtons>>; look: PlayerLook; id: string; label: string;
+  fill: string; focusFill: string; nextDown?: number; style: ViewStyle;
+  onFocusChange(focused: boolean): void; onPress(): void; children: ReactNode;
+}) {
+  const ref = useNativeControl(id);
+  const model = useMemo(() => ({
+    ink: look.ink, accent: look.accent, hover: look.controlHover, popover: look.popover,
+    tooltip: false, tooltipSize: look.size(12), label, id, radius: look.radiusControl, face: 0,
+    outlineWidth: PLAYER_CARD_OUTLINE, outlineOffset: 0, filled: false, selected: false, disabled: false,
+    tv: look.tv, still: look.still, card: { fill, focus: focusFill },
+  }), [look, label, id, fill, focusFill]);
+  return (
+    <Surface ref={ref} testID={id} preferred={false} nextDown={nextDown} model={model} style={style}
+      diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'}
+      onControlFocus={({ nativeEvent: { focused } }) => onFocusChange(focused)}
+      onControlPress={event => { if (event.nativeEvent.id === id) onPress(); }}>
+      {children}
+    </Surface>
+  );
+}
+
+/** The width of a card's outline, which its contents leave room for. */
+export const PLAYER_CARD_OUTLINE = 2;
+
 function NativeChromeButton({
   Surface, look, icon, leading, stepSeconds, roomy, label, text, onPress, onActivate, primary, disabled,
   selected, compact, size, face: faceSize, preferred, testID, onFocusChange, nextFocusForward, buttonRef,
@@ -72,14 +111,7 @@ function NativeChromeButton({
   const box = look.size(size ?? (primary ? 52 : PLAYER_BUTTON_WIDTH));
   const face = faceSize !== undefined ? look.size(faceSize) : compact && !look.tv ? look.size(COMPACT_FACE) : box;
   const outline = focusOutline(look.tv, look.size, face, box, inside);
-  const release = useRef<() => void>(undefined);
-  const ref = useCallback((target: React.ComponentRef<typeof View> & { focusControl(): void } | null) => {
-    release.current?.();
-    if (testID && !disabled) rowFocus?.(testID, target ? 'attach' : 'detach');
-    const handle = target && Object.assign(target, { requestTVFocus: () => target.focusControl() });
-    if (buttonRef) buttonRef.current = disabled ? null : handle;
-    release.current = !handle || disabled ? undefined : focusTarget(testID)(handle);
-  }, [buttonRef, disabled, rowFocus, testID]);
+  const ref = useNativeControl(testID, disabled, rowFocus, buttonRef);
   const contents = (ink: string) => (
     <>
       {leading ? leading(ink) : <PlayerIcon name={icon} stepSeconds={stepSeconds} size={look.size(text ? 18 : 22)} color={ink} />}

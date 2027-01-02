@@ -67,12 +67,15 @@ export interface ControlsButtonLook {
   label: string;
   id: string;
   toggle?: { session: string; source: number };
+  /** A card: it fills its whole box, keeps its contents as they are and wears the outline inside its edge. */
+  card?: { fill: string; focus: string };
 }
 
 export interface NativeControlsButtonProps extends ViewProps {
   model: ControlsButtonLook;
   preferred: boolean;
   nextForward?: number;
+  nextDown?: number;
   diagnostics: boolean;
   onControlFocus(event: { nativeEvent: { focused: boolean } }): void;
   onControlPress(event: { nativeEvent: { id: string; paused?: boolean } }): void;

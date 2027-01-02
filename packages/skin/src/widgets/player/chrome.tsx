@@ -1430,7 +1430,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           overlaySwitches={surfaces.switches}
         />
       </View>
-      {liveChannelRow ? <TvLivePlayerRow look={look} channel={live.channelId} remote={liveRemote} bottom={liveRowBottom} timelineNode={timelineNode} onEntryNode={setLiveRowNode} /> : null}
+      {liveChannelRow ? <TvLivePlayerRow look={look} channel={live.channelId} remote={liveRemote} bottom={liveRowBottom} timelineNode={timelineNode} onEntryNode={setLiveRowNode} Card={state.NativeControlsButton} /> : null}
       {liveRemote.panel ? <TvLivePlayerPanels channel={live.channelId} remote={liveRemote} /> : null}
       {/* Single paused accessory row directly above the timeline (Info | Chapters | Up next | Cast).
           Keep it above the transport fade without an elevated full-frame wrapper covering the timeline. */}
