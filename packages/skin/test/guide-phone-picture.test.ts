@@ -76,7 +76,8 @@ test('the root picture provider renders the app shell before a preview or watch 
     render.exited, new Response(render.stdout).text(), new Response(render.stderr).text(),
   ]);
   expect(status, errors).toBe(0);
-  expect(markup).toContain('<main>Vela app shell</main>');
+  // Nothing lies over the shell: tvOS 27 refuses the remote every control under a layer, an empty one too.
+  expect(markup).toBe('<div><main>Vela app shell</main></div>\n');
 });
 
 test('expanding the touch guide keeps the same player even when the preview is muted', () => {
