@@ -22,7 +22,7 @@ import { HostContext, useHost, type WidgetProps } from '../../host';
 import { hasBackPressPhases, isTvFocus, isTvFormFactor, systemTvFocus } from '../../tv-focus';
 import { sameGuidePreview, type LiveController, type LiveView } from './controller';
 import { ChannelSearchField, DayChips, DayMenu, FilterMenu, GuideChoiceButton, IconButton, NowChip, PHONE_CONTROL, Segments, TouchGuideToolbar, channelFilterOptions, filterLabel } from './controls-bar';
-import { filterGuideChannels, gutter, keeps, programmeAt, keptGuideRows, rowHeight, wideGuideSearchControls, type ChannelFilter } from './geometry';
+import { indexGuideChannelSearch, searchGuideChannelIndex, gutter, keeps, programmeAt, keptGuideRows, rowHeight, wideGuideSearchControls, type ChannelFilter } from './geometry';
 import { guideHeaderLayout } from './preview-layout';
 import { GuideGrid, type GridHandle, type GridProps } from './grid';
 import { guideFavouriteRows, guideGroupRows, projectedGuideGroup, guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow } from '@vela/core';
@@ -339,7 +339,13 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   }, [listingRows, filter, tabOn, handOff?.channelId, choiceTouched, tvGroupIndex]);
   const filteredBaseRows = useMemo(() => tvGroups.filter !== undefined && tvGroups.filter !== 'listed'
     ? rowsForGroup(tvGroups.filter) : committedRows, [tvGroups.filter, listingRows, tabOn, tvGroupIndex, committedRows]);
-  const rows = useMemo(() => filterGuideChannels(filteredBaseRows, channelQuery, model.guides), [filteredBaseRows, channelQuery, model.guides]);
+  const channelSearchActive = !!channelQuery.trim();
+  const guideSearchIndex = useMemo(() => channelSearchActive
+    ? indexGuideChannelSearch(filteredBaseRows, model.guides) : undefined,
+  [filteredBaseRows, model.guides, channelSearchActive]);
+  const rows = useMemo(() => channelSearchActive && guideSearchIndex
+    ? searchGuideChannelIndex(guideSearchIndex, channelQuery) : filteredBaseRows,
+  [guideSearchIndex, channelSearchActive, channelQuery, filteredBaseRows]);
   const nativeGroupControls = Surface?.nativeGroups === true && rows.length > 0;
   const groupPanel = useGuideGroupPanel(phone && visible && !nativeGroupControls, groupWidth, still);
   const shownFilter = fallsBack ? 'all' as ChannelFilter : filter;
@@ -362,13 +368,19 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const listPresented = visible && !panelOpen && !!view.guide && (!showGrid || !rows.length);
   useEffect(() => listPresented ? controller.presentChannelList() : undefined, [controller, listPresented]);
   const blankLineup = guideRowsBasis(listingRows)?.base;
-  const nowLineup = useMemo(() => {
-    if (showGrid || !blankLineup || shownFilter === 'listed') return undefined;
-    const base = pinned
+  const nowBase = useMemo(() => {
+    if (!blankLineup || showGrid || shownFilter === 'listed') return undefined;
+    return pinned
       ? blankLineup.filter(channel => keeps(channel, shownFilter, shownTab) || channel.id === pinned)
       : keptGuideRows(blankLineup, shownFilter, shownTab);
-    return filterGuideChannels(base, channelQuery, model.guides);
-  }, [showGrid, blankLineup, shownFilter, shownTab, pinned, channelQuery, model.guides]);
+  }, [blankLineup, showGrid, shownFilter, shownTab, pinned]);
+  const nowSearchIndex = useMemo(() => channelSearchActive && nowBase
+    ? indexGuideChannelSearch(nowBase, model.guides) : undefined,
+  [nowBase, model.guides, channelSearchActive]);
+  const nowLineup = useMemo(() => {
+    return nowBase && channelSearchActive && nowSearchIndex
+      ? searchGuideChannelIndex(nowSearchIndex, channelQuery) : nowBase;
+  }, [nowBase, nowSearchIndex, channelSearchActive, channelQuery]);
   const gridInstance = shownVisit.mountKey;
   const [shownWindow, setShownWindow] = useState<{ instance: number; day: number }>();
   const viewportDay = shownWindow?.instance === gridInstance ? shownWindow.day : undefined;

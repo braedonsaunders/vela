@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { GuideChannel, GuideProgramme } from '@vela/core';
-import { filterGuideChannels, matchesChannelSearch, wideGuideSearchControls } from '../src/widgets/guide/geometry';
+import { filterGuideChannels, indexGuideChannelSearch, matchesChannelSearch, searchGuideChannelIndex, wideGuideSearchControls } from '../src/widgets/guide/geometry';
 
 function programme(overrides: Partial<GuideProgramme> = {}): GuideProgramme {
   return {
@@ -125,16 +125,63 @@ test('matches the current programme episode and genre shown for a live channel',
   expect(filterGuideChannels([airing], 'documentary').map(c => c.id)).toEqual(['5']);
 });
 
-test('matches loaded EPG programme name, episode, summary, genre, and rating', () => {
+test('matches loaded EPG programme name, episode, and genre without broad summary or rating matches', () => {
   expect(filterGuideChannels(sample, 'chiefs bills', guides).map(c => c.id)).toEqual(['1']);
-  expect(filterGuideChannels(sample, 'elland road', guides).map(c => c.id)).toEqual(['4']);
+  expect(filterGuideChannels(sample, 'elland road', guides)).toEqual([]);
   expect(filterGuideChannels(sample, 'football', guides).map(c => c.id)).toEqual(['1']);
-  expect(filterGuideChannels(sample, 'tv-pg', guides).map(c => c.id)).toEqual(['4']);
+  expect(filterGuideChannels(sample, 'tv-pg', guides)).toEqual([]);
 });
 
-test('supports cross-field multi-token queries', () => {
+test('supports multi-token matches across identity and programme fields', () => {
   expect(filterGuideChannels(sample, 'usa soccer', guides).map(c => c.id)).toEqual(['4']);
   expect(filterGuideChannels(sample, '101 sportscenter', guides).map(c => c.id)).toEqual(['1']);
+  expect(filterGuideChannels(sample, 'sports football', guides).map(c => c.id)).toEqual(['1']);
+});
+
+test('returns identity and high-signal programme matches while ignoring summary-only mentions', () => {
+  const channels = [
+    channel('cnn', 'CNN', '200'),
+    channel('hln', 'HLN', '201', { programmes: [programme({ summary: 'CNN breaking news coverage' })] }),
+    channel('discovery', 'Discovery Channel', '202'),
+    channel('trek', 'Other Channel', '203', { programmes: [programme({ name: 'Star Trek: Discovery' })] }),
+  ];
+  expect(filterGuideChannels(channels, 'cnn').map(c => c.id)).toEqual(['cnn']);
+  expect(filterGuideChannels(channels, 'discovery').map(c => c.id)).toEqual(['discovery', 'trek']);
+});
+
+test('programme search falls back when no channel identity matches', () => {
+  const channels = [channel('local', 'Local One', '501', {
+    programmes: [programme({ name: 'Mystery at Noon' })],
+  })];
+  expect(filterGuideChannels(channels, 'mystery noon').map(c => c.id)).toEqual(['local']);
+});
+
+test('reuses a normalized index for repeated queries across a large lineup', () => {
+  const channels = Array.from({ length: 1200 }, (_, i) => channel(`ch-${i}`, `Channel ${i}`, `${i + 1}`, {
+    number: `${9000 + i}`,
+    group: i % 2 ? 'Sports' : 'News',
+    programmes: [programme({ name: `Show ${i}`, summary: `Episode detail ${i}` })],
+  }));
+  const index = indexGuideChannelSearch(channels, guides);
+  expect(searchGuideChannelIndex(index, 'channel 1199').map(c => c.id)).toEqual(['ch-1199']);
+  expect(searchGuideChannelIndex(index, '9112').map(c => c.id)).toEqual(['ch-112']);
+  expect(searchGuideChannelIndex(index, 'show 812').map(c => c.id)).toEqual(['ch-812']);
+  expect(searchGuideChannelIndex(index, 'sports').length).toBe(600);
+});
+
+test('a rebuilt index follows fresh programme rows for the same channel when the guide day changes', () => {
+  const yesterday = [channel('same', 'Same Channel', '601', {
+    programmes: [programme({ name: 'Yesterday Programme' })],
+  })];
+  const yesterdayIndex = indexGuideChannelSearch(yesterday, guides);
+  const tomorrow = [channel('same', 'Same Channel', '601', {
+    programmes: [programme({ name: 'Tomorrow Programme' })],
+  })];
+  const tomorrowIndex = indexGuideChannelSearch(tomorrow, guides);
+  expect(searchGuideChannelIndex(yesterdayIndex, 'yesterday').map(c => c.id)).toEqual(['same']);
+  expect(searchGuideChannelIndex(yesterdayIndex, 'tomorrow')).toEqual([]);
+  expect(searchGuideChannelIndex(tomorrowIndex, 'yesterday')).toEqual([]);
+  expect(searchGuideChannelIndex(tomorrowIndex, 'tomorrow').map(c => c.id)).toEqual(['same']);
 });
 
 test('ignores guideGap placeholder programmes', () => {

@@ -196,27 +196,48 @@ export function keeps(channel: GuideChannel, filter: ChannelFilter, tab: string)
   return true;
 }
 
-/** Matches a channel across name, number, group, named guides, now/next metadata, and loaded EPG programmes. */
-export function matchesChannelSearch(
-  channel: Pick<GuideChannel, 'name' | 'number' | 'group' | 'guideIds' | 'now' | 'next' | 'nextLabel' | 'nowEpisode' | 'nowGenre' | 'programmes'>,
-  query: string,
-  guideNames?: ReadonlyMap<string, string>,
-): boolean {
-  const trimmed = query.trim().toLowerCase();
-  if (!trimmed) return true;
-  const parts: string[] = [channel.name, channel.number, channel.group, channel.now, channel.next, channel.nextLabel, channel.nowEpisode, channel.nowGenre];
-  if (guideNames) {
-    for (const id of channel.guideIds) {
-      const label = guideNames.get(id);
-      if (label) parts.push(label);
-    }
+type ChannelSearchable = Pick<GuideChannel, 'name' | 'number' | 'group' | 'guideIds' | 'now' | 'next' | 'nextLabel' | 'nowEpisode' | 'nowGenre' | 'programmes'>;
+
+export interface GuideChannelSearchIndex {
+  channels: GuideChannel[];
+  searchable: readonly string[];
+}
+
+function searchText(parts: readonly (string | undefined)[]): string {
+  return parts.filter(Boolean).join(' ').toLowerCase();
+}
+
+function channelSearchParts(channel: ChannelSearchable, guideNames?: ReadonlyMap<string, string>) {
+  const identity = [channel.name, channel.number, channel.group];
+  const programming = [channel.now, channel.next, channel.nextLabel, channel.nowEpisode, channel.nowGenre];
+  if (guideNames) for (const id of channel.guideIds) {
+    const label = guideNames.get(id);
+    if (label) identity.push(label);
   }
   for (const programme of channel.programmes) {
     if (programme.guideGap) continue;
-    parts.push(programme.name, programme.episode, programme.summary, programme.genre, programme.rating);
+    programming.push(programme.name, programme.episode, programme.genre);
   }
-  const haystack = parts.filter(Boolean).join(' ').toLowerCase();
-  return trimmed.split(/\s+/).every(token => haystack.includes(token));
+  return { identity: searchText(identity), programming: searchText(programming) };
+}
+
+function textMatches(haystack: string, tokens: readonly string[]): boolean {
+  return tokens.every(token => haystack.includes(token));
+}
+
+/** Matches channel identity and high-signal programme information. */
+export function matchesChannelSearch(channel: ChannelSearchable, query: string, guideNames?: ReadonlyMap<string, string>): boolean {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return true;
+  const parts = channelSearchParts(channel, guideNames);
+  return textMatches(`${parts.identity} ${parts.programming}`, tokens);
+}
+
+/** Build once for a lineup and Guide list; per-keystroke filtering only scans normalized strings. */
+export function indexGuideChannelSearch(channels: GuideChannel[], guides?: readonly { id: string; name: string }[]): GuideChannelSearchIndex {
+  const guideNames = guides?.length ? new Map(guides.map(guide => [guide.id, guide.name])) : undefined;
+  const indexed = channels.map(channel => channelSearchParts(channel, guideNames));
+  return { channels, searchable: indexed.map(item => `${item.identity} ${item.programming}`) };
 }
 
 /** Filters channels by all searchable metadata and loaded guide programmes, keeping identity when idle. */
@@ -226,8 +247,13 @@ export function filterGuideChannels(
   guides?: readonly { id: string; name: string }[],
 ): GuideChannel[] {
   if (!query.trim()) return channels;
-  const guideNames = guides?.length ? new Map(guides.map(guide => [guide.id, guide.name.toLowerCase()])) : undefined;
-  return channels.filter(channel => matchesChannelSearch(channel, query, guideNames));
+  return searchGuideChannelIndex(indexGuideChannelSearch(channels, guides), query);
+}
+
+export function searchGuideChannelIndex(index: GuideChannelSearchIndex, query: string): GuideChannel[] {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return index.channels;
+  return index.channels.filter((_, i) => textMatches(index.searchable[i]!, tokens));
 }
 
 /** A channel's two-letter monogram, for a channel without a logo. */
