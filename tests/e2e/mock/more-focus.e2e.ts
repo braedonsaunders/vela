@@ -53,15 +53,14 @@ describe('More destinations', () => {
     const rows = page.locator('#vela-more-menu [data-testid^="nav-more-"]');
     const first = rows.first();
     await expect.poll(() => first.evaluate(row => row === document.activeElement)).toBe(true);
-    const { testId, href } = await first.evaluate(row => ({
-      testId: row.getAttribute('data-testid'),
-      href: row.getAttribute('href'),
-    }));
-    if (!testId || !/^nav-more-.+$/.test(testId) || !href) {
-      throw new Error('Expected the first More row to be a destination link');
-    }
+    // The bar fits its links in stages, so the row read first can still move there: take one that stays.
+    let testId = '', href = '';
+    await expect.poll(async () => {
+      [testId, href] = await first.evaluate(row => [row.getAttribute('data-testid') ?? '', row.getAttribute('href') ?? '']) as [string, string];
+      return href ? bar.locator(`a[href=${JSON.stringify(href)}]`).count() : -1;
+    }).toBe(0);
+    if (!/^nav-more-.+$/.test(testId)) throw new Error('Expected the first More row to be a destination link');
     const barLink = bar.locator(`a[href=${JSON.stringify(href)}]`);
-    expect(await barLink.count()).toBe(0);
 
     // A destination that now fits on the bar leaves the open menu, along with its focus target.
     await browser.setViewport({ width: 1280, height: 800 });

@@ -100,9 +100,11 @@ describe('Manage libraries release gate', () => {
     await signInMockViewer(app, screen);
     await browser.setViewport({ width: 390, height: 844 });
     const list = /\/vela\/v0\/libraries(\?|$)/;
-    let refuse = true;
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    // The server answers again only from the press on: the app also asks by itself, which would take the button away.
+    const pressed = () => page.evaluate(() => 'velaPressedAgain' in window).catch(() => false);
     await browser.route(list, async route => {
-      if (!refuse) return route.continue();
+      if (await pressed()) return route.continue();
       await route.fulfill({ status: 500, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
         body: JSON.stringify({ error: { class: 'transient', code: 'unavailable', message: 'Libraries are unavailable', retry: { allowed: false } } }) });
     });
@@ -112,7 +114,7 @@ describe('Manage libraries release gate', () => {
       await expect(screen.getByRole('heading', 'Manage libraries')).toBeVisible({ timeout: 45_000 });
       await expect(failed).toBeVisible({ timeout: 45_000 });
       expect(await managerRows(browser)).toEqual([]);
-      refuse = false;
+      await page.evaluate(() => document.addEventListener('click', () => Object.assign(window, { velaPressedAgain: true }), { capture: true, once: true }));
       await screen.getByRole('button', 'Try again').tap();
       await expect.poll(() => managerRows(browser)).toEqual(['movies', 'shows', 'documentaries', ...later]);
       await expect(failed).toBeHidden();
