@@ -1,4 +1,4 @@
-import type { SavedProfile, SwitchableProfile, Vela, ViewerSelection } from '@vela/core';
+import { viewerAvatar, type SavedProfile, type SwitchableProfile, type Vela, type ViewerSelection } from '@vela/core';
 
 export type ViewerServer = ReturnType<Vela['auth']['savedViewers']>[number];
 export type SavedViewerChoice = { serverId: string; selection: ViewerSelection; profile: SavedProfile };
@@ -11,33 +11,38 @@ export type ViewerChoice = (SavedViewerChoice | { profile: SwitchableProfile }) 
   caption?: string;
 };
 
-export function viewerChoices(servers: readonly ViewerServer[], activeServer: string, groups?: Awaited<ReturnType<Vela['auth']['groupProfiles']>>, avatar?: string): ViewerChoice[] {
+export function viewerChoices(servers: readonly ViewerServer[], activeServer: string, groups?: Awaited<ReturnType<Vela['auth']['groupProfiles']>>, avatar?: string, origin?: string): ViewerChoice[] {
   type Entry = { choice: ViewerChoice; server: string; account: string; providerId: string };
+  const groupAvatar = (profile: SwitchableProfile) => origin ? viewerAvatar(profile.avatar, { origin }) || undefined : undefined;
   const entries = servers.flatMap(server => {
+    const group = server.id === activeServer && groups ? groups : undefined;
+    const byProvider = new Map(group ? [group.active, ...group.switchable].map(profile => [profile.id, profile]) : []);
     const saved: Entry[] = server.accounts.flatMap(account => account.profiles.map(profile => {
       const current = server.id === activeServer && server.active?.accountId === account.id && server.active.profileId === profile.id;
+      const live = byProvider.get(profile.providerId);
+      const liveAvatar = live ? groupAvatar(live) : undefined;
       const choice: ViewerChoice = {
         id: JSON.stringify([server.id, account.id, profile.id]),
         serverId: server.id,
         selection: { accountId: account.id, profileId: profile.id },
         profile,
-        name: profile.name,
-        avatarUrl: profile.avatar ?? (current ? avatar : undefined) ?? (account.profiles.length === 1 ? account.avatar : undefined),
+        name: live?.name ?? profile.name,
+        avatarUrl: liveAvatar ?? profile.avatar ?? (current ? avatar : undefined) ?? (account.profiles.length === 1 ? account.avatar : undefined),
         protected: !!profile.protected,
         current,
       };
       return { choice, server: server.name, account: account.name, providerId: profile.providerId };
     }));
-    if (server.id === activeServer && groups) {
+    if (group) {
       const account = server.accounts.find(item => item.id === server.active?.accountId);
       const savedIds = new Set(saved.map(entry => entry.providerId));
-      for (const profile of groups.switchable) {
+      for (const profile of group.switchable) {
         if (savedIds.has(profile.id)) continue;
         savedIds.add(profile.id);
         saved.push({
-          choice: { id: JSON.stringify([server.id, profile.id]), profile, name: profile.name, protected: profile.pinRequired, current: false },
+          choice: { id: JSON.stringify([server.id, profile.id]), profile, name: profile.name, avatarUrl: groupAvatar(profile), protected: profile.pinRequired, current: false },
           server: server.name,
-          account: account?.name ?? groups.active.name,
+          account: account?.name ?? group.active.name,
           providerId: profile.id,
         });
       }

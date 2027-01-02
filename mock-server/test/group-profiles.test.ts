@@ -25,6 +25,14 @@ test('profile switching authorizes the device and PIN, rotates the grant and app
     expect(offered.map(profile => [profile.id, profile.pinRequired])).toEqual([
       ['viewer-second', true], ['viewer-library', false],
     ]);
+    const avatar = (id: string) => ({ id, kind: 'person' as const, tag: '1', sizes: [{ width: 240, height: 240, url: `/vela/v0/images/plexavatar-${id}` }] });
+    const group = await choices(demo);
+    expect(group.active.avatar).toEqual(avatar('viewer-demo'));
+    expect(group.switchable.map(profile => profile.avatar)).toEqual([avatar('viewer-second'), avatar('viewer-library')]);
+    expect((await choices(outsider)).active.avatar).toEqual(avatar('viewer-outsider'));
+    const picture = await fetch(mock.url + '/vela/v0/images/plexavatar-viewer-second');
+    expect(picture.status).toBe(200);
+    expect(picture.headers.get('content-type')).toBe('image/svg+xml');
     expect((await choices(outsider)).switchable).toEqual([]);
 
     const target = { profileId: 'viewer-second', pin: '1234' };
@@ -45,6 +53,7 @@ test('profile switching authorizes the device and PIN, rotates the grant and app
     expect((await request(path, demo.accessToken, { ...target, pin: '1235' }, 'switch')).status).toBe(409);
     expect(await (await request(path, demo.accessToken, target, 'switch')).json()).toEqual(next);
     expect((await choices(next)).switchable.map(profile => profile.id)).toEqual([demo.viewer.id]);
+    expect((await choices(next)).active.avatar).toEqual(avatar('viewer-second'));
     expect((await request(path, next.accessToken, { profileId: 'viewer-library' }, 'other-group')).status).toBe(403);
   } finally {
     await mock.stop();

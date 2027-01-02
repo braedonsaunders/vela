@@ -1021,7 +1021,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         {pickerOpen ? <AppearancePicker viewport={viewport} documents={documents} current={selectedIndex} locked={appearance?.force} image={image} branding={appearance?.branding} onPick={pickDocument} onClose={closePicker} /> : null}
         {canPlaylists && shownPlaylistTarget ? <AddToPlaylist key={shownPlaylistTarget.titleId} {...shownPlaylistTarget} open={!!playlistTarget} close={closeAddToPlaylist} viewport={authViewport} /> : null}
         {viewerPickerOpen && overlayHost ? <HostContext.Provider value={overlayHost}>
-          <ViewerPicker store={store} activeServer={state.auth.serverId} revision={state.auth.revision} avatar={state.home.value?.viewerAvatar}
+          <ViewerPicker store={store} activeServer={state.auth.serverId} revision={state.auth.revision} avatar={state.home.value?.viewerAvatar} origin={origin}
             canBrowse={state.auth.plexHomeAvailable || state.auth.serverKind === 'silo'}
             addingViewer={state.auth.addingViewer === true}
             prompted={viewerPrompted} settings={viewerPromptSettings} onSettings={setViewerPromptSettings}

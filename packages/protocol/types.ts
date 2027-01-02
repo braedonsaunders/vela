@@ -184,7 +184,7 @@ export interface NegotiateRequest extends Mutation { client: ClientCapabilities 
 export interface NegotiateResponse { capabilities: ServerCapabilities; client: ClientCapabilities }
 export interface Viewer { id: ID; name: string; policyRevision: string; avatar?: ArtworkRef }
 /** Picker entries authorized by the current device grant. */
-export interface SwitchableProfile { id: ID; name: string; initials: string; pinRequired: boolean }
+export interface SwitchableProfile { id: ID; name: string; initials: string; pinRequired: boolean; avatar?: ArtworkRef }
 export interface ProfileChoices { active: SwitchableProfile; switchable: SwitchableProfile[] }
 
 export interface Tokens { accessToken: string; refreshToken: string; expiresAt: Timestamp; viewer: Viewer }
