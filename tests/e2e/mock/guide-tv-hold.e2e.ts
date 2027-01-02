@@ -95,6 +95,7 @@ test('a held key in the TV guide acts while it is still down, and its panels use
   // Live TV chosen a second time hands the remote to the guide kept from the first visit.
   await page.keyboard.press('Escape');
   await expect.poll(() => panel.count()).toBe(0);
+  await expect.poll(inGuide).toBe(true);
   for (let visit = 0; visit < 2; visit++) {
     const home = page.getByRole('link', { name: 'Home', exact: true });
     await home.focus();
