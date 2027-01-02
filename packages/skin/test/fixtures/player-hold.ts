@@ -1299,6 +1299,7 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
   const commandIds = new Set<number>();
   let retry!: () => void;
   const trace: unknown[] = [];
+  const observed: { seek?: unknown }[] = [];
   store = {
     getState: () => state,
     client: async () => ({}),
@@ -1315,7 +1316,7 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
         starts.push(item.positionSeconds);
         trace.push(['start', item.id, item.positionSeconds]);
       },
-      stop() { trace.push('stop'); state.playback.plan = null; }, snapshot() {}, publishedSeekRefused() {}, hasFixedQuality: true, retryFrozenPicture() { trace.push('new tune'); return true; }, onSourceRetry(_: string, run: () => void) { retry = run; return () => {}; }, onLivePictureRecovery() { return () => {}; },
+      stop() { trace.push('stop'); state.playback.plan = null; }, snapshot() {}, publishedSeekRefused() {}, hasFixedQuality: true, async observe(_: string, observation: unknown) { observed.push(observation as typeof observed[number]); }, retryFrozenPicture() { trace.push('new tune'); return true; }, onSourceRetry(_: string, run: () => void) { retry = run; return () => {}; }, onLivePictureRecovery() { return () => {}; },
     },
   };
   const sessionSlots: unknown[] = [];
@@ -1368,7 +1369,12 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
     renderSession().view.onSessionRefresh!({ sessionId });
     await Promise.resolve();
   }
-  return { session, state, commands, renderSession, home, back, report, replace, change, starts, trace, expire, retry };
+  /** What the next report to the server says of a jump. */
+  function told() {
+    renderSession().view.onObservation!({ sessionId: state.playback.plan!.sessionId, observation: {} } as never);
+    return observed.at(-1)?.seek;
+  }
+  return { told, session, state, commands, renderSession, home, back, report, replace, change, starts, trace, expire, retry };
 }
 
 for (const paused of [true, false]) {
@@ -1408,6 +1414,20 @@ for (const paused of [true, false]) {
     expect(w.trace).toEqual(paused ? ['new tune', expect.objectContaining({ type: 'play' })] : ['new tune']);
   });
 }
+
+test('a seek in a rewind window, sent through the server, tells why', () => {
+  const w = watch(3000, false, 'live');
+  w.report(3000);
+  w.session.chrome.send({ type: 'seek', seconds: 400, reason: 'timeline' });
+  advance(1000);
+  w.renderSession();
+  w.report(400);
+  expect(w.told()).toMatchObject({ reason: 'timeline', fromSeconds: 3000, toSeconds: 400 });
+  w.session.chrome.send({ type: 'catchUp' });
+  w.renderSession();
+  w.report(3005);
+  expect(w.told()).toMatchObject({ reason: 'live', toSeconds: 3005 });
+});
 
 for (const event of ['source retry', 'sleep timer', 'buffered key']) {
   test('Home stops before React renders a same-tick ' + event, () => {

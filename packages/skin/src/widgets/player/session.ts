@@ -438,6 +438,10 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       begin(position.current, current.selectedVersionId);
       return;
     }
+    // Before the ways part: a rewind window seeks through the server and returns below.
+    if (input.type === 'seek' || input.type === 'seekBy') seekReport.ask(input.reason ?? 'step', Date.now());
+    else if (input.type === 'catchUp') seekReport.ask('live', Date.now());
+    else if (input.type === 'retry') seekReport.ask('reopen', Date.now());
     const live = current?.live;
     if (current && live && current.sessionId === sessionIdRef.current && (live.timeshift || live.mode === 'startOver')) {
       const transport = input.type === 'catchUp' ? { kind: 'goLive' as const }
@@ -474,9 +478,6 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     }
     if (input.type === 'seek' || input.type === 'seekBy') viewerMovedUntil.current = performance.now() + VIEWER_MOVE_MS;
     if (input.type === 'seek' || input.type === 'seekBy') presented.current = false;
-    if (input.type === 'seek' || input.type === 'seekBy') seekReport.ask(input.reason ?? 'step', Date.now());
-    else if (input.type === 'catchUp') seekReport.ask('live', Date.now());
-    else if (input.type === 'retry') seekReport.ask('reopen', Date.now());
     if (input.type === 'quality') {
       vela.playback.markQualityChoice(sessionIdRef.current);
       viewerQuality.current = sessionIdRef.current;
