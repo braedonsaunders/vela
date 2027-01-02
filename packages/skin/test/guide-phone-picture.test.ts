@@ -80,6 +80,16 @@ test('the root picture provider renders the app shell before a preview or watch 
   expect(markup).toBe('<div><main>Vela app shell</main></div>\n');
 });
 
+test('a watch above the pages takes Menu for its page, and only while it stands', async () => {
+  const fixture = new URL('./fixtures/guide-phone-picture-menu.ts', import.meta.url);
+  const render = Bun.spawn([process.execPath, fixture.pathname], { stdout: 'pipe', stderr: 'pipe' });
+  const [status, report, errors] = await Promise.all([
+    render.exited, new Response(render.stdout).text(), new Response(render.stderr).text(),
+  ]);
+  expect(status, errors).toBe(0);
+  expect(JSON.parse(report)).toEqual([false, true, false, ['first', 'second']]);
+});
+
 test('expanding the touch guide keeps the same player even when the preview is muted', () => {
   const Player = () => null;
   const plan = { sessionId: 'news' } as PlaybackPlan;

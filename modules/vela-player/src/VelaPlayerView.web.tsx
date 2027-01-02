@@ -172,6 +172,7 @@ export const reportsPlayerPressFocus = (): boolean => false;
 export const reportsPlayerFocusMoves = (): boolean => false;
 export const onPlayerFocusMove = (_listener: (move: PlayerFocusMove) => void): (() => void) => () => {};
 export const PlayerPressScope = undefined;
+export const PlayerMenuFrame = undefined;
 export const requestPlayerFocus = async (_target: string, _scope?: string): Promise<'granted' | 'declined'> => 'granted';
 export const onPlayerPressFact = (_listener: (fact: PlayerPressFact) => void): (() => void) => () => {};
 export const playerPressClaims = undefined;

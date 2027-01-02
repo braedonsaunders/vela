@@ -282,6 +282,9 @@ export function preferFocus(): FocusRequestResult {
  * - `onPressFact`: the host's press facts, each with its scope; hosts without them leave it out. */
 export interface PlayerFocusHost {
   Scope?: ComponentType<ViewProps & { scope?: string }>;
+  /** Hosts that send Menu to the page focus is in (Apple TV): a frame for a watch drawn above the pages, which
+   * takes Menu as its page would. `onMenu`: a press the player inside did not own. */
+  MenuFrame?: ComponentType<ViewProps & { takesMenu?: boolean; onMenu?(): void }>;
   requestFocus(target: string, ref: FocusTargetRef | null, scope?: string): FocusRequestResult | Promise<FocusRequestResult>;
   onPressFact?(listener: (fact: PlayerPressFact) => void): () => void;
   /** Hosts whose screen can own Menu presses (Apple TV). */

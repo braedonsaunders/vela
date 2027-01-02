@@ -548,6 +548,14 @@ public final class VelaPlayerModule: Module {
                 }
             }
         }
+        // A frame above the page stack that takes Menu while it hosts a watch (TVMenuFrame).
+        View(TVMenuFrame.self) {
+            ViewName("TVMenuFrame")
+            Events("onMenu")
+            Prop("takesMenu") { (view: TVMenuFrame, takes: Bool) in
+                MainActor.assumeIsolated { view.setTakesMenu(takes) }
+            }
+        }
         #endif
     }
 }

@@ -366,6 +366,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     backToOrigin(offline || local ? '/downloads' : '/');
   }, [allowClose, stop, offline, local]);
   closeRef.current = close;
+  const menu = useCallback(() => { if (backFromNavigation(MENU) === 'dropped') closeRef.current(); }, []);
   useLayoutEffect(() => {
     if (!focused || closing || !guideWatch || !liveController || target.kind !== 'channel') return;
     const tile = liveController.view().tile;
@@ -428,7 +429,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
         } : undefined,
   };
   if (guidePicture === '1' && picture) return focused && interactive ? <PromotedWatch
-    host={skin} state={state} scopedHost={scopedHost}
+    host={skin} state={state} scopedHost={scopedHost} onMenu={menu}
     view={{ ...session.view, ref: playerView, onSnapshot, onObservation, metadata }} /> : null;
   return (
     <ScopedBackProvider value={scopedHost}>
@@ -446,15 +447,19 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
 
 type SurfaceProps = ComponentProps<typeof WatchSurface>;
 
-function PromotedWatch({ host, state, scopedHost, view }: {
+/** tvOS's Menu in the picture above the pages, as the native stack reports it for a page of its own. */
+const MENU = { data: { action: { type: 'POP' } } };
+
+function PromotedWatch({ host, state, scopedHost, view, onMenu }: {
   host: SurfaceProps['host'];
   state: SurfaceProps['state'];
   scopedHost: ComponentProps<typeof ScopedBackProvider>['value'];
   view: VelaPlayerViewProps;
+  onMenu(): void;
 }) {
   const [captionInsets, setCaptionInsets] = useState<CaptionInsets>();
   const frame = watchPictureFrame(host.viewport, state.pictureInPictureWindow);
-  return <PhoneGuideWatchSlot view={{ ...view, captionInsets }} frame={frame} chrome={
+  return <PhoneGuideWatchSlot view={{ ...view, captionInsets }} frame={frame} onMenu={onMenu} chrome={
     <ScopedBackProvider value={scopedHost}>
       <RouteSurface host={host} state={state} externalPicture>
         {insets => <WatchPictureInsets insets={insets} onChange={setCaptionInsets} />}

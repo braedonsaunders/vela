@@ -159,7 +159,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const tvHeader = isTvFormFactor();
   const touchGuide = !tvHeader && host.primaryInput === 'touch' && !Platform.isTV;
   const tvPromote = tvHeader && hasBackPressPhases();
-  const sharedPicture = !!phonePicture && (touchGuide || phoneLayout || tvPromote || phonePicture.supportsPreviewPiP);
+  const sharedPicture = !!phonePicture && (touchGuide || phoneLayout || tvHeader || phonePicture.supportsPreviewPiP);
   const [tileFocus] = useState(createTileFocus);
   const remoteTile = sharedPicture && tvHeader ? tileFocus : undefined;
   const touchHeader = !sideways && touchGuide && !phone && !sidebar;
