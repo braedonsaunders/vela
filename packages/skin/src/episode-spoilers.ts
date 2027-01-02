@@ -1,4 +1,4 @@
-import { msg, number, type Card, type EpisodeSpoilerSettings } from '@vela/core';
+import { msg, numeral, type Card, type EpisodeSpoilerSettings } from '@vela/core';
 
 type EpisodeWatch = Pick<Card, 'kind' | 'played' | 'progressSeconds'>;
 
@@ -7,7 +7,7 @@ export function episodeSpoilersFor(card: EpisodeWatch, settings?: EpisodeSpoiler
 }
 
 export function numberedEpisode(episode: number): string {
-  return episode > 0 ? msg('marquee.episodeNumber', { episode: number(episode) }) : msg('ui.episode');
+  return episode > 0 ? msg('marquee.episodeNumber', { episode: numeral(episode) }) : msg('ui.episode');
 }
 
 /** The display copy used by cards, detail pages and player previews. Empty artwork uses the surface's placeholder. */
