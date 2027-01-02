@@ -19,6 +19,9 @@ internal class LiveDistanceLog(private val write: (String) -> Unit) {
   private var stalledMs = 0L
   private var changes = 0
 
+  /** Playback has run out of media since this channel's picture first moved. */
+  val stalled: Boolean get() = stalledAt != null || stalls > 0
+
   fun sample(nowMs: Long, reading: Reading, playing: Boolean) {
     val since = stalledAt
     if (played && reading.waiting && since == null) stalledAt = nowMs

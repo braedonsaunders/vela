@@ -6,6 +6,8 @@ const HEALTHY_SECONDS = 10;
 const CONTINUOUS_MS = 2500;
 export const LIVE_PICTURE_REPORT_GRACE_MS = 2500;
 export const LIVE_PICTURE_TRIAL_MS = 12_000;
+/** A source that publishes nothing gets this long before its session is replaced: most gaps are shorter. */
+export const LIVE_DRAINED_MS = 30_000;
 const STEADY_VIDEO_MS = 5_000;
 const VIDEO_STILL_MS = 10_000;
 const MIN_FRAMES_PER_SECOND = 5;
@@ -15,6 +17,8 @@ const MAX_REWIND_SKIP = 6;
 const PACE_MS = 30_000;
 const MIN_PACE = 0.3;
 const HEALTHY_PACE = 0.5;
+/** What a player may leave unplayed when it has run out of media: part of a segment, or of an audio frame. */
+const DRAINED_SECONDS = 1;
 const MAX_SLIDE = 15;
 const LIVE_LATENCY = 6;
 const LOCAL_RESTS = [0, 2, 4, 8, 15, 30] as const;
@@ -112,6 +116,8 @@ function seekTarget(sample: LivePictureSample, position: number, ahead: number |
     }
   }
   if (target !== undefined || sample.seekable) return target;
+  // Everything there is has been played: a player holds such a seek inside its window, which is a step back.
+  if (sample.edge != null && sample.edge <= position + MIN_ADVANCE) return;
   if (sample.rewound) return ahead != null && ahead > MIN_ADVANCE * 2 ? Math.min(next, position + ahead - MIN_ADVANCE) : next;
   return Number.isFinite(goal) ? goal : next;
 }
@@ -149,6 +155,8 @@ export class FrozenLivePicture {
   private bytes?: number | null;
   /** Where the present stretch of playback began, and what the viewer has seen of it. */
   private pace?: { at: number; behind?: number; played: number };
+  /** Since when the player has shown everything the source published, or undefined while there is more. */
+  drainedSince?: number;
   /** True while the ordinary watchdog should leave this stall to the ladder. */
   owned = false;
   /** The player's own word that the viewer paused. The server learns of it a moment later. */
@@ -281,7 +289,12 @@ export class FrozenLivePicture {
       this.live = { edge: input.edge, at: now, latency: input.targetLatency ?? LIVE_LATENCY,
         grows: !!this.live && input.edge > this.live.edge };
     }
-    if (input.blocked || state === 'paused' || state === 'ended' || input.sourceQuiet) {
+    // The player has shown all the source has published. There is nothing to repair until more arrives.
+    const drained = position !== undefined && !!input.published && input.edge != null &&
+      Math.max(input.edge, ...validRanges(input.ranges).map(range => range.end)) - position < DRAINED_SECONDS &&
+      (input.bufferAhead ?? 0) < DRAINED_SECONDS && state !== 'playing';
+    this.drainedSince = drained ? this.drainedSince ?? now : undefined;
+    if (input.blocked || state === 'paused' || state === 'ended' || input.sourceQuiet || drained) {
       // A pause is the viewer's own way to fall behind.
       if (state === 'paused') this.rewound = input.rewound;
       this.suspend();

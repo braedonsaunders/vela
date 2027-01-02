@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { LivePace } from '../src/live/pace';
 
 /** A channel published in 2 s pieces; the player holds everything up to the newest one (at most `hold` seconds). */
-function channel({ distance = 9, hold = 50, honours = true } = {}) {
+function channel({ distance = 9, hold = 50, honours = true, holdBack = 0 } = {}) {
   let held = 0;
   const pace = new LivePace();
   let now = 0, position = 100 - distance, lost = 0, rate = 1, top = 1, stalled = 0;
@@ -11,7 +11,7 @@ function channel({ distance = 9, hold = 50, honours = true } = {}) {
   const tick = (waiting = false) => {
     now += 250;
     if (!waiting) position += 0.25 * (honours ? rate : 1);
-    const decision = pace.sample({ now, edge: edge(), position, buffered: waiting ? 0 : Math.min(hold, edge() - position),
+    const decision = pace.sample({ now, edge: edge() - holdBack, position, buffered: waiting ? 0 : Math.min(hold, edge() - position),
       playing: !waiting, waiting });
     rate = decision.rate;
     top = Math.max(top, rate);
@@ -106,6 +106,12 @@ test('faster playback that was not honoured is tried again later', () => {
   const live = channel({ honours: false }).play(200).stall(12).play(200);
   expect(live.behind).toBeGreaterThan(18);
   expect(live.honour(true).play(1200).behind).toBeLessThan(13);
+});
+
+test('an engine that leaves its hold-back out of the edge is brought back as well', () => {
+  const live = channel({ distance: 12, holdBack: 12 }).play(200);
+  expect(live.top).toBe(1);
+  expect(live.stall(25).play(900).behind).toBeLessThan(17);
 });
 
 test('a picture standing more than half a minute back rejoins instead of creeping', () => {

@@ -1053,6 +1053,11 @@ final class PlaybackSession {
             guard let seconds = number(command["seconds"]) else {
                 return "seek needs seconds"
             }
+            // A repair goes forward. Held inside the window, one past its edge would show the last seconds again.
+            if command["liveRecovery"] as? Bool == true, plan?.isLive == true, let window = state.live,
+               let target = LiveTimeline.clamp(seconds, in: window), target <= state.position {
+                return "No newer live media"
+            }
             if command["local"] as? Bool == true, awaitedSeek == nil, seconds.isFinite,
                player?.bufferedSeekRanges.contains(where: { $0.contains(timeline.mediaTime(seconds)) }) == true {
                 seek(to: seconds)

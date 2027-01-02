@@ -279,6 +279,27 @@ for (const wallClock of [false, true]) {
   });
 }
 
+test('an outage is waited out, never answered with a step back, and not held against the picture that returns', () => {
+  const picture = new FrozenLivePicture();
+  const actions: unknown[] = [];
+  // AVPlayer: its edge leaves out a hold-back of 12 s, which it plays when nothing new arrives for 35 s.
+  for (let at = 0; at < 240; at += 0.5) {
+    const edge = at < 60 ? at : at < 95 ? 60 : at;
+    const position = at < 72 ? at : at < 95 ? 72 : at - 23;
+    const waiting = at >= 72 && at < 95;
+    const action = picture.sample({ timeline: 'session', state: waiting ? 'buffering' : 'playing', position, presented: true, frames: position * 60,
+      bufferAhead: edge + 12 - position, ranges: [{ start: 0, end: edge + 12 }], published: true, edge, targetLatency: 6, bytes: at }, at * 1000);
+    if (action) actions.push(action);
+  }
+  expect(actions).toEqual([]);
+});
+
+test('a picture that stands at the very end of the media is not sent back', () => {
+  const { sample } = clock({ timeline: 'session', state: 'playing', presented: true, published: true, edge: 90, bufferAhead: 9 });
+  const actions = Array.from({ length: 12 }, () => sample({ position: 100 })).filter(action => action !== undefined);
+  expect(actions[0]).toMatchObject({ step: 'seek', target: undefined });
+});
+
 test('ten-second segments and a slow playlist do not look like falling behind', () => {
   const picture = new FrozenLivePicture();
   for (let at = 0; at < 900; at++) {

@@ -796,7 +796,7 @@ internal class Media3Engine(
         required == null -> "unknown-video-codecs"
         unsupported.isNotEmpty() -> "no-tunneled-hardware-decoder:${unsupported.joinToString(",")}"
         !free -> "tunnel-in-use"
-        !tunneledPlayback.enabled(true, 1f) -> "renderer-rejected"
+        !tunneledPlayback.enabled(true, 1f) -> "renderer-rejected-or-behind-live"
         speed != 1f -> "non-unit-speed"
         else -> "all-codecs-supported"
       }
@@ -974,6 +974,12 @@ internal class Media3Engine(
         speed = if (appliedLivePace != 1f) appliedLivePace else liveClockSpeed,
         waiting = player.playbackState == Player.STATE_BUFFERING,
       ), player.isPlaying)
+    // The picture stands already, so this is the moment to leave the tunnel: with the first media after the gap.
+    if (liveDistance.stalled && player.isTunnelingEnabled && player.totalBufferedDuration >= LEAVE_TUNNEL_BUFFER_MS &&
+        tunneledPlayback.leave()) {
+      Log.i("vela-media3", "live stall; playing on without tunneling to catch up")
+      updateTunneling(player.playbackParameters.speed)
+    }
     if (player.playbackState == Player.STATE_READY) state.reconnecting = false
     state.speed = player.playbackParameters.speed.toDouble()
     state.duration = player.duration.takeIf { it != C.TIME_UNSET && it >= 0 }?.div(1000.0)?.let { windowStart?.plus(it) ?: timeline.titleTime(it) }
@@ -1306,6 +1312,8 @@ internal class Media3Engine(
 }
 
 private const val RELEASE_AFTER_STOP_MS = 1_000L
+
+private const val LEAVE_TUNNEL_BUFFER_MS = 250L
 
 /** The player that last took the TV's tunneled video path. Main thread only. */
 private var tunnelOwner: Media3Engine? = null

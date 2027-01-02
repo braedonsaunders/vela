@@ -651,6 +651,27 @@ test('after an outage the channel is no longer asked for once it is left, or ref
   });
 });
 
+test('a channel that has played all its source published waits for a gap, and is opened again when it lasts', async () => {
+  for (const gap of [25, 60]) await withPlayback(async h => {
+    const actions: string[] = [];
+    await h.watch();
+    const disconnect = h.playback.onLivePictureRecovery('old', action => actions.push(action.step));
+    h.answer(() => plan('again'));
+    for (let second = 0; second < 66; second++) {
+      const waiting = second >= 32 && second < 20 + gap;
+      const edge = second < 20 ? second : second < 20 + gap ? 20 : second;
+      const position = second < 32 ? second : waiting ? 32 : second - gap + 12;
+      if (h.state().sessionId === 'old') h.playback.snapshot({ sessionId: 'old', position, state: waiting ? 'buffering' : 'playing',
+        bufferAheadSeconds: Math.max(0, edge + 12 - position), videoPresented: true, presentedFrames: position * 60,
+        live: { edgeSeconds: edge, windowStartSeconds: -100, edgeSource: 'seekable', canCatchUp: false, delivery: 'available' } } as never);
+      await h.advance(1000);
+    }
+    expect(actions).toEqual([]);
+    expect(h.asks.map(ask => ask.time)).toEqual(gap === 25 ? [] : [63_000]);
+    disconnect();
+  });
+});
+
 test('a channel whose player failed through every restart plays again by itself', async () => {
   await withPlayback(async h => {
     let session = 0;

@@ -82,8 +82,9 @@ export class LivePace {
 
   sample(reading: LivePaceReading): LivePaceDecision {
     const { now, buffered } = reading;
-    const distance = reading.edge - reading.position;
-    if (!Number.isFinite(distance) || distance < 0) return this.normal();
+    // An engine may call the newest place it would seek to the edge (AVPlayer keeps its hold-back) and play past it.
+    const distance = Math.max(reading.edge - reading.position, buffered);
+    if (!Number.isFinite(distance) || reading.edge < reading.position && buffered <= 0) return this.normal();
     if (!reading.playing) return this.idle(reading, distance);
 
     if (this.waitingSince !== null) {

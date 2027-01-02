@@ -781,6 +781,22 @@ private fun tunneledPlaybackRecovery() {
   // The same session stays untunneled when a seek or a source change creates a new engine.
   check(!recovery.enabled(eligible = true, speed = 1f))
   check(TunneledPlaybackRecovery().enabled(eligible = true, speed = 1f))
+
+  // A live channel that stalled leaves the tunnel once, whatever its next load would choose.
+  val live = TunneledPlaybackRecovery()
+  check(live.leave())
+  check(!live.leave())
+  check(!live.enabled(eligible = true, speed = 1f))
+  val log = LiveDistanceLog {}
+  val reading = LiveDistanceLog.Reading(edge = 12.0, clock = null, buffered = 12.0, speed = 1f, waiting = false)
+  log.sample(0, reading.copy(waiting = true), playing = false)
+  check(!log.stalled)
+  log.sample(1000, reading, playing = true)
+  check(!log.stalled)
+  log.sample(2000, reading.copy(waiting = true), playing = false)
+  check(log.stalled)
+  log.sample(3000, reading, playing = true)
+  check(log.stalled)
 }
 
 private fun tunneledStartupRecovery() {

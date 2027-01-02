@@ -24,7 +24,7 @@ import { smallerTranscodes } from './recovery-paths';
 import { finalRefusal, serverRefused, startRefusal, startRetry, type StartRefusal } from './start-retry';
 import { audioClockProgress, type AudioClock, bufferedPlaybackContinues, engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, mediaPresented, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallReason, stallVerdict, stallWatch, tailDeadline, type StallSample, type StallWatch } from './stall';
 import { liveStatus, type LiveObservation } from '../live/player';
-import { FrozenLivePicture, hasLivePictureRecovery, livePictureDiagnostic, LIVE_PICTURE_REPORT_GRACE_MS, type LivePictureAction } from '../live/frozen-picture';
+import { FrozenLivePicture, hasLivePictureRecovery, livePictureDiagnostic, LIVE_DRAINED_MS, LIVE_PICTURE_REPORT_GRACE_MS, type LivePictureAction } from '../live/frozen-picture';
 import { card, knownPlaybackDuration } from '../discovery/models';
 import type { Watched } from '../discovery/progress';
 import type { Card } from '../models';
@@ -3954,7 +3954,8 @@ export class Playback {
     }
     const deadline = stallDeadline(watch, !!plan?.live, !!adaptiveVodPolicy(plan) &&
       plan?.paths.find(path => path.id === plan.selectedPathId)?.kind === 'transcode');
-    return deadline === null ? null : Math.max(deadline, this.handoffUntil);
+    const drainedSince = plan?.live && Date.now() - this.livePictureReportedAt < QUIET_SECONDS[0] * 1000 ? picture?.drainedSince : undefined;
+    return deadline === null ? null : Math.max(deadline, this.handoffUntil, drainedSince === undefined ? 0 : drainedSince + LIVE_DRAINED_MS);
   }
 
   /** The current session's stall deadline, armed again whenever it moves (stall.ts). */

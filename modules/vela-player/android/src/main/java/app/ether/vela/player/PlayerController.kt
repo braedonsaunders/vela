@@ -498,6 +498,8 @@ internal class PlayerController(
             readRetry = Runnable {
               readRetry = null
               if (engine === client) {
+                // Time was lost: only a picture outside the tunnel can make it up.
+                if (plan.live && position != null) tunneledPlayback.leave()
                 client.load(url, this.plan ?: plan, position)
                 client.play(playWhenAllowed)
               }
