@@ -13,9 +13,10 @@ import { processColor, View } from 'react-native';
 import { markSearchInput, msg } from '@vela/core';
 import { ScreenActive, SkinRoute, useReturnFocus } from '@vela/skin';
 import { documentScale } from '@vela/skin/src/css';
-import { InheritedContext } from '@vela/skin/src/host';
+import { HostContext, InheritedContext } from '@vela/skin/src/host';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { searchDoneFocus } from '@vela/skin/src/widgets/search/focus-policy';
+import { useSearchHistory } from '@vela/skin/src/widgets/search/search-choices';
 import { NativeSearchView, resultsFocus } from '@vela/search-native';
 import { useSearchReturn } from './search-return';
 import { useNativeDismissal } from './native-dismissal';
@@ -30,6 +31,7 @@ export const appleTvSearch = NativeSearchView !== undefined;
 export function AppleTvSearch({ opening }: { opening: string }) {
   const vela = useVela();
   const { store } = vela;
+  const searchHistory = useSearchHistory();
   const host = vela.host('search', 'search');
   const isCurrent = useIsFocused();
   // Back from a title opened here puts focus back on its card.
@@ -92,6 +94,8 @@ export function AppleTvSearch({ opening }: { opening: string }) {
           }}
           onSubmit={event => {
             store.search.submit(event.nativeEvent.text);
+            const { kind, library } = store.getState().search;
+            searchHistory?.remember({ query: event.nativeEvent.text, kind, library });
             // tvOS moves focus into results already drawn; ask only when it could not yet.
             if (!event.nativeEvent.focused) setSubmitted(event.nativeEvent.text);
           }}
@@ -102,7 +106,11 @@ export function AppleTvSearch({ opening }: { opening: string }) {
             {/* Keep the scroller observed by the system keyboard mounted across edits. The
                 shared Search route reveals its results when the query is non-blank. */}
             {host && area && tree &&
-              <InheritedContext.Provider value={text}><SkinRoute host={host} node={tree} openingFocus={false} /></InheritedContext.Provider>}
+              <HostContext.Provider value={host}>
+                <InheritedContext.Provider value={text}>
+                  <SkinRoute host={host} node={tree} openingFocus={false} />
+                </InheritedContext.Provider>
+              </HostContext.Provider>}
           </View>
         </NativeSearchView>
       </View>

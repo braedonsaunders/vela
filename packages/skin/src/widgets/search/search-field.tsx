@@ -41,7 +41,24 @@ export function SystemSearchFilters() {
   const px = useSheetLength();
   const { fontScale } = useWindowDimensions();
   const ui = resolveUi(host.doc.document.ui);
-  return <SearchFilters frame={controlFrame(px, ui.radiusControl, REGULAR, px(REGULAR.font), fontScale)} standalone />;
+  const history = useSearchHistory();
+  const query = useQueryText();
+  const labelStyle: TextStyle = { fontFamily: ui.font, fontSize: px(REGULAR.font), color: ui.ink };
+  return (
+    <View style={{ paddingHorizontal: px(36), paddingBottom: px(12) }}>
+      <SearchFilters frame={controlFrame(px, ui.radiusControl, REGULAR, px(REGULAR.font), fontScale)} standalone />
+      {!query.text.trim() && <RecentSearches onPick={search => {
+        if (history?.apply) history.apply(search);
+        else {
+          host.dispatch('searchKind', search.kind ?? '');
+          host.dispatch('searchLibrary', search.library ?? '');
+          query.change(search.query);
+          host.submitSearch?.(search.query);
+          history?.remember(search);
+        }
+      }} labelStyle={labelStyle} />}
+    </View>
+  );
 }
 
 function Glyph({ symbol, size, color }: { symbol: 'search' | 'close'; size: number; color: string }) {
@@ -154,7 +171,9 @@ export function SearchField() {
   const history = useSearchHistory();
   const submit = (text = query.text) => {
     host.submitSearch?.(text);
-    if (ownSearchKeyboard) history?.remember(text);
+    if (!host.submitSearch) {
+      history?.remember({ query: text, kind: host.env.search?.controls?.kind, library: host.env.search?.controls?.library });
+    }
     doneFocus();
   };
   const doneKeyboard = (text: string) => {
@@ -357,7 +376,16 @@ export function SearchField() {
         <SearchFilters frame={geometry} iconOnly={iconOnly} nextFocusLeft={(hasText ? clearTag : undefined) ?? fieldTag}
           onTag={framed ? bindFilters : undefined} />
       </View>
-      {!query.text.trim() && <RecentSearches onPick={query.change} labelStyle={quiet} />}
+      {!query.text.trim() && <RecentSearches onPick={search => {
+        if (history?.apply) history.apply(search);
+        else {
+          host.dispatch('searchKind', search.kind ?? '');
+          host.dispatch('searchLibrary', search.library ?? '');
+          query.change(search.query);
+          host.submitSearch?.(search.query);
+          history?.remember(search);
+        }
+      }} labelStyle={quiet} />}
     </View>
   );
 }

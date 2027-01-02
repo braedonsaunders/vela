@@ -1261,3 +1261,31 @@ test('an open search refreshes live hits in place and fences a late reply after 
   expect(changed).toBeUndefined();
   expect(state().fast.liveChannels.map(hit => hit.id)).toEqual(['keep', 'also', 'new']);
 });
+
+test('apply runs a saved search with valid filters in one generation and drops gone libraries', async () => {
+  const requests: Request[] = [];
+  const { search, state } = harness({
+    async search(request) {
+      requests.push(request);
+      return answer(request, [title('dune', 'Dune')]);
+    },
+  }, false, { searchKinds: [{ id: 'movie', label: 'Movies' }, { id: 'show', label: 'Shows' }], searchLibraries: true });
+
+  expect(search.availableKinds()).toEqual([{ id: 'movie', label: 'Movies' }, { id: 'show', label: 'Shows' }]);
+  search.apply('Dune', { kind: 'movie', library: 'movies' });
+  await settle();
+  expect(state().query).toBe('Dune');
+  expect(state().kind).toBe('movie');
+  expect(state().library).toBe('movies');
+  expect(requests.at(-1)).toMatchObject({ query: 'Dune', kind: 'movie', library: 'movies' });
+
+  search.setQuery('');
+  await settle();
+  search.apply('Arrival', { kind: 'show', library: 'deleted-library' });
+  await settle();
+  expect(state().query).toBe('Arrival');
+  expect(state().kind).toBe('show');
+  expect(state().library).toBeUndefined();
+  expect(requests.at(-1)).toMatchObject({ query: 'Arrival', kind: 'show' });
+  expect(requests.at(-1)?.library).toBeUndefined();
+});
