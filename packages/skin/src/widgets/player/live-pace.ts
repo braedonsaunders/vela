@@ -8,9 +8,11 @@ export interface LivePaceActions {
   rejoin(seconds: number): void;
 }
 
+const PAUSED_MS = 3000;
+
 /** Feeds a channel's reports to core's LivePace and passes on what changes. One per player screen. */
 export function livePaceWatch() {
-  let pace = new LivePace(), channel: string | undefined, session = '', generation = '', sent = 1;
+  let pace = new LivePace(), channel: string | undefined, session = '', generation = '', sent = 1, pausedAt: number | undefined;
   return {
     /** The viewer paused, moved or went to live: where the channel now settles is where it belongs. */
     viewerMoved() { pace.viewerMoved(); },
@@ -27,9 +29,12 @@ export function livePaceWatch() {
       const source = `${next.sourceGeneration}:${next.seekGeneration}:${next.strategy}`;
       if (source !== generation) {
         generation = source;
+        pausedAt = undefined;
         pace.restart();
       }
-      if (next.state === 'paused') pace.viewerMoved();
+      // A player opening the channel again can say paused for a moment. Only one that stays so was paused.
+      if (next.state !== 'paused') pausedAt = undefined;
+      else if (now - (pausedAt ??= now) >= PAUSED_MS) pace.viewerMoved();
       const edge = next.live?.edgeSeconds;
       const known = edge != null && next.live?.edgeSource !== 'server' && next.seekTarget === null;
       const decision = known ? pace.sample({

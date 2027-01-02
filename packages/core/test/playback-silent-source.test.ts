@@ -651,6 +651,22 @@ test('after an outage the channel is no longer asked for once it is left, or ref
   });
 });
 
+test('a channel whose player failed through every restart plays again by itself', async () => {
+  await withPlayback(async h => {
+    let session = 0;
+    await h.watch();
+    h.answer(() => plan(`try-${++session}`));
+    h.playback.recover('old', 'failed');
+    for (let second = 0; second < 30 && h.state().phase !== 'failed'; second++) {
+      await h.advance(1_000);
+      if (h.state().phase === 'playing') h.playback.recover(h.state().sessionId, 'failed');
+    }
+    expect(h.state()).toMatchObject({ phase: 'failed', errorCode: 'playback_stalled' });
+    await h.advance(12_000);
+    expect(h.state()).toMatchObject({ phase: 'playing', sessionId: `try-${session}`, errorCode: '' });
+  });
+});
+
 test('a film keeps its error and Try again after a long outage', async () => {
   await withPlayback(async h => {
     await h.watch(title);
