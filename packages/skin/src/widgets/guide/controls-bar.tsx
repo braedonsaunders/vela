@@ -5,7 +5,7 @@ import { controlHeight } from '../../control-height';
 // "Now", zoom, full guide, favourites, the channel filter and the owner's named Guides).
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, TVFocusGuideView, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
+import { FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, TVFocusGuideView, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -743,5 +743,103 @@ export function GuideTabs({
         );
       })}
     </ScrollView>
+  );
+}
+
+/** Inline channel-only search input styled with the active GuideLook tokens. */
+export function ChannelSearchField({
+  look,
+  value,
+  onChange,
+  onSubmit,
+  onClear,
+  compact = false,
+  phone = false,
+  autoFocus = false,
+  testID = 'guide-channel-search',
+}: {
+  look: GuideLook;
+  value: string;
+  onChange(next: string): void;
+  onSubmit?(): void;
+  onClear(): void;
+  compact?: boolean;
+  phone?: boolean;
+  autoFocus?: boolean;
+  testID?: string;
+}) {
+  const [focused, setFocused] = useState(false);
+  const inputRef = useRef<TextInput>(null);
+  const height = phone ? PHONE_CONTROL.size : compact ? COMPACT.size : 44;
+  const font = look.font(500);
+  const webClearOutline = Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as TextStyle) : undefined;
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        height,
+        width: phone || compact ? '100%' : 196,
+        minWidth: phone || compact ? 0 : 140,
+        flexShrink: phone || compact ? 0 : 1,
+        paddingHorizontal: compact || phone ? 10 : 12,
+        borderRadius: look.radiusControl,
+        borderWidth: 1,
+        borderColor: focused ? look.accent : look.edge,
+        backgroundColor: look.control,
+        boxShadow: focused ? `0px 0px 0px 2px ${look.accent}33` : undefined,
+      }}
+    >
+      <Glyph name="search" size={compact || phone ? 14 : 15} color={focused || value.length > 0 ? look.accent : look.inkSecondary} />
+      <TextInput
+        ref={inputRef}
+        testID={testID}
+        value={value}
+        onChangeText={onChange}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onSubmitEditing={onSubmit}
+        placeholder={`${msg('ui.search')} ${msg('live.channels').toLowerCase()}…`}
+        placeholderTextColor={look.inkSecondary}
+        accessibilityLabel={msg('ui.search')}
+        returnKeyType="search"
+        autoCorrect={false}
+        autoCapitalize="none"
+        autoFocus={autoFocus}
+        onKeyPress={event => {
+          if (Platform.OS === 'web' && event.nativeEvent.key === 'Escape') {
+            event.stopPropagation?.();
+            if (value.length > 0) {
+              onClear();
+            } else {
+              inputRef.current?.blur();
+            }
+          }
+        }}
+        style={[
+          font,
+          {
+            flex: 1,
+            minWidth: 0,
+            paddingVertical: 0,
+            fontSize: compact || phone ? 13 : 14,
+            color: look.ink,
+          },
+          webClearOutline,
+        ]}
+      />
+      {value.length > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={msg('ui.clearSearch')}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          onPress={onClear}
+          style={{ alignItems: 'center', justifyContent: 'center', width: 20, height: 20 }}
+        >
+          <Glyph name="close" size={13} color={look.inkSecondary} />
+        </Pressable>
+      ) : null}
+    </View>
   );
 }

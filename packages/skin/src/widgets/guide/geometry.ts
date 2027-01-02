@@ -189,6 +189,21 @@ export function keeps(channel: GuideChannel, filter: ChannelFilter, tab: string)
   return true;
 }
 
+/** Matches a channel by name or channel number across whitespace-separated query tokens. */
+export function matchesChannelSearch(channel: Pick<GuideChannel, 'name' | 'number'>, query: string): boolean {
+  const trimmed = query.trim().toLowerCase();
+  if (!trimmed) return true;
+  const name = channel.name.toLowerCase();
+  const number = channel.number.toLowerCase();
+  return trimmed.split(/\s+/).every(token => name.includes(token) || number.includes(token));
+}
+
+/** Filters channels by name or number, returning the original array when query is empty. */
+export function filterGuideChannels(channels: GuideChannel[], query: string): GuideChannel[] {
+  if (!query.trim()) return channels;
+  return channels.filter(channel => matchesChannelSearch(channel, query));
+}
+
 /** A channel's two-letter monogram, for a channel without a logo. */
 export function monogram(name: string): string {
   return name.slice(0, 2).toUpperCase();

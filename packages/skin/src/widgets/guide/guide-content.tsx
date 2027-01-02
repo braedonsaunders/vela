@@ -21,8 +21,8 @@ import { useVelaState } from '@vela/core/react';
 import { HostContext, useHost, type WidgetProps } from '../../host';
 import { hasBackPressPhases, isTvFocus, isTvFormFactor, systemTvFocus } from '../../tv-focus';
 import { sameGuidePreview, type LiveController, type LiveView } from './controller';
-import { DayChips, DayMenu, FilterMenu, GuideChoiceButton, IconButton, NowChip, PHONE_CONTROL, Segments, TouchGuideToolbar, channelFilterOptions, filterLabel } from './controls-bar';
-import { gutter, keeps, programmeAt, keptGuideRows, rowHeight, type ChannelFilter } from './geometry';
+import { ChannelSearchField, DayChips, DayMenu, FilterMenu, GuideChoiceButton, IconButton, NowChip, PHONE_CONTROL, Segments, TouchGuideToolbar, channelFilterOptions, filterLabel } from './controls-bar';
+import { filterGuideChannels, gutter, keeps, programmeAt, keptGuideRows, rowHeight, type ChannelFilter } from './geometry';
 import { guideHeaderLayout } from './preview-layout';
 import { GuideGrid, type GridHandle, type GridProps } from './grid';
 import { guideFavouriteRows, guideGroupRows, projectedGuideGroup, guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow } from '@vela/core';
@@ -208,6 +208,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const guideScale = useVelaState(state => guideScaleOf(viewerGuideView(state)));
   const normalTv = tvHeader && (viewport.tvInterfaceSize === undefined || viewport.tvInterfaceSize === 'normal');
   const [choiceTouched, setChoiceTouched] = useState(false);
+  const [channelQuery, setChannelQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
   const heldController = useRef(controller);
   useEffect(() => {
     if (heldController.current === controller) return;
@@ -216,6 +218,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     setFilterState(remembered.filter as ChannelFilter);
     setTabState(remembered.tab);
     setChoiceTouched(false);
+    setChannelQuery('');
+    setSearchOpen(false);
   }, [controller]);
   const setFilter = useCallback((next: ChannelFilter) => {
     setChoiceTouched(true); setFilterState(next); controller.setGuideView({ filter: next });
@@ -333,8 +337,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       rows: fallsBack ? listingRows : pinned ? listingRows.filter(c => keeps(c, filter, tabOn) || c.id === pinned) : kept,
     };
   }, [listingRows, filter, tabOn, handOff?.channelId, choiceTouched, tvGroupIndex]);
-  const rows = useMemo(() => tvGroups.filter !== undefined && tvGroups.filter !== 'listed'
+  const filteredBaseRows = useMemo(() => tvGroups.filter !== undefined && tvGroups.filter !== 'listed'
     ? rowsForGroup(tvGroups.filter) : committedRows, [tvGroups.filter, listingRows, tabOn, tvGroupIndex, committedRows]);
+  const rows = useMemo(() => filterGuideChannels(filteredBaseRows, channelQuery), [filteredBaseRows, channelQuery]);
   const nativeGroupControls = Surface?.nativeGroups === true && rows.length > 0;
   const groupPanel = useGuideGroupPanel(phone && visible && !nativeGroupControls, groupWidth, still);
   const shownFilter = fallsBack ? 'all' as ChannelFilter : filter;
@@ -359,10 +364,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const blankLineup = guideRowsBasis(listingRows)?.base;
   const nowLineup = useMemo(() => {
     if (showGrid || !blankLineup || shownFilter === 'listed') return undefined;
-    return pinned
+    const base = pinned
       ? blankLineup.filter(channel => keeps(channel, shownFilter, shownTab) || channel.id === pinned)
       : keptGuideRows(blankLineup, shownFilter, shownTab);
-  }, [showGrid, blankLineup, shownFilter, shownTab, pinned]);
+    return filterGuideChannels(base, channelQuery);
+  }, [showGrid, blankLineup, shownFilter, shownTab, pinned, channelQuery]);
   const gridInstance = shownVisit.mountKey;
   const [shownWindow, setShownWindow] = useState<{ instance: number; day: number }>();
   const viewportDay = shownWindow?.instance === gridInstance ? shownWindow.day : undefined;
@@ -786,6 +792,13 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     selected={`guide:${shownFilterTab ?? shownTab}`} onPick={id => setTab(id.slice('guide:'.length))}
     covered={groupPanel.open} remote={tvHeader} /> : null;
 
+  const toggleChannelSearch = useCallback(() => {
+    if (searchOpen && !channelQuery) setSearchOpen(false);
+    else setSearchOpen(open => !open);
+  }, [searchOpen, channelQuery]);
+  const showCompactSearch = searchOpen || channelQuery.length > 0;
+  const searchToggleActive = showCompactSearch;
+
   return (
     <GuideFocusScope active={visible} enter={() => grid.current?.focusGrid()} leave={() => grid.current?.leaveGrid()}
       moveFromSelection={showGrid ? key => grid.current?.moveFromSelection?.(key) : undefined}
@@ -804,25 +817,44 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       {!horizontalPreview ? preview : null}
       <GuideToolbar>
       {phone ? (
-        <PhoneGuideToolbar look={look} side={side} mode={mode} onMode={setMode} touch={touchGuide}
-          showGrid={showGrid} expanded={expanded} toggleExpanded={toggleExpanded} rewind={rewind}
-          favourites={favourites} toggleFavourites={toggleFavourites} filter={shownFilter} openGroups={openGroups}
-          model={model} viewportDay={viewportDay} pickDay={pickDay} covered={groupPanel.open} jumpNow={jumpNow} guides={guides} />
+        <View style={{ zIndex: 10 }}>
+          <PhoneGuideToolbar look={look} side={side} mode={mode} onMode={setMode} touch={touchGuide}
+            showGrid={showGrid} expanded={expanded} toggleExpanded={toggleExpanded} rewind={rewind}
+            favourites={favourites} toggleFavourites={toggleFavourites} filter={shownFilter} openGroups={openGroups}
+            model={model} viewportDay={viewportDay} pickDay={pickDay} covered={groupPanel.open} jumpNow={jumpNow} guides={guides}
+            searchActive={searchToggleActive} onToggleSearch={toggleChannelSearch} />
+          {showCompactSearch ? (
+            <View style={{ paddingHorizontal: side, paddingBottom: 8 }}>
+              <ChannelSearchField look={look} value={channelQuery} onChange={setChannelQuery}
+                onClear={() => setChannelQuery('')} phone autoFocus={searchOpen && !channelQuery} testID="guide-channel-search" />
+            </View>
+          ) : null}
+        </View>
       ) : touchToolbar && showGrid ? (
-        <TouchGuideToolbar look={look} model={model} viewportDay={viewportDay} onDay={pickDay}
-          side={side} covered={groupPanel.open} sideways={sideways}
-          leading={sideways && shellMenu?.available ? <IconButton look={look} label={msg('ui.mainNavigation')}
-            glyph="menu" on={shellMenu.open} onPress={shellMenu.toggle} phone testID="guide-shell-menu" /> : undefined}>
-          <IconButton look={look} label={msg('live.jumpToNow')} glyph="clock" color={look.now} onPress={jumpNow} phone />
-          {guides}
-          {!sideways && <IconButton look={look} label={expanded ? msg('live.exitFullGuide') : msg('live.fullGuide')}
-            glyph={expanded ? 'close' : 'layers'} on={expanded} onPress={toggleExpanded} phone />}
-          <IconButton look={look} label={msg('live.favourites')} glyph="star-fill" on={favourites}
-            color={favourites ? look.accent : look.inkSecondary} onPress={toggleFavourites} phone />
-          {nativeGroups ? <IconButton look={look} label={`${msg('live.filter')}: ${filterLabel(shownFilter)}`}
-            glyph="sliders" onPress={openGroups} phone /> : <FilterMenu look={look} filter={shownFilter} groups={model.groups} onPick={setFilter} phone />}
-          <IconButton look={look} label={msg('live.backToTop')} glyph="arrow-up" onPress={rewind} phone />
-        </TouchGuideToolbar>
+        <View style={{ zIndex: 10 }}>
+          <TouchGuideToolbar look={look} model={model} viewportDay={viewportDay} onDay={pickDay}
+            side={side} covered={groupPanel.open} sideways={sideways}
+            leading={sideways && shellMenu?.available ? <IconButton look={look} label={msg('ui.mainNavigation')}
+              glyph="menu" on={shellMenu.open} onPress={shellMenu.toggle} phone testID="guide-shell-menu" /> : undefined}>
+            <IconButton look={look} label={msg('ui.search')} glyph="search" on={searchToggleActive}
+              color={searchToggleActive ? look.accent : look.inkSecondary} onPress={toggleChannelSearch} phone testID="guide-channel-search-toggle" />
+            <IconButton look={look} label={msg('live.jumpToNow')} glyph="clock" color={look.now} onPress={jumpNow} phone />
+            {guides}
+            {!sideways && <IconButton look={look} label={expanded ? msg('live.exitFullGuide') : msg('live.fullGuide')}
+              glyph={expanded ? 'close' : 'layers'} on={expanded} onPress={toggleExpanded} phone />}
+            <IconButton look={look} label={msg('live.favourites')} glyph="star-fill" on={favourites}
+              color={favourites ? look.accent : look.inkSecondary} onPress={toggleFavourites} phone />
+            {nativeGroups ? <IconButton look={look} label={`${msg('live.filter')}: ${filterLabel(shownFilter)}`}
+              glyph="sliders" onPress={openGroups} phone /> : <FilterMenu look={look} filter={shownFilter} groups={model.groups} onPick={setFilter} phone />}
+            <IconButton look={look} label={msg('live.backToTop')} glyph="arrow-up" onPress={rewind} phone />
+          </TouchGuideToolbar>
+          {showCompactSearch ? (
+            <View style={{ paddingHorizontal: side, paddingBottom: 8 }}>
+              <ChannelSearchField look={look} value={channelQuery} onChange={setChannelQuery}
+                onClear={() => setChannelQuery('')} compact autoFocus={searchOpen && !channelQuery} testID="guide-channel-search" />
+            </View>
+          ) : null}
+        </View>
       ) : small ? (
         <View style={{ zIndex: 10 }}>
           <View
@@ -833,7 +865,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
               gap: 10,
               paddingHorizontal: side,
               paddingTop: 10,
-              paddingBottom: showGrid ? 8 : 12,
+              paddingBottom: showCompactSearch ? 8 : showGrid ? 8 : 12,
             }}
           >
             <Segments<'now' | 'guide'>
@@ -850,6 +882,16 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
             <View style={{ flex: 1 }} />
             <IconButton
               look={look}
+              label={msg('ui.search')}
+              glyph="search"
+              on={searchToggleActive}
+              color={searchToggleActive ? look.accent : look.inkSecondary}
+              onPress={toggleChannelSearch}
+              compact
+              testID="guide-channel-search-toggle"
+            />
+            <IconButton
+              look={look}
               label={msg('live.favourites')}
               glyph="star-fill"
               on={favourites}
@@ -864,6 +906,12 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
             {showGrid && <DayMenu look={look} model={model} viewportDay={viewportDay} onPick={pickDay} covered={groupPanel.open} />}
             {showGrid ? <NowChip sectionEntry={visible} look={look} still={still} onPress={jumpNow} compact /> : null}
           </View>
+          {showCompactSearch ? (
+            <View style={{ paddingHorizontal: side, paddingBottom: 8 }}>
+              <ChannelSearchField look={look} value={channelQuery} onChange={setChannelQuery}
+                onClear={() => setChannelQuery('')} compact autoFocus={searchOpen && !channelQuery} testID="guide-channel-search" />
+            </View>
+          ) : null}
         </View>
       ) : (
         <View
@@ -904,6 +952,15 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
               onPress={toggleFavourites}
             />
             {guides}
+            {!tvHeader ? (
+              <ChannelSearchField
+                look={look}
+                value={channelQuery}
+                onChange={setChannelQuery}
+                onClear={() => setChannelQuery('')}
+                testID="guide-channel-search"
+              />
+            ) : null}
             {nativeGroups ? <IconButton look={look} label={`${msg('live.filter')}: ${filterLabel(shownFilter)}`}
               glyph="sliders" onPress={openGroups} /> : <FilterMenu look={look} filter={shownFilter} groups={model.groups} onPick={setFilter} />}
           </View>
@@ -963,7 +1020,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           onRange={onRange}
           onVisible={onVisible}
           onViewport={onViewport}
-          onAll={() => { setFilter('all'); setTab(''); }}
+          onAll={() => { setChannelQuery(''); setSearchOpen(false); setFilter('all'); setTab(''); }}
         />
       </TvGuideViewport>
       {programmeOptions && optionPick ? <TvLivePanel look={look} rows={programmeOptions} still={still}
@@ -1131,16 +1188,18 @@ function GuideBody(props: BodyProps) {
 }
 
 function PhoneGuideToolbar({ look, side, mode, onMode, touch, showGrid, expanded, toggleExpanded, rewind,
-  favourites, toggleFavourites, filter, openGroups, model, viewportDay, pickDay, covered, jumpNow, guides }: {
+  favourites, toggleFavourites, filter, openGroups, model, viewportDay, pickDay, covered, jumpNow, guides,
+  searchActive, onToggleSearch }: {
   look: GuideLook; side: number; mode: 'now' | 'guide'; onMode(value: 'now' | 'guide'): void;
   touch: boolean; showGrid: boolean; expanded: boolean; toggleExpanded(): void; rewind(): void;
   favourites: boolean; toggleFavourites(): void; filter: ChannelFilter; openGroups(): void;
   model: GuideModel; viewportDay?: number; pickDay(day: number): void; covered: boolean; jumpNow(): void; guides: ReactNode;
+  searchActive: boolean; onToggleSearch(): void;
 }) {
   const [width, setWidth] = useState(0);
   const [switchWidth, setSwitchWidth] = useState(0);
   const gap = 4;
-  const count = phoneGuideActions(width, switchWidth, gap, PHONE_CONTROL.target) - (guides ? 1 : 0);
+  const count = phoneGuideActions(width, switchWidth, gap, PHONE_CONTROL.target) - (guides ? 1 : 0) - 1;
   const switcher = <Segments<'now' | 'guide'> look={look} label={msg('live.view')} value={mode} onPick={onMode}
     phone whole options={[
       { value: 'now', label: msg('live.onNow'), name: msg('live.onNow') },
@@ -1166,6 +1225,8 @@ function PhoneGuideToolbar({ look, side, mode, onMode, touch, showGrid, expanded
       {!showGrid && count >= 2 ? <IconButton look={look} label={msg('live.favourites')} glyph="star-fill" on={favourites}
         color={favourites ? look.accent : look.inkSecondary} onPress={toggleFavourites} phone /> : null}
       {guides}
+      <IconButton look={look} label={msg('ui.search')} glyph="search" on={searchActive}
+        color={searchActive ? look.accent : look.inkSecondary} onPress={onToggleSearch} phone testID="guide-channel-search-toggle" />
       {count >= 1 ? filterButton : null}
       {showGrid && count >= 2 ? day : null}
       {showGrid && count >= (touch && expanded ? 4 : 3) ? <IconButton look={look} label={msg('live.jumpToNow')} glyph="clock" color={look.now}
